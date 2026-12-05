@@ -384,10 +384,10 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      {/* Slim 40px Icon-First Header */}
+      {/* Unified Top Nav + Creation Bar */}
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-10 max-w-[1440px] items-center justify-between gap-2 px-3">
-          <div className="flex items-center gap-2">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <div className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-900 text-white">
               <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
@@ -406,7 +406,16 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="order-3 w-full xl:order-2 xl:w-auto xl:min-w-0 xl:flex-1">
+            <QuickAddBar
+              variant="nav"
+              meta={meta}
+              onAdded={refreshAll}
+              onOpenBulk={() => setBulkOpen(true)}
+            />
+          </div>
+
+          <div className="order-2 flex shrink-0 items-center gap-1 xl:order-3">
             <TargetsProgressBar summary={targetSummary} variant="nav" />
 
             <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5">
@@ -462,14 +471,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] space-y-2 p-2 sm:p-3">
-        {/* Single-Line Quick Add + Bulk */}
-        <QuickAddBar
-          meta={meta}
-          onAdded={refreshAll}
-          onOpenBulk={() => setBulkOpen(true)}
-        />
-
+      <main className="mx-auto max-w-[1600px] space-y-2 p-2 sm:p-3">
         {/* Unified Filter + Sort + Export Bar */}
         <search>
           <section className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs">
