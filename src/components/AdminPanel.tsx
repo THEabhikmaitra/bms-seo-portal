@@ -1,0 +1,1142 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  FolderKanban,
+  KeyRound,
+  Link2,
+  Loader2,
+  MapPin,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Tag,
+  Target,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import {
+  getPillClass,
+  PILL_COLOR_OPTIONS,
+  type SessionUser,
+  type TargetProgressSummary,
+} from "@/lib/types";
+import { ModalDialog } from "./ModalDialog";
+import { TargetsProgressBar } from "./TargetsProgressBar";
+
+interface AdminUserRow {
+  id: number;
+  username: string;
+  displayName: string;
+  role: "admin" | "employee";
+  isActive: boolean;
+  createdAt: string;
+}
+
+interface LoginLogRow {
+  id: number;
+  username: string;
+  displayName: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy: number | null;
+  ipAddress: string;
+  userAgent: string | null;
+  status: string;
+  loggedInAt: string;
+}
+
+interface ProjectRow {
+  id: number;
+  name: string;
+  domain: string;
+  isActive: boolean;
+}
+
+interface TypeRow {
+  id: number;
+  name: string;
+  color: string;
+  isActive: boolean;
+}
+
+interface TargetLinkRow {
+  id: number;
+  projectId: number;
+  projectName: string;
+  url: string;
+  label: string | null;
+  isActive: boolean;
+}
+
+interface TargetRuleRow {
+  id: number;
+  employeeId: number | null;
+  employeeName: string | null;
+  projectId: number | null;
+  projectName: string | null;
+  backlinkTypeId: number | null;
+  backlinkTypeName: string | null;
+  backlinkDomain: string | null;
+  targetLinkId: number | null;
+  targetUrl: string | null;
+  dailyTarget: number;
+}
+
+interface AdminPanelProps {
+  currentUser: SessionUser;
+}
+
+export function AdminPanel({ currentUser }: AdminPanelProps) {
+  const [tab, setTab] = useState<"users" | "gps" | "targets" | "master">(
+    "users"
+  );
+  const [loading, setLoading] = useState(false);
+  const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
+
+  // Users
+  const [usersList, setUsersList] = useState<AdminUserRow[]>([]);
+  const [newUsername, setNewUsername] = useState("");
+  const [newDisplayName, setNewDisplayName] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<"employee" | "admin">("employee");
+  const [resetTargetUser, setResetTargetUser] = useState<AdminUserRow | null>(
+    null
+  );
+  const [resetPasswordVal, setResetPasswordVal] = useState("");
+
+  // GPS Logs
+  const [logs, setLogs] = useState<LoginLogRow[]>([]);
+  const [logStatusFilter, setLogStatusFilter] = useState("all");
+
+  // Master Data
+  const [projectsList, setProjectsList] = useState<ProjectRow[]>([]);
+  const [typesList, setTypesList] = useState<TypeRow[]>([]);
+  const [targetLinksList, setTargetLinksList] = useState<TargetLinkRow[]>([]);
+
+  const [projName, setProjName] = useState("");
+  const [projDomain, setProjDomain] = useState("");
+  const [typeName, setTypeName] = useState("");
+  const [typeColor, setTypeColor] = useState("blue");
+  const [tlProjectId, setTlProjectId] = useState<number>(0);
+  const [tlUrl, setTlUrl] = useState("");
+  const [tlLabel, setTlLabel] = useState("");
+
+  // Targets Engine
+  const [targetRules, setTargetRules] = useState<TargetRuleRow[]>([]);
+  const [targetProgress, setTargetProgress] =
+    useState<TargetProgressSummary | null>(null);
+  const [tEmpId, setTEmpId] = useState<string>("");
+  const [tProjId, setTProjId] = useState<string>("");
+  const [tTypeId, setTTypeId] = useState<string>("");
+  const [tDomain, setTDomain] = useState<string>("");
+  const [tLinkId, setTLinkId] = useState<string>("");
+  const [tDaily, setTDaily] = useState<string>("25");
+
+  const showBanner = (type: "ok" | "err", text: string) => {
+    setBanner({ type, text });
+    setTimeout(() => setBanner(null), 3500);
+  };
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [uRes, pRes, tyRes, tlRes, trRes, logRes] = await Promise.all([
+        fetch("/api/admin/users"),
+        fetch("/api/admin/projects"),
+        fetch("/api/admin/types"),
+        fetch("/api/admin/target-links"),
+        fetch("/api/targets?list=true"),
+        fetch(`/api/admin/login-logs?status=${logStatusFilter}&limit=150`),
+      ]);
+
+      if (uRes.ok) {
+        const d = (await uRes.json()) as { users: AdminUserRow[] };
+        setUsersList(d.users);
+      }
+      if (pRes.ok) {
+        const d = (await pRes.json()) as { projects: ProjectRow[] };
+        setProjectsList(d.projects);
+        if (d.projects.length > 0 && !tlProjectId) {
+          setTlProjectId(d.projects[0].id);
+        }
+      }
+      if (tyRes.ok) {
+        const d = (await tyRes.json()) as { types: TypeRow[] };
+        setTypesList(d.types);
+      }
+      if (tlRes.ok) {
+        const d = (await tlRes.json()) as { targetLinks: TargetLinkRow[] };
+        setTargetLinksList(d.targetLinks);
+      }
+      if (trRes.ok) {
+        const d = (await trRes.json()) as {
+          rules?: TargetRuleRow[];
+          progress: TargetProgressSummary;
+        };
+        setTargetRules(d.rules || []);
+        setTargetProgress(d.progress);
+      }
+      if (logRes.ok) {
+        const d = (await logRes.json()) as { logs: LoginLogRow[] };
+        setLogs(d.logs);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [logStatusFilter, tlProjectId]);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  const filteredTargetLinksForRule = useMemo(() => {
+    if (!tProjId) return targetLinksList;
+    return targetLinksList.filter((tl) => tl.projectId === Number(tProjId));
+  }, [targetLinksList, tProjId]);
+
+  // Handlers
+  async function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: newUsername,
+        displayName: newDisplayName,
+        password: newPassword,
+        role: newRole,
+      }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Failed to create user");
+      return;
+    }
+    setNewUsername("");
+    setNewDisplayName("");
+    setNewPassword("");
+    showBanner("ok", "User created");
+    void loadAll();
+  }
+
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetTargetUser) return;
+    const res = await fetch(`/api/admin/users/${resetTargetUser.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ newPassword: resetPasswordVal }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Reset failed");
+      return;
+    }
+    setResetTargetUser(null);
+    setResetPasswordVal("");
+    showBanner("ok", "Password reset successfully");
+  }
+
+  async function handleToggleUserActive(u: AdminUserRow) {
+    const res = await fetch(`/api/admin/users/${u.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive: !u.isActive }),
+    });
+    if (res.ok) void loadAll();
+  }
+
+  async function handleDeleteUser(u: AdminUserRow) {
+    if (!window.confirm(`Delete user @${u.username}?`)) return;
+    const res = await fetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Delete failed");
+      return;
+    }
+    showBanner("ok", "User deleted");
+    void loadAll();
+  }
+
+  async function handleCreateProject(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: projName, domain: projDomain }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Failed to create project");
+      return;
+    }
+    setProjName("");
+    setProjDomain("");
+    showBanner("ok", "Project added");
+    void loadAll();
+  }
+
+  async function handleCreateType(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/types", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: typeName, color: typeColor }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Failed to add type");
+      return;
+    }
+    setTypeName("");
+    showBanner("ok", "Backlink type added");
+    void loadAll();
+  }
+
+  async function handleCreateTargetLink(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/target-links", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        projectId: tlProjectId,
+        url: tlUrl,
+        label: tlLabel || null,
+      }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Failed to add target link");
+      return;
+    }
+    setTlUrl("");
+    setTlLabel("");
+    showBanner("ok", "Target link added");
+    void loadAll();
+  }
+
+  async function handleCreateTargetRule(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/targets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        employeeId: tEmpId ? Number(tEmpId) : null,
+        projectId: tProjId ? Number(tProjId) : null,
+        backlinkTypeId: tTypeId ? Number(tTypeId) : null,
+        backlinkDomain: tDomain.trim() || null,
+        targetLinkId: tLinkId ? Number(tLinkId) : null,
+        dailyTarget: Number(tDaily),
+      }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Failed to add target rule");
+      return;
+    }
+    showBanner("ok", "Daily target rule saved");
+    void loadAll();
+  }
+
+  async function handleRunHttpWorker() {
+    const res = await fetch("/api/admin/worker-run", { method: "POST" });
+    if (res.ok) {
+      const d = (await res.json()) as { checkedCount: number };
+      showBanner("ok", `HTTP Worker checked ${d.checkedCount} URLs`);
+    }
+  }
+
+  // Working-day multipliers from live targetProgress
+  const monthDays = targetProgress?.periods.monthly.workingDays ?? 22;
+  const threeMonthDays = targetProgress?.periods.threeMonth.workingDays ?? 65;
+  const sixMonthDays = targetProgress?.periods.sixMonth.workingDays ?? 130;
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Portal
+            </Link>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-indigo-600" aria-hidden="true" />
+              <h1 className="text-sm font-bold text-slate-900">
+                Admin E2E Control Panel
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRunHttpWorker}
+              title="Run background HTTP status batch (10 URLs)"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Check 10 HTTP
+            </button>
+            <span className="text-xs text-slate-500">
+              @{currentUser.username}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1440px] space-y-4 p-4">
+        {banner && (
+          <div
+            role="status"
+            className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+              banner.type === "ok"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-rose-200 bg-rose-50 text-rose-700"
+            }`}
+          >
+            {banner.text}
+          </div>
+        )}
+
+        {/* Admin Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+          <button
+            type="button"
+            onClick={() => setTab("users")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "users"
+                ? "bg-slate-900 text-white"
+                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+            }`}
+          >
+            <Users className="h-3.5 w-3.5" />
+            Users & Passwords
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("gps")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "gps"
+                ? "bg-slate-900 text-white"
+                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+            }`}
+          >
+            <MapPin className="h-3.5 w-3.5" />
+            GPS & Login Audit
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("targets")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "targets"
+                ? "bg-slate-900 text-white"
+                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+            }`}
+          >
+            <Target className="h-3.5 w-3.5" />
+            Working-Day Targets
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("master")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "master"
+                ? "bg-slate-900 text-white"
+                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+            }`}
+          >
+            <FolderKanban className="h-3.5 w-3.5" />
+            Master Dropdowns
+          </button>
+          {loading && <Loader2 className="ml-2 h-4 w-4 animate-spin text-slate-400" />}
+        </div>
+
+        {/* TAB 1: USERS */}
+        {tab === "users" && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleCreateUser}
+              className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-5 sm:items-end"
+            >
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Username
+                </label>
+                <input
+                  required
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  placeholder="john.doe"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Display Name
+                </label>
+                <input
+                  required
+                  value={newDisplayName}
+                  onChange={(e) => setNewDisplayName(e.target.value)}
+                  placeholder="John Doe"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Initial Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={4}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Min 4 chars"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Role
+                </label>
+                <select
+                  value={newRole}
+                  onChange={(e) =>
+                    setNewRole(e.target.value as "admin" | "employee")
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="employee">Employee</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Create User
+              </button>
+            </form>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2.5">Username</th>
+                    <th className="px-3 py-2.5">Display Name</th>
+                    <th className="px-3 py-2.5">Role</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {usersList.map((u) => (
+                    <tr key={u.id}>
+                      <td className="px-3 py-2 font-mono font-medium">
+                        @{u.username}
+                      </td>
+                      <td className="px-3 py-2">{u.displayName}</td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase ${
+                            u.role === "admin"
+                              ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                              : "border-slate-200 bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleUserActive(u)}
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                            u.isActive
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-rose-200 bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          {u.isActive ? "Active" : "Disabled"}
+                        </button>
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetTargetUser(u);
+                              setResetPasswordVal("");
+                            }}
+                            title="Reset Password"
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            <KeyRound className="h-3 w-3" />
+                            Reset PW
+                          </button>
+                          {u.id !== currentUser.id && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUser(u)}
+                              title="Delete User"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: GPS & LOGIN AUDIT */}
+        {tab === "gps" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <select
+                value={logStatusFilter}
+                onChange={(e) => setLogStatusFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <option value="all">All Login Attempts</option>
+                <option value="success">Success</option>
+                <option value="rejected_no_gps">Rejected (No GPS)</option>
+                <option value="invalid_credentials">Invalid Credentials</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh
+              </button>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2.5">Timestamp</th>
+                    <th className="px-3 py-2.5">User</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">GPS Coordinates</th>
+                    <th className="px-3 py-2.5">IP Address</th>
+                    <th className="px-3 py-2.5">User Agent</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {logs.map((l) => (
+                    <tr key={l.id}>
+                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-slate-600">
+                        {new Date(l.loggedInAt).toLocaleString()}
+                      </td>
+                      <td className="px-3 py-2 font-medium">
+                        {l.displayName ? `${l.displayName} (@${l.username})` : `@${l.username}`}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                            l.status === "success"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-rose-200 bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          {l.status}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px]">
+                        {l.latitude !== null && l.longitude !== null ? (
+                          <a
+                            href={`https://maps.google.com/?q=${l.latitude},${l.longitude}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-blue-700 hover:underline"
+                          >
+                            <MapPin className="h-3 w-3" />
+                            {l.latitude.toFixed(5)}, {l.longitude.toFixed(5)} (±
+                            {Math.round(l.accuracy ?? 0)}m)
+                          </a>
+                        ) : (
+                          <span className="text-rose-600">Missing GPS</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 font-mono text-[11px] text-slate-700">
+                        {l.ipAddress}
+                      </td>
+                      <td className="max-w-[260px] truncate px-3 py-2 text-[11px] text-slate-400" title={l.userAgent || ""}>
+                        {l.userAgent}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: WORKING-DAY TARGET ENGINE */}
+        {tab === "targets" && (
+          <div className="space-y-4">
+            <TargetsProgressBar summary={targetProgress} />
+
+            <form
+              onSubmit={handleCreateTargetRule}
+              className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-7 sm:items-end"
+            >
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Employee
+                </label>
+                <select
+                  value={tEmpId}
+                  onChange={(e) => setTEmpId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  <option value="">Any Employee</option>
+                  {usersList.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.displayName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Project
+                </label>
+                <select
+                  value={tProjId}
+                  onChange={(e) => {
+                    setTProjId(e.target.value);
+                    setTLinkId("");
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  <option value="">Any Project</option>
+                  {projectsList.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Backlink Type
+                </label>
+                <select
+                  value={tTypeId}
+                  onChange={(e) => setTTypeId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  <option value="">Any Type</option>
+                  {typesList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Domain (optional)
+                </label>
+                <input
+                  value={tDomain}
+                  onChange={(e) => setTDomain(e.target.value)}
+                  placeholder="zbc.com"
+                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Target Link
+                </label>
+                <select
+                  value={tLinkId}
+                  onChange={(e) => setTLinkId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  <option value="">Any Target Link</option>
+                  {filteredTargetLinksForRule.map((tl) => (
+                    <option key={tl.id} value={tl.id}>
+                      {tl.url}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Daily Target
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={tDaily}
+                  onChange={(e) => setTDaily(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+                />
+              </div>
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Set Target
+              </button>
+            </form>
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2.5">Employee</th>
+                    <th className="px-3 py-2.5">Project</th>
+                    <th className="px-3 py-2.5">Type</th>
+                    <th className="px-3 py-2.5">Domain</th>
+                    <th className="px-3 py-2.5">Target Link</th>
+                    <th className="px-3 py-2.5 text-right">Daily</th>
+                    <th className="px-3 py-2.5 text-right">Weekly (5d)</th>
+                    <th className="px-3 py-2.5 text-right">
+                      Month ({monthDays}d)
+                    </th>
+                    <th className="px-3 py-2.5 text-right">
+                      3-Mo ({threeMonthDays}d)
+                    </th>
+                    <th className="px-3 py-2.5 text-right">
+                      6-Mo ({sixMonthDays}d)
+                    </th>
+                    <th className="px-3 py-2.5 text-right">Del</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 tabular-nums">
+                  {targetRules.map((r) => (
+                    <tr key={r.id}>
+                      <td className="px-3 py-2">
+                        {r.employeeName || (
+                          <span className="text-slate-400">All</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        {r.projectName || (
+                          <span className="text-slate-400">All</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        {r.backlinkTypeName || (
+                          <span className="text-slate-400">All</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        {r.backlinkDomain || (
+                          <span className="text-slate-400">All</span>
+                        )}
+                      </td>
+                      <td className="max-w-[180px] truncate px-3 py-2">
+                        {r.targetUrl || (
+                          <span className="text-slate-400">All</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right font-bold">
+                        {r.dailyTarget}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {r.dailyTarget * 5}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {r.dailyTarget * monthDays}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {r.dailyTarget * threeMonthDays}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {r.dailyTarget * sixMonthDays}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch(`/api/targets/${r.id}`, {
+                              method: "DELETE",
+                            });
+                            void loadAll();
+                          }}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: MASTER DROPDOWNS */}
+        {tab === "master" && (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            {/* Projects */}
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                <FolderKanban className="h-4 w-4 text-blue-600" />
+                Projects ({projectsList.length})
+              </h2>
+              <form onSubmit={handleCreateProject} className="space-y-2">
+                <input
+                  required
+                  value={projName}
+                  onChange={(e) => setProjName(e.target.value)}
+                  placeholder="Project Name"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    required
+                    value={projDomain}
+                    onChange={(e) => setProjDomain(e.target.value)}
+                    placeholder="domain.com"
+                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    Add
+                  </button>
+                </div>
+              </form>
+              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
+                {projectsList.map((p) => (
+                  <li
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{p.name}</div>
+                      <div className="truncate font-mono text-[11px] text-slate-400">
+                        {p.domain}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`Hard delete project ${p.name}?`))
+                          return;
+                        await fetch(`/api/admin/projects/${p.id}`, {
+                          method: "DELETE",
+                        });
+                        void loadAll();
+                      }}
+                      className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {/* Backlink Types */}
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                <Tag className="h-4 w-4 text-emerald-600" />
+                Backlink Types ({typesList.length})
+              </h2>
+              <form onSubmit={handleCreateType} className="flex gap-1.5">
+                <input
+                  required
+                  value={typeName}
+                  onChange={(e) => setTypeName(e.target.value)}
+                  placeholder="Type name"
+                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <select
+                  value={typeColor}
+                  onChange={(e) => setTypeColor(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  {PILL_COLOR_OPTIONS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  Add
+                </button>
+              </form>
+              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
+                {typesList.map((t) => (
+                  <li
+                    key={t.id}
+                    className="flex items-center justify-between gap-2 py-1.5"
+                  >
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${getPillClass(
+                        t.color
+                      )}`}
+                    >
+                      {t.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const r = await fetch(`/api/admin/types/${t.id}`, {
+                          method: "DELETE",
+                        });
+                        if (!r.ok) {
+                          const d = (await r.json()) as { error?: string };
+                          showBanner("err", d.error || "Cannot delete type");
+                        }
+                        void loadAll();
+                      }}
+                      className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {/* Target Links */}
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                <Link2 className="h-4 w-4 text-violet-600" />
+                Target Links ({targetLinksList.length})
+              </h2>
+              <form onSubmit={handleCreateTargetLink} className="space-y-2">
+                <select
+                  value={tlProjectId}
+                  onChange={(e) => setTlProjectId(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  {projectsList.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  required
+                  value={tlUrl}
+                  onChange={(e) => setTlUrl(e.target.value)}
+                  placeholder="https://example.com/target-page"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <div className="flex gap-1.5">
+                  <input
+                    value={tlLabel}
+                    onChange={(e) => setTlLabel(e.target.value)}
+                    placeholder="Optional label"
+                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    Add
+                  </button>
+                </div>
+              </form>
+              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
+                {targetLinksList.map((tl) => (
+                  <li
+                    key={tl.id}
+                    className="flex items-center justify-between gap-2 py-1.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-slate-800">
+                        {tl.projectName}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-500">
+                        {tl.url}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch(`/api/admin/target-links/${tl.id}`, {
+                          method: "DELETE",
+                        });
+                        void loadAll();
+                      }}
+                      className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        )}
+      </main>
+
+      {/* Reset Password Modal */}
+      <ModalDialog
+        open={Boolean(resetTargetUser)}
+        onClose={() => setResetTargetUser(null)}
+        title={`Reset Password — @${resetTargetUser?.username ?? ""}`}
+        maxWidthClass="max-w-sm"
+      >
+        <form onSubmit={handleResetPassword} className="space-y-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              New Password
+            </label>
+            <input
+              type="password"
+              required
+              minLength={4}
+              autoFocus
+              value={resetPasswordVal}
+              onChange={(e) => setResetPasswordVal(e.target.value)}
+              placeholder="Minimum 4 characters"
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setResetTargetUser(null)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Save Password
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+    </div>
+  );
+}

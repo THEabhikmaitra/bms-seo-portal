@@ -1,0 +1,243 @@
+import { NextResponse } from "next/server";
+import { and, eq } from "drizzle-orm";
+import ExcelJS from "exceljs";
+import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
+import { db } from "@/db";
+import {
+  backlinkTypes,
+  backlinks,
+  projects,
+  targetLinks,
+  users,
+} from "@/db/schema";
+import { requireAuth } from "@/lib/auth";
+import {
+  BacklinkFilterParams,
+  buildBacklinkConditions,
+  getSortOrderSql,
+  SortColumn,
+  SortMode,
+} from "@/lib/backlinks-query";
+import { getTodayDateString } from "@/lib/dates";
+
+function parseIntOrNull(val: string | null): number | null {
+  if (!val) return null;
+  const n = Number(val);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function escapeCsvCell(val: string | number | null | undefined): string {
+  const s = val === null || val === undefined ? "" : String(val);
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+export async function GET(request: Request) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
+
+  const { searchParams } = new URL(request.url);
+  const format = (searchParams.get("format") || "csv").toLowerCase();
+  if (format !== "csv" && format !== "xlsx" && format !== "pdf") {
+    return NextResponse.json(
+      { error: "Invalid format. Supported: csv, xlsx, pdf" },
+      { status: 400 }
+    );
+  }
+
+  const filters: BacklinkFilterParams = {
+    projectId: parseIntOrNull(searchParams.get("projectId")),
+    employeeId: parseIntOrNull(searchParams.get("employeeId")),
+    backlinkTypeId: parseIntOrNull(searchParams.get("backlinkTypeId")),
+    targetLinkId: parseIntOrNull(searchParams.get("targetLinkId")),
+    domain: searchParams.get("domain"),
+    q: searchParams.get("q"),
+    httpStatusGroup:
+      (searchParams.get("httpStatusGroup") as BacklinkFilterParams["httpStatusGroup"]) ||
+      "all",
+    preset: searchParams.get("preset") || "all",
+    day: searchParams.get("day"),
+    week: searchParams.get("week"),
+    month: searchParams.get("month"),
+    lastDays: parseIntOrNull(searchParams.get("lastDays")),
+    startDate: searchParams.get("startDate"),
+    endDate: searchParams.get("endDate"),
+    visibleOnly: true, // Strictly export rows marked visible in report
+  };
+
+  const sortMode = (searchParams.get("sortMode") || "newest") as SortMode;
+  const sortCol = (searchParams.get("sortCol") || "publish_date") as SortColumn;
+  const { conditions } = buildBacklinkConditions(auth.user, filters);
+  const orderSql = getSortOrderSql(sortMode, sortCol);
+
+  const rows = await db
+    .select({
+      id: backlinks.id,
+      publishDate: backlinks.publishDate,
+      projectName: projects.name,
+      projectDomain: projects.domain,
+      backlinkTypeName: backlinkTypes.name,
+      targetUrl: targetLinks.url,
+      publishedUrl: backlinks.publishedUrl,
+      backlinkDomain: backlinks.backlinkDomain,
+      employeeName: users.displayName,
+      httpStatus: backlinks.httpStatus,
+      versionCount: backlinks.versionCount,
+    })
+    .from(backlinks)
+    .innerJoin(projects, eq(backlinks.projectId, projects.id))
+    .innerJoin(users, eq(backlinks.employeeId, users.id))
+    .innerJoin(backlinkTypes, eq(backlinks.backlinkTypeId, backlinkTypes.id))
+    .innerJoin(targetLinks, eq(backlinks.targetLinkId, targetLinks.id))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(orderSql)
+    .limit(25_000);
+
+  const stamp = getTodayDateString();
+
+  if (format === "csv") {
+    const header = [
+      "ID",
+      "Publish Date",
+      "Project",
+      "Project Domain",
+      "Backlink Type",
+      "Target Link",
+      "Published URL",
+      "Backlink Domain",
+      "Employee",
+      "HTTP Status",
+      "Versions",
+    ].join(",");
+
+    const lines = rows.map((r) =>
+      [
+        r.id,
+        r.publishDate,
+        r.projectName,
+        r.projectDomain,
+        r.backlinkTypeName,
+        r.targetUrl,
+        r.publishedUrl,
+        r.backlinkDomain,
+        r.employeeName,
+        r.httpStatus === null ? "Pending" : r.httpStatus === 0 ? "Error" : r.httpStatus,
+        r.versionCount,
+      ]
+        .map(escapeCsvCell)
+        .join(",")
+    );
+
+    const csvContent = "\uFEFF" + [header, ...lines].join("\r\n");
+    return new NextResponse(csvContent, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="backlinks-report-${stamp}.csv"`,
+      },
+    });
+  }
+
+  if (format === "xlsx") {
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = "BMS Off-Page SEO Portal";
+    const sheet = workbook.addWorksheet("Backlinks Report");
+
+    sheet.columns = [
+      { header: "ID", key: "id", width: 10 },
+      { header: "Publish Date", key: "publishDate", width: 14 },
+      { header: "Project", key: "projectName", width: 22 },
+      { header: "Backlink Type", key: "backlinkTypeName", width: 18 },
+      { header: "Target Link", key: "targetUrl", width: 38 },
+      { header: "Published URL", key: "publishedUrl", width: 48 },
+      { header: "Backlink Domain", key: "backlinkDomain", width: 24 },
+      { header: "Employee", key: "employeeName", width: 20 },
+      { header: "HTTP Status", key: "httpStatus", width: 14 },
+      { header: "Versions", key: "versionCount", width: 10 },
+    ];
+
+    sheet.getRow(1).font = { bold: true };
+
+    for (const r of rows) {
+      sheet.addRow({
+        id: r.id,
+        publishDate: r.publishDate,
+        projectName: r.projectName,
+        backlinkTypeName: r.backlinkTypeName,
+        targetUrl: r.targetUrl,
+        publishedUrl: r.publishedUrl,
+        backlinkDomain: r.backlinkDomain,
+        employeeName: r.employeeName,
+        httpStatus:
+          r.httpStatus === null ? "Pending" : r.httpStatus === 0 ? "Error" : r.httpStatus,
+        versionCount: r.versionCount,
+      });
+    }
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    return new NextResponse(buffer as ArrayBuffer, {
+      status: 200,
+      headers: {
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="backlinks-report-${stamp}.xlsx"`,
+      },
+    });
+  }
+
+  // format === "pdf"
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.text(`Backlink Report (${stamp}) - ${rows.length} Visible Rows`, 28, 30);
+
+  autoTable(doc, {
+    startY: 44,
+    margin: { left: 28, right: 28, bottom: 28 },
+    styles: {
+      font: "helvetica",
+      fontSize: 7.5,
+      cellPadding: 3,
+      overflow: "linebreak",
+    },
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: 255,
+      fontStyle: "bold",
+    },
+    head: [
+      [
+        "Date",
+        "Project",
+        "Type",
+        "Target Link",
+        "Published URL",
+        "Domain",
+        "Employee",
+        "HTTP",
+      ],
+    ],
+    body: rows.slice(0, 5000).map((r) => [
+      r.publishDate,
+      r.projectName,
+      r.backlinkTypeName,
+      r.targetUrl,
+      r.publishedUrl,
+      r.backlinkDomain,
+      r.employeeName,
+      r.httpStatus === null ? "-" : r.httpStatus === 0 ? "ERR" : String(r.httpStatus),
+    ]),
+  });
+
+  const pdfBuffer = Buffer.from(doc.output("arraybuffer"));
+  return new NextResponse(pdfBuffer, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `attachment; filename="backlinks-report-${stamp}.pdf"`,
+    },
+  });
+}

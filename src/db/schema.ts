@@ -1,0 +1,198 @@
+import {
+  pgTable,
+  pgEnum,
+  serial,
+  bigserial,
+  integer,
+  bigint,
+  varchar,
+  text,
+  boolean,
+  date,
+  timestamp,
+  doublePrecision,
+  jsonb,
+  index,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+export const userRoleEnum = pgEnum("user_role", ["admin", "employee"]);
+
+export const users = pgTable(
+  "users",
+  {
+    id: serial("id").primaryKey(),
+    username: varchar("username", { length: 64 }).notNull().unique(),
+    displayName: varchar("display_name", { length: 120 }).notNull(),
+    passwordHash: text("password_hash").notNull(),
+    role: userRoleEnum("role").notNull().default("employee"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_users_role_active").on(table.role, table.isActive),
+  ]
+);
+
+export const loginLogs = pgTable(
+  "login_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    username: varchar("username", { length: 64 }).notNull(),
+    latitude: doublePrecision("latitude"),
+    longitude: doublePrecision("longitude"),
+    accuracy: doublePrecision("accuracy"),
+    ipAddress: varchar("ip_address", { length: 64 }).notNull(),
+    userAgent: varchar("user_agent", { length: 300 }),
+    status: varchar("status", { length: 32 }).notNull().default("success"),
+    loggedInAt: timestamp("logged_in_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_login_logs_user_time").on(table.userId, table.loggedInAt),
+    index("idx_login_logs_time").on(table.loggedInAt),
+    index("idx_login_logs_status_time").on(table.status, table.loggedInAt),
+  ]
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 160 }).notNull(),
+    domain: varchar("domain", { length: 255 }).notNull().unique(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_projects_active_name").on(table.isActive, table.name),
+  ]
+);
+
+export const backlinkTypes = pgTable(
+  "backlink_types",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 80 }).notNull().unique(),
+    color: varchar("color", { length: 24 }).notNull().default("blue"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_backlink_types_active_name").on(table.isActive, table.name),
+  ]
+);
+
+export const targetLinks = pgTable(
+  "target_links",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    normalizedUrl: text("normalized_url").notNull(),
+    urlHash: varchar("url_hash", { length: 64 }).notNull(),
+    label: varchar("label", { length: 160 }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("uq_target_links_project_hash").on(table.projectId, table.urlHash),
+    index("idx_target_links_project_active").on(table.projectId, table.isActive),
+  ]
+);
+
+export const backlinks = pgTable(
+  "backlinks",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    backlinkTypeId: integer("backlink_type_id")
+      .notNull()
+      .references(() => backlinkTypes.id, { onDelete: "restrict" }),
+    targetLinkId: integer("target_link_id")
+      .notNull()
+      .references(() => targetLinks.id, { onDelete: "cascade" }),
+    publishedUrl: text("published_url").notNull(),
+    publishedUrlHash: varchar("published_url_hash", { length: 64 }).notNull().unique(),
+    backlinkDomain: varchar("backlink_domain", { length: 255 }).notNull(),
+    publishDate: date("publish_date", { mode: "string" }).notNull(),
+    isVisibleInReport: boolean("is_visible_in_report").notNull().default(true),
+    httpStatus: integer("http_status"),
+    httpStatusCheckedAt: timestamp("http_status_checked_at", { withTimezone: true }),
+    httpError: varchar("http_error", { length: 160 }),
+    versionCount: integer("version_count").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_backlinks_pub_date_id").on(table.publishDate, table.id),
+    index("idx_backlinks_emp_date_id").on(table.employeeId, table.publishDate, table.id),
+    index("idx_backlinks_proj_date_id").on(table.projectId, table.publishDate, table.id),
+    index("idx_backlinks_emp_proj_date").on(table.employeeId, table.projectId, table.publishDate),
+    index("idx_backlinks_type_date").on(table.backlinkTypeId, table.publishDate),
+    index("idx_backlinks_domain_date").on(table.backlinkDomain, table.publishDate),
+    index("idx_backlinks_target_date").on(table.targetLinkId, table.publishDate),
+    index("idx_backlinks_visible_date").on(table.isVisibleInReport, table.publishDate),
+    index("idx_backlinks_http_check").on(table.httpStatusCheckedAt, table.id),
+    index("idx_backlinks_created_id").on(table.createdAt, table.id),
+  ]
+);
+
+export const backlinkVersions = pgTable(
+  "backlink_versions",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    backlinkId: bigint("backlink_id", { mode: "number" })
+      .notNull()
+      .references(() => backlinks.id, { onDelete: "cascade" }),
+    versionNumber: integer("version_number").notNull(),
+    oldData: jsonb("old_data").$type<Record<string, unknown>>().notNull(),
+    newData: jsonb("new_data").$type<Record<string, unknown>>().notNull(),
+    editedBy: integer("edited_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    editedAt: timestamp("edited_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_backlink_versions_bid_ver").on(table.backlinkId, table.versionNumber),
+  ]
+);
+
+export const targets = pgTable(
+  "targets",
+  {
+    id: serial("id").primaryKey(),
+    employeeId: integer("employee_id").references(() => users.id, { onDelete: "cascade" }),
+    projectId: integer("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    backlinkTypeId: integer("backlink_type_id").references(() => backlinkTypes.id, {
+      onDelete: "cascade",
+    }),
+    backlinkDomain: varchar("backlink_domain", { length: 255 }),
+    targetLinkId: integer("target_link_id").references(() => targetLinks.id, {
+      onDelete: "cascade",
+    }),
+    dailyTarget: integer("daily_target").notNull(),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_targets_dims").on(
+      table.employeeId,
+      table.projectId,
+      table.backlinkTypeId,
+      table.backlinkDomain,
+      table.targetLinkId
+    ),
+  ]
+);

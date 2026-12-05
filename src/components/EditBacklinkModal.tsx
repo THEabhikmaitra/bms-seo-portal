@@ -1,0 +1,232 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { Loader2, Save } from "lucide-react";
+import type { BacklinkRow, MetaPayload, SessionUser } from "@/lib/types";
+import { ModalDialog } from "./ModalDialog";
+
+interface EditBacklinkModalProps {
+  row: BacklinkRow | null;
+  onClose: () => void;
+  meta: MetaPayload;
+  user: SessionUser;
+  onSaved: () => void;
+}
+
+export function EditBacklinkModal({
+  row,
+  onClose,
+  meta,
+  user,
+  onSaved,
+}: EditBacklinkModalProps) {
+  const [projectId, setProjectId] = useState(row?.projectId ?? 0);
+  const [backlinkTypeId, setBacklinkTypeId] = useState(row?.backlinkTypeId ?? 0);
+  const [targetLinkId, setTargetLinkId] = useState(row?.targetLinkId ?? 0);
+  const [publishedUrl, setPublishedUrl] = useState(row?.publishedUrl ?? "");
+  const [publishDate, setPublishDate] = useState(row?.publishDate ?? meta.today);
+  const [isVisibleInReport, setIsVisibleInReport] = useState(
+    row?.isVisibleInReport ?? true
+  );
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Sync state when `row` changes
+  React.useEffect(() => {
+    if (!row) return;
+    setProjectId(row.projectId);
+    setBacklinkTypeId(row.backlinkTypeId);
+    setTargetLinkId(row.targetLinkId);
+    setPublishedUrl(row.publishedUrl);
+    setPublishDate(row.publishDate);
+    setIsVisibleInReport(row.isVisibleInReport);
+    setErrorMsg(null);
+  }, [row]);
+
+  const filteredTargets = useMemo(
+    () => meta.targetLinks.filter((t) => t.projectId === projectId),
+    [meta.targetLinks, projectId]
+  );
+
+  React.useEffect(() => {
+    if (
+      filteredTargets.length > 0 &&
+      !filteredTargets.some((t) => t.id === targetLinkId)
+    ) {
+      setTargetLinkId(filteredTargets[0].id);
+    }
+  }, [filteredTargets, targetLinkId]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!row) return;
+    setErrorMsg(null);
+
+    if (
+      user.role === "employee" &&
+      publishDate !== row.publishDate &&
+      publishDate < meta.today
+    ) {
+      setErrorMsg(`Cannot backdate publish date before ${meta.today}.`);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/backlinks/${row.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId,
+          backlinkTypeId,
+          targetLinkId,
+          publishedUrl,
+          publishDate,
+          isVisibleInReport,
+        }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setErrorMsg(data.error || "Update failed");
+        return;
+      }
+      onSaved();
+      onClose();
+    } catch {
+      setErrorMsg("Network error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalDialog
+      open={Boolean(row)}
+      onClose={onClose}
+      title={row ? `Edit Backlink #${row.id} (v${row.versionCount})` : "Edit"}
+      maxWidthClass="max-w-lg"
+    >
+      {row && (
+        <form onSubmit={handleSubmit} className="space-y-3">
+          {errorMsg && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {errorMsg}
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Project
+            </label>
+            <select
+              value={projectId}
+              onChange={(e) => setProjectId(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            >
+              {meta.projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.domain})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Backlink Type
+              </label>
+              <select
+                value={backlinkTypeId}
+                onChange={(e) => setBacklinkTypeId(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              >
+                {meta.backlinkTypes.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Publish Date
+              </label>
+              <input
+                type="date"
+                value={publishDate}
+                min={user.role === "employee" ? meta.today : undefined}
+                onChange={(e) => setPublishDate(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Target Link
+            </label>
+            <select
+              value={targetLinkId}
+              onChange={(e) => setTargetLinkId(Number(e.target.value))}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            >
+              {filteredTargets.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.url}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              Published URL
+            </label>
+            <input
+              type="text"
+              required
+              spellCheck={false}
+              value={publishedUrl}
+              onChange={(e) => setPublishedUrl(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={isVisibleInReport}
+              onChange={(e) => setIsVisibleInReport(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            Visible in Report Exports
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              Save & Record Diff
+            </button>
+          </div>
+        </form>
+      )}
+    </ModalDialog>
+  );
+}
