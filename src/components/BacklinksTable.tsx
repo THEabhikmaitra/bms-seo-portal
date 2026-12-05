@@ -328,7 +328,7 @@ export function BacklinksTable({
                         {httpBadge.label}
                       </span>
                       <span
-                        title={`QA: ${r.qaStatus || "pending"}${r.anchorText ? ` | Anchor: ${r.anchorText}` : ""}`}
+                        title={`QA: ${r.qaStatus || "pending"}${r.canonicalUrl ? ` | Canon: ${r.canonicalUrl}` : ""}${r.anchorText ? ` | Anchor: ${r.anchorText}` : ""}`}
                         className={`rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${qaBadge.className}`}
                       >
                         {qaBadge.label}
@@ -341,6 +341,15 @@ export function BacklinksTable({
                           {relBadge.label}
                         </span>
                       )}
+                      <a
+                        href={`https://www.google.com/search?q=${encodeURIComponent(`site:${r.publishedUrl}`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={`Check Google index: site:${r.publishedUrl}`}
+                        className="inline-flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-white text-[10px] font-bold text-blue-600 hover:bg-blue-50"
+                      >
+                        G
+                      </a>
                       <button
                         type="button"
                         disabled={checkingId === r.id}

@@ -80,7 +80,7 @@ export async function GET(request: Request) {
         visibleLinks: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.isVisibleInReport} = true)::int`,
         verifiedLinks: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.qaStatus} = 'verified')::int`,
         dofollowLinks: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.linkRel} = 'dofollow')::int`,
-        alertLinks: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.qaStatus} IN ('lost', 'broken', 'link_missing', 'noindex') AND ${backlinks.alertDismissed} = false)::int`,
+        alertLinks: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.qaStatus} IN ('lost', 'broken', 'link_missing', 'noindex', 'robots_blocked', 'canonical_mismatch') AND ${backlinks.alertDismissed} = false)::int`,
         lostLinks: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.qaStatus} = 'lost')::int`,
         pendingLinks: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.qaStatus} = 'pending' OR ${backlinks.httpStatus} IS NULL)::int`,
         uniqueDomains: sql<number>`COUNT(DISTINCT ${backlinks.backlinkDomain})::int`,

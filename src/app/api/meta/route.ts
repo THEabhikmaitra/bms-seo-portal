@@ -130,7 +130,14 @@ export async function GET() {
       .from(backlinks)
       .where(
         and(
-          inArray(backlinks.qaStatus, ["lost", "broken", "link_missing", "noindex"]),
+          inArray(backlinks.qaStatus, [
+            "lost",
+            "broken",
+            "link_missing",
+            "noindex",
+            "robots_blocked",
+            "canonical_mismatch",
+          ]),
           eq(backlinks.alertDismissed, false),
           auth.user.role === "employee"
             ? eq(backlinks.employeeId, auth.user.id)

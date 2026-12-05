@@ -373,6 +373,9 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
         anchorText?: string | null;
         linkRel?: string | null;
         isNoindex?: boolean;
+        isCanonicalOk?: boolean | null;
+        canonicalUrl?: string | null;
+        isRobotsBlocked?: boolean;
       };
       setRows((prev) =>
         prev.map((item) =>
@@ -387,6 +390,9 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 anchorText: data.anchorText ?? item.anchorText,
                 linkRel: data.linkRel ?? item.linkRel,
                 isNoindex: data.isNoindex ?? item.isNoindex,
+                isCanonicalOk: data.isCanonicalOk ?? item.isCanonicalOk,
+                canonicalUrl: data.canonicalUrl ?? item.canonicalUrl,
+                isRobotsBlocked: data.isRobotsBlocked ?? item.isRobotsBlocked,
               }
             : item
         )
@@ -732,6 +738,8 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 <option value="lost">Lost</option>
                 <option value="link_missing">NoLink</option>
                 <option value="noindex">NoIdx</option>
+                <option value="robots_blocked">Robots</option>
+                <option value="canonical_mismatch">Canon</option>
                 <option value="broken">Broken</option>
                 <option value="pending">...</option>
               </select>

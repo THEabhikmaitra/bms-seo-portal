@@ -84,6 +84,9 @@ export interface BacklinkRow {
   linkRel?: string | null;
   linkFound?: boolean | null;
   isNoindex?: boolean;
+  isCanonicalOk?: boolean | null;
+  canonicalUrl?: string | null;
+  isRobotsBlocked?: boolean;
   qaStatus?: string;
   lostDetectedAt?: string | null;
   alertDismissed?: boolean;
@@ -199,6 +202,16 @@ export function getQaStatusBadge(qaStatus?: string | null): {
       return {
         label: "NOIDX",
         className: "bg-orange-50 text-orange-800 border-orange-300",
+      };
+    case "robots_blocked":
+      return {
+        label: "ROBO",
+        className: "bg-orange-50 text-orange-800 border-orange-300",
+      };
+    case "canonical_mismatch":
+      return {
+        label: "CANON",
+        className: "bg-amber-50 text-amber-800 border-amber-300",
       };
     default:
       return {

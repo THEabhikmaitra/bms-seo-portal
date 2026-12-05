@@ -407,6 +407,9 @@ export function AdminBacklinksTableTab({
                   anchorText: data.anchorText ?? r.anchorText,
                   linkRel: data.linkRel ?? r.linkRel,
                   isNoindex: data.isNoindex ?? r.isNoindex,
+                  isCanonicalOk: data.isCanonicalOk ?? r.isCanonicalOk,
+                  canonicalUrl: data.canonicalUrl ?? r.canonicalUrl,
+                  isRobotsBlocked: data.isRobotsBlocked ?? r.isRobotsBlocked,
                 }
               : r
           )
@@ -621,6 +624,8 @@ export function AdminBacklinksTableTab({
           <option value="lost">Lost</option>
           <option value="link_missing">Link Missing</option>
           <option value="noindex">Noindex</option>
+          <option value="robots_blocked">Robots Block</option>
+          <option value="canonical_mismatch">Canonical Mismatch</option>
           <option value="broken">Broken</option>
           <option value="pending">Pending</option>
         </select>
@@ -1258,7 +1263,7 @@ export function AdminBacklinksTableTab({
                               </button>
                               <span
                                 className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[9px] font-semibold ${getQaStatusBadge(row.qaStatus).className}`}
-                                title={`QA Status: ${row.qaStatus || "pending"}`}
+                                title={`QA Status: ${row.qaStatus || "pending"}${row.canonicalUrl ? ` | Canon: ${row.canonicalUrl}` : ""}`}
                               >
                                 {getQaStatusBadge(row.qaStatus).label}
                               </span>
@@ -1270,6 +1275,15 @@ export function AdminBacklinksTableTab({
                                   {getRelBadge(row.linkRel)!.label}
                                 </span>
                               )}
+                              <a
+                                href={`https://www.google.com/search?q=${encodeURIComponent(`site:${row.publishedUrl}`)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={`Check Google index: site:${row.publishedUrl}`}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-white text-[10px] font-bold text-blue-600 hover:bg-blue-50"
+                              >
+                                G
+                              </a>
                             </div>
                             {row.anchorText && (
                               <div

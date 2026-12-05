@@ -10,6 +10,9 @@ export interface HttpCheckResult {
   anchorText: string | null;
   linkRel: string | null;
   isNoindex: boolean;
+  isCanonicalOk: boolean | null;
+  canonicalUrl: string | null;
+  isRobotsBlocked: boolean;
 }
 
 export type QaStatus =
@@ -17,6 +20,8 @@ export type QaStatus =
   | "verified"
   | "link_missing"
   | "noindex"
+  | "robots_blocked"
+  | "canonical_mismatch"
   | "broken"
   | "lost";
 
@@ -24,6 +29,10 @@ const USER_AGENT =
   "Mozilla/5.0 (compatible; BMS-LinkChecker/2.0; +internal-seo-portal)";
 
 const MAX_HTML_BYTES = 512 * 1024; // 512 KB cap per page check
+const MAX_ROBOTS_BYTES = 64 * 1024;
+const ROBOTS_CACHE_TTL_MS = 15 * 60 * 1000;
+
+const robotsCache = new Map<string, { raw: string; expiresAt: number }>();
 
 function decodeBasicEntities(input: string): string {
   return input
@@ -50,6 +59,17 @@ function canonicalHostPath(urlObj: URL): { host: string; path: string; search: s
   let path = urlObj.pathname.replace(/\/+$/, "");
   if (!path) path = "/";
   return { host, path, search: urlObj.search };
+}
+
+function stripTrackingParams(urlObj: URL): string {
+  const clone = new URL(urlObj.toString());
+  const keys = Array.from(clone.searchParams.keys());
+  for (const k of keys) {
+    if (/^(utm_|fbclid$|gclid$|mc_)/i.test(k)) {
+      clone.searchParams.delete(k);
+    }
+  }
+  return clone.search;
 }
 
 function extractLinkRel(relAttr: string | null): string {
@@ -79,7 +99,6 @@ function extractAnchorText(attrs: string, innerHtml: string): string | null {
     return textOnly.slice(0, 295);
   }
 
-  // Fallback: <img alt="..."> inside <a>
   const imgAltMatch = /<img\b[^>]*\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(
     innerHtml
   );
@@ -94,6 +113,86 @@ function extractAnchorText(attrs: string, innerHtml: string): string | null {
   return null;
 }
 
+function matchesRobotsPattern(pathAndQuery: string, pattern: string): boolean {
+  if (!pattern) return false;
+  const escaped = pattern
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\\\*/g, ".*")
+    .replace(/\\\$$/, "$");
+  const hasEnd = pattern.endsWith("$");
+  const reStr = `^${escaped}${hasEnd ? "" : ""}`;
+  try {
+    return new RegExp(reStr).test(pathAndQuery);
+  } catch {
+    return pathAndQuery.startsWith(pattern);
+  }
+}
+
+export function isUrlBlockedByRobots(
+  robotsTxt: string,
+  pathAndQuery: string
+): boolean {
+  if (!robotsTxt || !robotsTxt.trim()) return false;
+
+  const groups: Array<{
+    agents: string[];
+    rules: Array<{ allow: boolean; pattern: string }>;
+  }> = [];
+
+  let current: {
+    agents: string[];
+    rules: Array<{ allow: boolean; pattern: string }>;
+    sawRule: boolean;
+  } | null = null;
+
+  for (const rawLine of robotsTxt.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const colonIdx = line.indexOf(":");
+    if (colonIdx === -1) continue;
+
+    const field = line.slice(0, colonIdx).trim().toLowerCase();
+    const val = line.slice(colonIdx + 1).trim();
+
+    if (field === "user-agent") {
+      if (!current || current.sawRule) {
+        current = { agents: [], rules: [], sawRule: false };
+        groups.push(current);
+      }
+      if (val) current.agents.push(val.toLowerCase());
+    } else if ((field === "disallow" || field === "allow") && current) {
+      current.sawRule = true;
+      current.rules.push({
+        allow: field === "allow",
+        pattern: val,
+      });
+    }
+  }
+
+  const googlebotGroups = groups.filter((g) => g.agents.includes("googlebot"));
+  const wildcardGroups = groups.filter((g) => g.agents.includes("*"));
+  const targetGroups = googlebotGroups.length > 0 ? googlebotGroups : wildcardGroups;
+  if (targetGroups.length === 0) return false;
+
+  let bestLen = -1;
+  let bestAllow = true;
+
+  for (const grp of targetGroups) {
+    for (const rule of grp.rules) {
+      if (!rule.pattern) continue;
+      if (matchesRobotsPattern(pathAndQuery, rule.pattern)) {
+        const len = rule.pattern.length;
+        if (len > bestLen || (len === bestLen && rule.allow)) {
+          bestLen = len;
+          bestAllow = rule.allow;
+        }
+      }
+    }
+  }
+
+  return bestLen >= 0 ? !bestAllow : false;
+}
+
 export function inspectHtmlForBacklink(
   html: string,
   publishedUrl: string,
@@ -104,6 +203,8 @@ export function inspectHtmlForBacklink(
   anchorText: string | null;
   linkRel: string | null;
   isNoindex: boolean;
+  isCanonicalOk: boolean;
+  canonicalUrl: string | null;
 } {
   let isNoindex = Boolean(xRobotsHeader && /\bnoindex\b/i.test(xRobotsHeader));
 
@@ -128,7 +229,46 @@ export function inspectHtmlForBacklink(
     parsedTarget = new URL(targetUrl);
     parsedBase = new URL(publishedUrl);
   } catch {
-    return { linkFound: false, anchorText: null, linkRel: null, isNoindex };
+    return {
+      linkFound: false,
+      anchorText: null,
+      linkRel: null,
+      isNoindex,
+      isCanonicalOk: true,
+      canonicalUrl: null,
+    };
+  }
+
+  // Extract <link rel="canonical" href="...">
+  let canonicalUrl: string | null = null;
+  let isCanonicalOk = true;
+  const linkTagRe = /<link\b([^>]*)>/gi;
+  let linkMatch: RegExpExecArray | null;
+  while ((linkMatch = linkTagRe.exec(html)) !== null) {
+    const relTokens = (getAttrValue(linkMatch[1], "rel") || "")
+      .toLowerCase()
+      .split(/\s+/);
+    if (!relTokens.includes("canonical")) continue;
+    const canonHref = getAttrValue(linkMatch[1], "href");
+    if (!canonHref) continue;
+    try {
+      const resolvedCanon = new URL(canonHref, parsedBase);
+      canonicalUrl = resolvedCanon.toString().slice(0, 2000);
+      const baseC = canonicalHostPath(parsedBase);
+      const canonC = canonicalHostPath(resolvedCanon);
+      const baseSearch = stripTrackingParams(parsedBase);
+      const canonSearch = stripTrackingParams(resolvedCanon);
+      if (
+        canonC.host !== baseC.host ||
+        canonC.path !== baseC.path ||
+        (baseSearch && canonSearch && canonSearch !== baseSearch)
+      ) {
+        isCanonicalOk = false;
+      }
+    } catch {
+      // Ignore malformed canonical URL
+    }
+    break;
   }
 
   const targetCanon = canonicalHostPath(parsedTarget);
@@ -170,7 +310,14 @@ export function inspectHtmlForBacklink(
 
   const best = exactMatch || pathMatch;
   if (!best) {
-    return { linkFound: false, anchorText: null, linkRel: null, isNoindex };
+    return {
+      linkFound: false,
+      anchorText: null,
+      linkRel: null,
+      isNoindex,
+      isCanonicalOk,
+      canonicalUrl,
+    };
   }
 
   return {
@@ -178,6 +325,8 @@ export function inspectHtmlForBacklink(
     anchorText: best.anchorText,
     linkRel: best.linkRel,
     isNoindex,
+    isCanonicalOk,
+    canonicalUrl,
   };
 }
 
@@ -185,6 +334,8 @@ export function computeQaOutcome(params: {
   httpStatus: number;
   linkFound: boolean | null;
   isNoindex: boolean;
+  isCanonicalOk?: boolean | null;
+  isRobotsBlocked?: boolean;
   prevHttpStatus: number | null;
   prevQaStatus: string | null;
   prevLostDetectedAt: Date | null;
@@ -245,6 +396,22 @@ export function computeQaOutcome(params: {
     };
   }
 
+  if (params.isRobotsBlocked) {
+    return {
+      qaStatus: "robots_blocked",
+      lostDetectedAt: null,
+      clearAlertDismissed: false,
+    };
+  }
+
+  if (params.isCanonicalOk === false) {
+    return {
+      qaStatus: "canonical_mismatch",
+      lostDetectedAt: null,
+      clearAlertDismissed: false,
+    };
+  }
+
   return {
     qaStatus: "verified",
     lostDetectedAt: null,
@@ -252,7 +419,7 @@ export function computeQaOutcome(params: {
   };
 }
 
-async function readHtmlCapped(res: Response, maxBytes: number): Promise<string> {
+async function readTextCapped(res: Response, maxBytes: number): Promise<string> {
   if (!res.body) return "";
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -283,6 +450,39 @@ async function readHtmlCapped(res: Response, maxBytes: number): Promise<string> 
   return new TextDecoder("utf-8", { fatal: false }).decode(merged);
 }
 
+async function checkRobotsBlocked(parsedUrl: URL): Promise<boolean> {
+  const origin = parsedUrl.origin;
+  const cached = robotsCache.get(origin);
+  let raw = "";
+
+  if (cached && cached.expiresAt > Date.now()) {
+    raw = cached.raw;
+  } else {
+    try {
+      const robotsUrl = await assertSafePublicUrl(`${origin}/robots.txt`);
+      const res = await fetch(robotsUrl.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(3000),
+        headers: { "User-Agent": USER_AGENT },
+      });
+      if (res.ok) {
+        raw = await readTextCapped(res, MAX_ROBOTS_BYTES);
+      } else {
+        await res.body?.cancel().catch(() => {});
+      }
+    } catch {
+      raw = "";
+    }
+    robotsCache.set(origin, {
+      raw,
+      expiresAt: Date.now() + ROBOTS_CACHE_TTL_MS,
+    });
+  }
+
+  return isUrlBlockedByRobots(raw, `${parsedUrl.pathname}${parsedUrl.search}`);
+}
+
 export async function checkUrlStatus(
   rawUrl: string,
   targetUrl?: string | null,
@@ -299,19 +499,25 @@ export async function checkUrlStatus(
       anchorText: null,
       linkRel: null,
       isNoindex: false,
+      isCanonicalOk: null,
+      canonicalUrl: null,
+      isRobotsBlocked: false,
     };
   }
 
   try {
-    const getRes = await fetch(parsedUrl.toString(), {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: {
-        "User-Agent": USER_AGENT,
-        Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
-      },
-    });
+    const [getRes, robotsBlocked] = await Promise.all([
+      fetch(parsedUrl.toString(), {
+        method: "GET",
+        redirect: "follow",
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          "User-Agent": USER_AGENT,
+          Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+        },
+      }),
+      checkRobotsBlocked(parsedUrl),
+    ]);
 
     const xRobots = getRes.headers.get("x-robots-tag");
     const contentType = (getRes.headers.get("content-type") || "").toLowerCase();
@@ -329,11 +535,19 @@ export async function checkUrlStatus(
         anchorText: null,
         linkRel: null,
         isNoindex: Boolean(xRobots && /\bnoindex\b/i.test(xRobots)),
+        isCanonicalOk: null,
+        canonicalUrl: null,
+        isRobotsBlocked: robotsBlocked,
       };
     }
 
-    const html = await readHtmlCapped(getRes, MAX_HTML_BYTES);
-    const qa = inspectHtmlForBacklink(html, getRes.url || parsedUrl.toString(), targetUrl, xRobots);
+    const html = await readTextCapped(getRes, MAX_HTML_BYTES);
+    const qa = inspectHtmlForBacklink(
+      html,
+      getRes.url || parsedUrl.toString(),
+      targetUrl,
+      xRobots
+    );
 
     return {
       httpStatus: getRes.status,
@@ -342,6 +556,9 @@ export async function checkUrlStatus(
       anchorText: qa.anchorText,
       linkRel: qa.linkRel,
       isNoindex: qa.isNoindex,
+      isCanonicalOk: qa.isCanonicalOk,
+      canonicalUrl: qa.canonicalUrl,
+      isRobotsBlocked: robotsBlocked,
     };
   } catch (err) {
     const msg =
@@ -353,6 +570,9 @@ export async function checkUrlStatus(
       anchorText: null,
       linkRel: null,
       isNoindex: false,
+      isCanonicalOk: null,
+      canonicalUrl: null,
+      isRobotsBlocked: false,
     };
   }
 }
@@ -367,6 +587,9 @@ export async function checkAndPersistSingleBacklink(backlinkId: number): Promise
   anchorText: string | null;
   linkRel: string | null;
   isNoindex: boolean;
+  isCanonicalOk: boolean | null;
+  canonicalUrl: string | null;
+  isRobotsBlocked: boolean;
 } | null> {
   const [row] = await db
     .select({
@@ -392,6 +615,8 @@ export async function checkAndPersistSingleBacklink(backlinkId: number): Promise
     httpStatus: res.httpStatus,
     linkFound: res.linkFound,
     isNoindex: res.isNoindex,
+    isCanonicalOk: res.isCanonicalOk,
+    isRobotsBlocked: res.isRobotsBlocked,
     prevHttpStatus: row.prevHttpStatus,
     prevQaStatus: row.prevQaStatus,
     prevLostDetectedAt: row.prevLostDetectedAt,
@@ -409,6 +634,9 @@ export async function checkAndPersistSingleBacklink(backlinkId: number): Promise
       httpStatusCheckedAt: now,
       linkFound: res.linkFound,
       isNoindex: res.isNoindex,
+      isCanonicalOk: res.isCanonicalOk,
+      canonicalUrl: res.canonicalUrl,
+      isRobotsBlocked: res.isRobotsBlocked,
       anchorText: nextAnchor,
       linkRel: nextRel,
       qaStatus: outcome.qaStatus,
@@ -427,6 +655,9 @@ export async function checkAndPersistSingleBacklink(backlinkId: number): Promise
     anchorText: nextAnchor,
     linkRel: nextRel,
     isNoindex: res.isNoindex,
+    isCanonicalOk: res.isCanonicalOk,
+    canonicalUrl: res.canonicalUrl,
+    isRobotsBlocked: res.isRobotsBlocked,
   };
 }
 
@@ -470,7 +701,6 @@ export async function runHttpStatusBatch(
 
   if (rows.length === 0) return 0;
 
-  // Process in small concurrent sub-batches of 8 to avoid socket saturation
   for (let i = 0; i < rows.length; i += 8) {
     const slice = rows.slice(i, i + 8);
     await Promise.allSettled(

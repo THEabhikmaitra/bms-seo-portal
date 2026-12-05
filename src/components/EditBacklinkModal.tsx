@@ -246,9 +246,14 @@ export function EditBacklinkModal({
               Visible in Report Exports
             </label>
             {row.qaStatus &&
-              ["lost", "broken", "link_missing", "noindex"].includes(
-                row.qaStatus
-              ) && (
+              [
+                "lost",
+                "broken",
+                "link_missing",
+                "noindex",
+                "robots_blocked",
+                "canonical_mismatch",
+              ].includes(row.qaStatus) && (
                 <label className="flex items-center gap-2 text-xs text-amber-700">
                   <input
                     type="checkbox"

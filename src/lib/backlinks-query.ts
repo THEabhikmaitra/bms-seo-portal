@@ -99,7 +99,14 @@ export function buildBacklinkConditions(
     if (filters.qaStatus === "alerts") {
       nonDateConditions.push(
         and(
-          inArray(backlinks.qaStatus, ["lost", "broken", "link_missing", "noindex"]),
+          inArray(backlinks.qaStatus, [
+            "lost",
+            "broken",
+            "link_missing",
+            "noindex",
+            "robots_blocked",
+            "canonical_mismatch",
+          ]),
           eq(backlinks.alertDismissed, false)
         )!
       );
@@ -297,6 +304,9 @@ export async function queryBacklinksPage(params: {
       linkRel: backlinks.linkRel,
       linkFound: backlinks.linkFound,
       isNoindex: backlinks.isNoindex,
+      isCanonicalOk: backlinks.isCanonicalOk,
+      canonicalUrl: backlinks.canonicalUrl,
+      isRobotsBlocked: backlinks.isRobotsBlocked,
       qaStatus: backlinks.qaStatus,
       lostDetectedAt: backlinks.lostDetectedAt,
       alertDismissed: backlinks.alertDismissed,
