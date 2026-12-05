@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileUp,
   FolderKanban,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { MetaPayload } from "@/lib/types";
 import { MultiTypePicker } from "./MultiTypePicker";
+import { SearchSelect, type SearchSelectOption } from "./SearchSelect";
 
 interface QuickAddBarProps {
   meta: MetaPayload;
@@ -53,6 +54,10 @@ export function QuickAddBar({
   const [publishedUrl, setPublishedUrl] = useState("");
   const [publishDate, setPublishDate] = useState(meta.today);
   const [submitting, setSubmitting] = useState(false);
+
+  const typesBtnRef = useRef<HTMLButtonElement>(null);
+  const targetBtnRef = useRef<HTMLButtonElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
     text: string;
@@ -90,6 +95,29 @@ export function QuickAddBar({
   const filteredTargets = useMemo(
     () => meta.targetLinks.filter((t) => t.projectId === projectId),
     [meta.targetLinks, projectId]
+  );
+
+  const projectOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      meta.projects.map((p) => ({
+        value: String(p.id),
+        label: p.name,
+        subLabel: p.domain,
+        iconUrl: p.faviconData,
+        keywords: `${p.name} ${p.domain} ${p.siteName || ""}`,
+      })),
+    [meta.projects]
+  );
+
+  const targetOptions = useMemo<SearchSelectOption[]>(
+    () =>
+      filteredTargets.map((t) => ({
+        value: String(t.id),
+        label: t.label ? t.label : t.url.replace(/^https?:\/\//, ""),
+        subLabel: t.url,
+        keywords: `${t.label || ""} ${t.url}`,
+      })),
+    [filteredTargets]
   );
 
   useEffect(() => {
@@ -187,67 +215,67 @@ export function QuickAddBar({
       className="flex flex-wrap items-center gap-1 xl:flex-nowrap"
     >
       <div
-        className="relative min-w-[110px] flex-1 xl:max-w-[150px]"
-        title="Project (saved in cookie)"
+        className="relative min-w-[125px] flex-1 xl:max-w-[165px]"
+        title="Project (type to search, saved in cookie)"
       >
-        <FolderKanban
-          className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-slate-400"
-          aria-hidden="true"
-        />
-        <select
-          aria-label="Project"
-          value={projectId}
-          onChange={(e) => {
-            const next = Number(e.target.value);
+        <SearchSelect
+          compact
+          ariaLabel="Project"
+          placeholder="Project..."
+          searchPlaceholder="Search projects..."
+          buttonRef={undefined}
+          leadingIcon={
+            <FolderKanban
+              className="h-3.5 w-3.5 text-slate-400"
+              aria-hidden="true"
+            />
+          }
+          options={projectOptions}
+          value={projectId ? String(projectId) : ""}
+          onChange={(val) => {
+            const next = Number(val);
             setProjectId(next);
             writeCookie(COOKIE_PROJECT, String(next));
           }}
-          required
-          className="h-7 w-full rounded-md border border-slate-300 bg-white pl-7 pr-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
-        >
-          {meta.projects.length === 0 && <option value={0}>Project...</option>}
-          {meta.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+          onSelectDone={() => typesBtnRef.current?.focus()}
+        />
       </div>
 
-      <div className="w-[130px] shrink-0" title="Backlink Types (multi-select, saved in cookie)">
+      <div className="w-[130px] shrink-0" title="Backlink Types (type to search, Enter toggle, saved in cookie)">
         <MultiTypePicker
           compact
+          buttonRef={typesBtnRef}
           types={meta.backlinkTypes}
           selectedIds={backlinkTypeIds}
           onChange={(nextIds) => {
             setBacklinkTypeIds(nextIds);
             writeCookie(COOKIE_TYPES, nextIds.join(","));
           }}
+          onDone={() => targetBtnRef.current?.focus()}
         />
       </div>
 
       <div
-        className="relative min-w-[130px] flex-1 xl:max-w-[185px]"
-        title="Target Link"
+        className="relative min-w-[140px] flex-1 xl:max-w-[205px]"
+        title="Target Link (type to search)"
       >
-        <Target
-          className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-slate-400"
-          aria-hidden="true"
+        <SearchSelect
+          compact
+          ariaLabel="Target Link"
+          placeholder="Target..."
+          searchPlaceholder="Search target URLs..."
+          buttonRef={targetBtnRef}
+          leadingIcon={
+            <Target
+              className="h-3.5 w-3.5 text-slate-400"
+              aria-hidden="true"
+            />
+          }
+          options={targetOptions}
+          value={targetLinkId ? String(targetLinkId) : ""}
+          onChange={(val) => setTargetLinkId(Number(val))}
+          onSelectDone={() => urlInputRef.current?.focus()}
         />
-        <select
-          aria-label="Target Link"
-          value={targetLinkId}
-          onChange={(e) => setTargetLinkId(Number(e.target.value))}
-          required
-          className="h-7 w-full rounded-md border border-slate-300 bg-white pl-7 pr-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
-        >
-          {filteredTargets.length === 0 && <option value={0}>Target...</option>}
-          {filteredTargets.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label ? `${t.label} — ${t.url}` : t.url}
-            </option>
-          ))}
-        </select>
       </div>
 
       <div className="relative min-w-[165px] flex-[2]" title="Published URL">
@@ -256,6 +284,7 @@ export function QuickAddBar({
           aria-hidden="true"
         />
         <input
+          ref={urlInputRef}
           aria-label="Published URL"
           type="text"
           required

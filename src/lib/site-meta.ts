@@ -9,10 +9,11 @@ export interface SiteMetadataResult {
   faviconData: string | null;
 }
 
-const MAX_HTML_BYTES = 65_536;
-const MAX_ICON_BYTES = 65_536;
+const MAX_HTML_BYTES = 262_144;
+const MAX_INLINE_ICON_BYTES = 131_072; // Store data: URI in DB up to 128 KB
+const MAX_REMOTE_ICON_BYTES = 2 * 1024 * 1024; // Accept verified images up to 2 MB via faviconUrl
 const USER_AGENT =
-  "Mozilla/5.0 (compatible; BMS-MetaFetcher/1.0; +internal-seo-portal)";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 function decodeHtmlEntities(input: string): string {
   return input
@@ -71,32 +72,47 @@ export function parseHeadMetadata(
     }
   }
 
-  const iconCandidates: string[] = [];
+  const prioritized: Array<{ url: string; priority: number }> = [];
   const linkTags = headSlice.match(/<link\b[^>]*>/gi) || [];
   for (const tag of linkTags) {
-    const rel = (extractAttr(tag, "rel") || "").toLowerCase();
-    if (
-      rel === "icon" ||
-      rel === "shortcut icon" ||
-      rel === "apple-touch-icon" ||
-      rel === "apple-touch-icon-precomposed"
-    ) {
-      const href = extractAttr(tag, "href");
-      if (href) {
-        try {
-          iconCandidates.push(new URL(href, baseUrl).toString());
-        } catch {
-          // ignore malformed href
-        }
-      }
+    const relTokens = (extractAttr(tag, "rel") || "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    const isIcon =
+      relTokens.includes("icon") ||
+      relTokens.includes("apple-touch-icon") ||
+      relTokens.includes("apple-touch-icon-precomposed");
+    if (!isIcon) continue;
+
+    const href = extractAttr(tag, "href");
+    if (!href || href.startsWith("data:text")) continue;
+    try {
+      const resolved = new URL(href, baseUrl).toString();
+      const sizes = (extractAttr(tag, "sizes") || "").toLowerCase();
+      const sizeNum = Number(/^(\d+)x\d+/.exec(sizes)?.[1] || 0);
+      // Prefer explicit small icons / .ico / .svg first before huge 512px apple-touch-icons
+      let priority = 5;
+      if (resolved.endsWith(".svg")) priority = 1;
+      else if (resolved.endsWith(".ico")) priority = 2;
+      else if (sizeNum > 0 && sizeNum <= 64) priority = 2;
+      else if (relTokens.includes("icon") && !relTokens.includes("apple-touch-icon")) priority = 3;
+      prioritized.push({ url: resolved, priority });
+    } catch {
+      // ignore malformed href
     }
   }
 
-  // Fallback to og:image or /favicon.ico
-  try {
-    iconCandidates.push(new URL("/favicon.ico", baseUrl).toString());
-  } catch {
-    // ignore
+  prioritized.sort((a, b) => a.priority - b.priority);
+  const iconCandidates: string[] = prioritized.map((p) => p.url);
+
+  // Common root icon fallbacks
+  for (const relPath of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png"]) {
+    try {
+      iconCandidates.push(new URL(relPath, baseUrl).toString());
+    } catch {
+      // ignore
+    }
   }
 
   return { siteName, iconCandidates: Array.from(new Set(iconCandidates)) };
@@ -124,21 +140,27 @@ async function readLimitedText(res: Response, maxBytes: number): Promise<string>
   return Buffer.concat(chunks).toString("utf8");
 }
 
-async function fetchImageAsDataUri(
+async function fetchVerifiedIcon(
   rawUrl: string,
   timeoutMs = 3500
-): Promise<string | null> {
+): Promise<{ ok: boolean; dataUri: string | null }> {
+  if (rawUrl.startsWith("data:image/")) {
+    return {
+      ok: true,
+      dataUri: rawUrl.length <= MAX_INLINE_ICON_BYTES ? rawUrl : null,
+    };
+  }
   try {
     const safeUrl = await assertSafePublicUrl(rawUrl);
     const res = await fetch(safeUrl.toString(), {
       method: "GET",
       redirect: "follow",
       signal: AbortSignal.timeout(timeoutMs),
-      headers: { "User-Agent": USER_AGENT },
+      headers: { "User-Agent": USER_AGENT, Accept: "image/*,*/*;q=0.8" },
     });
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
-      return null;
+      return { ok: false, dataUri: null };
     }
 
     const contentType = (res.headers.get("content-type") || "")
@@ -146,36 +168,53 @@ async function fetchImageAsDataUri(
       .trim()
       .toLowerCase();
 
+    const looksLikeIconUrl = /\.(ico|png|svg|webp|jpe?g|gif)(\?|$)/i.test(
+      rawUrl
+    );
     if (
       !contentType.startsWith("image/") &&
-      !rawUrl.toLowerCase().endsWith(".ico")
+      !(looksLikeIconUrl && contentType.includes("octet-stream"))
     ) {
       await res.body?.cancel().catch(() => {});
-      return null;
+      return { ok: false, dataUri: null };
     }
 
     const mime = contentType.startsWith("image/")
       ? contentType
+      : rawUrl.toLowerCase().includes(".svg")
+      ? "image/svg+xml"
+      : rawUrl.toLowerCase().includes(".png")
+      ? "image/png"
       : "image/x-icon";
 
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength === 0 || buf.byteLength > MAX_ICON_BYTES) {
-      return null;
+    if (buf.byteLength === 0 || buf.byteLength > MAX_REMOTE_ICON_BYTES) {
+      return { ok: false, dataUri: null };
     }
 
-    return `data:${mime};base64,${buf.toString("base64")}`;
+    return {
+      ok: true,
+      dataUri:
+        buf.byteLength <= MAX_INLINE_ICON_BYTES
+          ? `data:${mime};base64,${buf.toString("base64")}`
+          : null,
+    };
   } catch {
-    return null;
+    return { ok: false, dataUri: null };
   }
 }
 
 export async function fetchSiteMetadata(
   domainOrUrl: string,
-  timeoutMs = 4000
+  timeoutMs = 4500
 ): Promise<SiteMetadataResult> {
   const candidates = domainOrUrl.includes("://")
     ? [domainOrUrl]
-    : [`https://${domainOrUrl}`, `http://${domainOrUrl}`];
+    : [
+        `https://${domainOrUrl}`,
+        domainOrUrl.startsWith("www.") ? "" : `https://www.${domainOrUrl}`,
+        `http://${domainOrUrl}`,
+      ].filter(Boolean);
 
   for (const candidate of candidates) {
     try {
@@ -186,29 +225,40 @@ export async function fetchSiteMetadata(
         signal: AbortSignal.timeout(timeoutMs),
         headers: {
           "User-Agent": USER_AGENT,
-          Accept: "text/html,application/xhtml+xml",
+          Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
         },
       });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {});
+        continue;
+      }
 
       const finalUrl = res.url || safeUrl.toString();
       const html = await readLimitedText(res, MAX_HTML_BYTES);
       const { siteName, iconCandidates } = parseHeadMetadata(html, finalUrl);
 
+      let fallbackUrl: string | null = null;
       let faviconUrl: string | null = null;
       let faviconData: string | null = null;
 
-      for (const iconUrl of iconCandidates.slice(0, 4)) {
-        const dataUri = await fetchImageAsDataUri(iconUrl, 3000);
-        if (dataUri) {
+      for (const iconUrl of iconCandidates.slice(0, 6)) {
+        const verified = await fetchVerifiedIcon(iconUrl, 3500);
+        if (!verified.ok) continue;
+        if (!fallbackUrl) fallbackUrl = iconUrl;
+        if (verified.dataUri) {
           faviconUrl = iconUrl;
-          faviconData = dataUri;
+          faviconData = verified.dataUri;
           break;
         }
       }
 
+      if (!faviconUrl && fallbackUrl) {
+        faviconUrl = fallbackUrl;
+      }
+
       return { siteName, faviconUrl, faviconData };
     } catch {
-      // Try next protocol candidate
+      // Try next protocol/host candidate
     }
   }
 
@@ -220,16 +270,17 @@ export async function enrichProjectMetadata(
   domain: string
 ): Promise<SiteMetadataResult> {
   const meta = await fetchSiteMetadata(domain);
+  const storedFavicon = meta.faviconData ?? meta.faviconUrl;
   await db
     .update(projects)
     .set({
       siteName: meta.siteName,
       faviconUrl: meta.faviconUrl,
-      faviconData: meta.faviconData,
+      faviconData: storedFavicon,
       metaFetchedAt: new Date(),
     })
     .where(eq(projects.id, projectId));
-  return meta;
+  return { ...meta, faviconData: storedFavicon };
 }
 
 export async function enrichDomainMetadata(
@@ -250,6 +301,7 @@ export async function enrichDomainMetadata(
     .select({
       domain: domainMetadata.domain,
       backlinkTypeId: domainMetadata.backlinkTypeId,
+      faviconData: domainMetadata.faviconData,
       fetchedAt: domainMetadata.fetchedAt,
     })
     .from(domainMetadata)
@@ -258,6 +310,7 @@ export async function enrichDomainMetadata(
 
   const isFresh =
     existing &&
+    existing.faviconData !== null &&
     Date.now() - existing.fetchedAt.getTime() < 7 * 24 * 60 * 60 * 1000;
 
   if (isFresh) {
@@ -277,6 +330,7 @@ export async function enrichDomainMetadata(
   }
 
   const meta = await fetchSiteMetadata(clean);
+  const storedFavicon = meta.faviconData ?? meta.faviconUrl;
   await db
     .insert(domainMetadata)
     .values({
@@ -284,7 +338,7 @@ export async function enrichDomainMetadata(
       backlinkTypeId: primaryTypeId,
       siteName: meta.siteName,
       faviconUrl: meta.faviconUrl,
-      faviconData: meta.faviconData,
+      faviconData: storedFavicon,
       fetchedAt: new Date(),
     })
     .onConflictDoUpdate({
@@ -295,7 +349,7 @@ export async function enrichDomainMetadata(
           : {}),
         siteName: meta.siteName,
         faviconUrl: meta.faviconUrl,
-        faviconData: meta.faviconData,
+        faviconData: storedFavicon,
         fetchedAt: new Date(),
       },
     });

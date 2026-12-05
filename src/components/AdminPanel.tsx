@@ -46,6 +46,7 @@ import {
 import { AdminMonthlyReportsTab } from "./AdminMonthlyReportsTab";
 import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
+import { SearchSelect } from "./SearchSelect";
 import { TargetsProgressBar } from "./TargetsProgressBar";
 
 interface AdminUserRow {
@@ -2024,17 +2025,20 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               </div>
             </div>
             <form onSubmit={handleCreateTargetLink} className="space-y-2">
-              <select
-                value={tlProjectId}
-                onChange={(e) => setTlProjectId(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-              >
-                {projectsList.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.domain})
-                  </option>
-                ))}
-              </select>
+              <SearchSelect
+                ariaLabel="Target Project"
+                placeholder="Select project..."
+                searchPlaceholder="Search projects..."
+                options={projectsList.map((p) => ({
+                  value: String(p.id),
+                  label: p.name,
+                  subLabel: p.domain,
+                  iconUrl: p.faviconData,
+                  keywords: `${p.name} ${p.domain}`,
+                }))}
+                value={String(tlProjectId)}
+                onChange={(val) => setTlProjectId(Number(val))}
+              />
               {tlBulkMode ? (
                 <textarea
                   required

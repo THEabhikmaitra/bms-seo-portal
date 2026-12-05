@@ -5,6 +5,7 @@ import { Loader2, Save } from "lucide-react";
 import type { BacklinkRow, MetaPayload, SessionUser } from "@/lib/types";
 import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
+import { SearchSelect } from "./SearchSelect";
 
 interface EditBacklinkModalProps {
   row: BacklinkRow | null;
@@ -133,17 +134,20 @@ export function EditBacklinkModal({
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Project
             </label>
-            <select
-              value={projectId}
-              onChange={(e) => setProjectId(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-            >
-              {meta.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.domain})
-                </option>
-              ))}
-            </select>
+            <SearchSelect
+              ariaLabel="Project"
+              placeholder="Project..."
+              searchPlaceholder="Search projects..."
+              options={meta.projects.map((p) => ({
+                value: String(p.id),
+                label: p.name,
+                subLabel: p.domain,
+                iconUrl: p.faviconData,
+                keywords: `${p.name} ${p.domain}`,
+              }))}
+              value={String(projectId)}
+              onChange={(val) => setProjectId(Number(val))}
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -176,17 +180,19 @@ export function EditBacklinkModal({
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Target Link
             </label>
-            <select
-              value={targetLinkId}
-              onChange={(e) => setTargetLinkId(Number(e.target.value))}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-            >
-              {filteredTargets.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.url}
-                </option>
-              ))}
-            </select>
+            <SearchSelect
+              ariaLabel="Target Link"
+              placeholder="Target link..."
+              searchPlaceholder="Search target URL..."
+              options={filteredTargets.map((t) => ({
+                value: String(t.id),
+                label: t.label || t.url.replace(/^https?:\/\//, ""),
+                subLabel: t.url,
+                keywords: `${t.label || ""} ${t.url}`,
+              }))}
+              value={String(targetLinkId)}
+              onChange={(val) => setTargetLinkId(Number(val))}
+            />
           </div>
 
           <div>

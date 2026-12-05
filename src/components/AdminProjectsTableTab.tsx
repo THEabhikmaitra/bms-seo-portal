@@ -796,19 +796,31 @@ export function AdminProjectsTableTab({
 
                         {/* Project Links / Target Links */}
                         <td className="px-2.5 py-2.5 align-top">
-                          <button
-                            type="button"
-                            onClick={() => toggleTargetsExpand(proj.id)}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            <Target className="h-3 w-3 text-blue-600" />
-                            <span>{proj.targetLinks.length} links</span>
-                            {targetsOpen ? (
-                              <ChevronDown className="h-3 w-3" />
-                            ) : (
-                              <ChevronRight className="h-3 w-3" />
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => toggleTargetsExpand(proj.id)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              <Target className="h-3 w-3 text-blue-600" />
+                              <span>{proj.targetLinks.length} links</span>
+                              {targetsOpen ? (
+                                <ChevronDown className="h-3 w-3" />
+                              ) : (
+                                <ChevronRight className="h-3 w-3" />
+                              )}
+                            </button>
+                            {onOpenManageProjects && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenManageProjects(proj.id)}
+                                title={`Add Target Link(s) to ${proj.name}`}
+                                className="inline-flex h-6 w-6 items-center justify-center rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
                             )}
-                          </button>
+                          </div>
 
                           {targetsOpen && (
                             <div className="mt-1.5 max-h-40 max-w-[260px] space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-1.5">
