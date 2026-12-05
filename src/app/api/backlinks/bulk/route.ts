@@ -8,6 +8,7 @@ import { getTodayDateString, isTodayOrFuture, parseDateParts } from "@/lib/dates
 import {
   normalizeAndHashUrl,
   normalizeProjectDomain,
+  resolveTargetUrlForProject,
 } from "@/lib/url";
 import { enrichDomainMetadata, enrichProjectMetadata } from "@/lib/site-meta";
 
@@ -135,7 +136,7 @@ export async function POST(request: Request) {
 
   if (payload.mode === "target_links") {
     const [proj] = await db
-      .select({ id: projects.id })
+      .select({ id: projects.id, domain: projects.domain })
       .from(projects)
       .where(and(eq(projects.id, payload.projectId), eq(projects.isActive, true)))
       .limit(1);
@@ -156,7 +157,7 @@ export async function POST(request: Request) {
       const label = parts[1] ? parts[1].slice(0, 160) : null;
 
       try {
-        const norm = normalizeAndHashUrl(rawUrl);
+        const norm = resolveTargetUrlForProject(rawUrl, proj.domain, false);
         if (candidateMap.has(norm.hash)) {
           duplicateInPayload += 1;
         } else {
@@ -316,7 +317,7 @@ export async function POST(request: Request) {
 
     const uniqueDomains = Array.from(new Set(candidates.map((c) => c.domain))).slice(0, 10);
     for (const d of uniqueDomains) {
-      void enrichDomainMetadata(d).catch(() => {});
+      void enrichDomainMetadata(d, payload.backlinkTypeId).catch(() => {});
     }
 
     const validCount = candidates.length + duplicateInPayload;
@@ -555,11 +556,14 @@ export async function POST(request: Request) {
     insertedCount += inserted.length;
   }
 
-  const uniqueDomains = Array.from(
-    new Set(readyRows.map((r) => r.backlinkDomain))
-  ).slice(0, 10);
-  for (const d of uniqueDomains) {
-    void enrichDomainMetadata(d).catch(() => {});
+  const seenDomainType = new Map<string, number>();
+  for (const r of readyRows) {
+    if (!seenDomainType.has(r.backlinkDomain)) {
+      seenDomainType.set(r.backlinkDomain, r.backlinkTypeId);
+    }
+  }
+  for (const [d, tId] of Array.from(seenDomainType.entries()).slice(0, 10)) {
+    void enrichDomainMetadata(d, tId).catch(() => {});
   }
 
   const validCount = readyRows.length + duplicateInPayload;

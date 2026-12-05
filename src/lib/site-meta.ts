@@ -232,21 +232,34 @@ export async function enrichProjectMetadata(
   return meta;
 }
 
-export async function enrichDomainMetadata(domain: string): Promise<void> {
+export async function enrichDomainMetadata(
+  domain: string,
+  backlinkTypeId?: number | null
+): Promise<void> {
   const clean = domain.trim().toLowerCase();
   if (!clean) return;
 
   const [existing] = await db
-    .select({ domain: domainMetadata.domain, fetchedAt: domainMetadata.fetchedAt })
+    .select({
+      domain: domainMetadata.domain,
+      backlinkTypeId: domainMetadata.backlinkTypeId,
+      fetchedAt: domainMetadata.fetchedAt,
+    })
     .from(domainMetadata)
     .where(eq(domainMetadata.domain, clean))
     .limit(1);
 
-  // Skip if fetched within last 7 days
-  if (
+  const isFresh =
     existing &&
-    Date.now() - existing.fetchedAt.getTime() < 7 * 24 * 60 * 60 * 1000
-  ) {
+    Date.now() - existing.fetchedAt.getTime() < 7 * 24 * 60 * 60 * 1000;
+
+  if (isFresh) {
+    if (backlinkTypeId && !existing.backlinkTypeId) {
+      await db
+        .update(domainMetadata)
+        .set({ backlinkTypeId })
+        .where(eq(domainMetadata.domain, clean));
+    }
     return;
   }
 
@@ -255,6 +268,7 @@ export async function enrichDomainMetadata(domain: string): Promise<void> {
     .insert(domainMetadata)
     .values({
       domain: clean,
+      backlinkTypeId: backlinkTypeId ?? null,
       siteName: meta.siteName,
       faviconUrl: meta.faviconUrl,
       faviconData: meta.faviconData,
@@ -263,6 +277,9 @@ export async function enrichDomainMetadata(domain: string): Promise<void> {
     .onConflictDoUpdate({
       target: domainMetadata.domain,
       set: {
+        ...(backlinkTypeId && !existing?.backlinkTypeId
+          ? { backlinkTypeId }
+          : {}),
         siteName: meta.siteName,
         faviconUrl: meta.faviconUrl,
         faviconData: meta.faviconData,

@@ -99,11 +99,14 @@ CREATE INDEX IF NOT EXISTS idx_projects_active_name ON projects (is_active, name
 
 CREATE TABLE IF NOT EXISTS domain_metadata (
   domain VARCHAR(255) PRIMARY KEY,
+  backlink_type_id INTEGER REFERENCES backlink_types(id) ON DELETE SET NULL,
   site_name VARCHAR(160),
   favicon_url TEXT,
   favicon_data TEXT,
   fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE domain_metadata ADD COLUMN IF NOT EXISTS backlink_type_id INTEGER REFERENCES backlink_types(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_domain_metadata_type ON domain_metadata (backlink_type_id);
 
 CREATE TABLE IF NOT EXISTS project_assignments (
   id SERIAL PRIMARY KEY,

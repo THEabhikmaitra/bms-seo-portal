@@ -37,6 +37,14 @@ export interface EmployeeItem {
   isActive: boolean;
 }
 
+export interface DomainMappingItem {
+  domain: string;
+  backlinkTypeId: number | null;
+  typeIds: number[];
+  siteName: string | null;
+  faviconData: string | null;
+}
+
 export interface MetaPayload {
   today: string;
   projects: ProjectItem[];
@@ -44,6 +52,7 @@ export interface MetaPayload {
   targetLinks: TargetLinkItem[];
   employees: EmployeeItem[];
   domains: string[];
+  domainMappings?: DomainMappingItem[];
 }
 
 export interface BacklinkRow {

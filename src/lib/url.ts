@@ -71,6 +71,33 @@ export function normalizeAndHashUrl(rawInput: string): NormalizedUrlResult {
   return { normalizedUrl, hash, domain };
 }
 
+export function resolveTargetUrlForProject(
+  rawInput: string,
+  projectDomain: string,
+  allowExternal = false
+): NormalizedUrlResult {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    throw new Error("Target URL cannot be empty");
+  }
+  const cleanProjDomain = projectDomain.trim().toLowerCase().replace(/^www\./, "");
+  const expanded = trimmed.startsWith("/")
+    ? `https://${cleanProjDomain}${trimmed}`
+    : trimmed;
+
+  const norm = normalizeAndHashUrl(expanded);
+  const matchesProject =
+    norm.domain === cleanProjDomain ||
+    norm.domain.endsWith(`.${cleanProjDomain}`);
+
+  if (!allowExternal && !matchesProject) {
+    throw new Error(
+      `Target URL domain (${norm.domain}) must match Project link (${cleanProjDomain})`
+    );
+  }
+  return norm;
+}
+
 export function normalizeProjectDomain(rawInput: string): string {
   const trimmed = rawInput.trim().toLowerCase();
   if (!trimmed) {

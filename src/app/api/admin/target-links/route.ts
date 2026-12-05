@@ -4,13 +4,14 @@ import { z } from "zod";
 import { db } from "@/db";
 import { projects, targetLinks } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
-import { normalizeAndHashUrl } from "@/lib/url";
+import { resolveTargetUrlForProject } from "@/lib/url";
 
 const createTargetSchema = z.object({
   projectId: z.number().int().positive(),
-  url: z.string().trim().min(4).max(2048),
+  url: z.string().trim().min(1).max(2048),
   label: z.string().trim().max(160).nullable().optional(),
   isActive: z.boolean().optional(),
+  allowExternal: z.boolean().optional(),
 });
 
 export async function GET(request: Request) {
@@ -25,6 +26,7 @@ export async function GET(request: Request) {
       id: targetLinks.id,
       projectId: targetLinks.projectId,
       projectName: projects.name,
+      projectDomain: projects.domain,
       url: targetLinks.url,
       label: targetLinks.label,
       isActive: targetLinks.isActive,
@@ -58,9 +60,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid target link" }, { status: 400 });
   }
 
-  let norm: ReturnType<typeof normalizeAndHashUrl>;
+  const [proj] = await db
+    .select({ id: projects.id, domain: projects.domain })
+    .from(projects)
+    .where(eq(projects.id, parsed.data.projectId))
+    .limit(1);
+
+  if (!proj) {
+    return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  let norm: ReturnType<typeof resolveTargetUrlForProject>;
   try {
-    norm = normalizeAndHashUrl(parsed.data.url);
+    norm = resolveTargetUrlForProject(
+      parsed.data.url,
+      proj.domain,
+      parsed.data.allowExternal ?? false
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Invalid URL" },

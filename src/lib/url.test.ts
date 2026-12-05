@@ -5,6 +5,7 @@ import {
   normalizeAndHashUrl,
   normalizeProjectDomain,
   normalizeUrl,
+  resolveTargetUrlForProject,
 } from "./url";
 
 test("normalizeUrl lowercases scheme/host, strips trailing slashes and fragment, preserves query", () => {
@@ -25,4 +26,19 @@ test("normalizeAndHashUrl produces identical hash and strips www for backlinkDom
 test("normalizeProjectDomain strips scheme, www, and path", () => {
   assert.equal(normalizeProjectDomain("https://www.Example.COM/home"), "example.com");
   assert.equal(normalizeProjectDomain("sub.domain.io"), "sub.domain.io");
+});
+
+test("resolveTargetUrlForProject expands relative paths and enforces project domain", () => {
+  const rel = resolveTargetUrlForProject("/pricing/", "acme.com");
+  assert.equal(rel.normalizedUrl, "https://acme.com/pricing");
+
+  const sub = resolveTargetUrlForProject("https://blog.acme.com/post", "acme.com");
+  assert.equal(sub.domain, "blog.acme.com");
+
+  assert.throws(
+    () => resolveTargetUrlForProject("https://other.com/page", "acme.com"),
+    /must match Project link/
+  );
+  const ext = resolveTargetUrlForProject("https://other.com/page", "acme.com", true);
+  assert.equal(ext.domain, "other.com");
 });

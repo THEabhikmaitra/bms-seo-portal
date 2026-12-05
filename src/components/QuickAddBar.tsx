@@ -95,6 +95,28 @@ export function QuickAddBar({
     }
   }, [filteredTargets, targetLinkId]);
 
+  function handleUrlChange(raw: string) {
+    setPublishedUrl(raw);
+    if (!meta.domainMappings || meta.domainMappings.length === 0) return;
+    try {
+      const candidate = raw.trim().includes("://")
+        ? raw.trim()
+        : `https://${raw.trim()}`;
+      const host = new URL(candidate).hostname.toLowerCase().replace(/^www\./, "");
+      if (!host.includes(".")) return;
+      const mapped = meta.domainMappings.find((m) => m.domain === host);
+      if (
+        mapped?.backlinkTypeId &&
+        meta.backlinkTypes.some((t) => t.id === mapped.backlinkTypeId)
+      ) {
+        setBacklinkTypeId(mapped.backlinkTypeId);
+        writeCookie(COOKIE_TYPE, String(mapped.backlinkTypeId));
+      }
+    } catch {
+      // Ignore partial URL while typing
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFeedback(null);
@@ -247,7 +269,7 @@ export function QuickAddBar({
           autoCapitalize="none"
           spellCheck={false}
           value={publishedUrl}
-          onChange={(e) => setPublishedUrl(e.target.value)}
+          onChange={(e) => handleUrlChange(e.target.value)}
           placeholder="https://site.com/post"
           className="h-7 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
         />

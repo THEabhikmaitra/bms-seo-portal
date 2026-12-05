@@ -84,9 +84,19 @@ interface TargetLinkRow {
   id: number;
   projectId: number;
   projectName: string;
+  projectDomain?: string;
   url: string;
   label: string | null;
   isActive: boolean;
+}
+
+interface DomainMapRow {
+  domain: string;
+  backlinkTypeId: number | null;
+  backlinkTypeName: string | null;
+  backlinkTypeColor: string | null;
+  siteName: string | null;
+  faviconData: string | null;
 }
 
 interface TargetRuleRow {
@@ -183,6 +193,11 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [tlProjectId, setTlProjectId] = useState<number>(0);
   const [tlUrl, setTlUrl] = useState("");
   const [tlLabel, setTlLabel] = useState("");
+  const [tlAllowExternal, setTlAllowExternal] = useState(false);
+
+  const [domainMaps, setDomainMaps] = useState<DomainMapRow[]>([]);
+  const [dmDomain, setDmDomain] = useState("");
+  const [dmTypeId, setDmTypeId] = useState<string>("");
 
   // Targets Engine
   const [targetRules, setTargetRules] = useState<TargetRuleRow[]>([]);
@@ -230,7 +245,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [uRes, pRes, tyRes, tlRes, trRes, logRes, secRes] =
+      const [uRes, pRes, tyRes, tlRes, trRes, logRes, secRes, dmRes] =
         await Promise.all([
           fetch("/api/admin/users"),
           fetch("/api/admin/projects"),
@@ -239,6 +254,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           fetch("/api/targets?list=true"),
           fetch(`/api/admin/login-logs?status=${logStatusFilter}&limit=150`),
           fetch("/api/admin/security"),
+          fetch("/api/admin/domains"),
         ]);
 
       if (uRes.ok) {
@@ -255,6 +271,13 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
       if (tyRes.ok) {
         const d = (await tyRes.json()) as { types: TypeRow[] };
         setTypesList(d.types);
+        if (d.types.length > 0 && !dmTypeId) {
+          setDmTypeId(String(d.types[0].id));
+        }
+      }
+      if (dmRes.ok) {
+        const d = (await dmRes.json()) as { domains: DomainMapRow[] };
+        setDomainMaps(d.domains);
       }
       if (tlRes.ok) {
         const d = (await tlRes.json()) as { targetLinks: TargetLinkRow[] };
@@ -494,6 +517,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
         projectId: tlProjectId,
         url: tlUrl,
         label: tlLabel || null,
+        allowExternal: tlAllowExternal,
       }),
     });
     const d = (await res.json()) as { error?: string };
@@ -504,6 +528,26 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     setTlUrl("");
     setTlLabel("");
     showBanner("ok", "Target link added");
+    void loadAll();
+  }
+
+  async function handleSaveDomainMap(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/domains", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        domain: dmDomain,
+        backlinkTypeId: dmTypeId ? Number(dmTypeId) : null,
+      }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Failed to map domain");
+      return;
+    }
+    setDmDomain("");
+    showBanner("ok", "Backlink domain connected to type");
     void loadAll();
   }
 
@@ -1629,7 +1673,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
 
         {/* TAB 5: MASTER DROPDOWNS */}
         {tab === "master" && (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* Projects */}
             <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
               <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
@@ -1826,11 +1870,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               </ul>
             </section>
 
-            {/* Target Links */}
+            {/* Target Links (connected with Project link) */}
             <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
-                <Link2 className="h-4 w-4 text-violet-600" />
-                Target Links ({targetLinksList.length})
+              <h2 className="flex items-center justify-between text-xs font-bold uppercase text-slate-700">
+                <span className="inline-flex items-center gap-1.5">
+                  <Link2 className="h-4 w-4 text-violet-600" />
+                  Target Links ({targetLinksList.filter((tl) => !tlProjectId || tl.projectId === tlProjectId).length})
+                </span>
+                {projectsList.find((p) => p.id === tlProjectId)?.domain && (
+                  <span className="font-mono text-[10px] font-normal text-violet-700">
+                    https://{projectsList.find((p) => p.id === tlProjectId)?.domain}
+                  </span>
+                )}
               </h2>
               <form onSubmit={handleCreateTargetLink} className="space-y-2">
                 <select
@@ -1840,7 +1891,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                 >
                   {projectsList.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name}
+                      {p.name} ({p.domain})
                     </option>
                   ))}
                 </select>
@@ -1848,9 +1899,17 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                   required
                   value={tlUrl}
                   onChange={(e) => setTlUrl(e.target.value)}
-                  placeholder="https://example.com/target-page"
+                  placeholder={`/page or https://${projectsList.find((p) => p.id === tlProjectId)?.domain ?? "domain.com"}/page`}
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={tlAllowExternal}
+                    onChange={(e) => setTlAllowExternal(e.target.checked)}
+                  />
+                  Allow external domain
+                </label>
                 <div className="flex gap-1.5">
                   <input
                     value={tlLabel}
@@ -1867,14 +1926,16 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                 </div>
               </form>
               <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
-                {targetLinksList.map((tl) => (
+                {targetLinksList
+                  .filter((tl) => !tlProjectId || tl.projectId === tlProjectId)
+                  .map((tl) => (
                   <li
                     key={tl.id}
                     className="flex items-center justify-between gap-2 py-1.5"
                   >
                     <div className="min-w-0">
                       <div className="truncate font-medium text-slate-800">
-                        {tl.projectName}
+                        {tl.label ? `${tl.label} · ${tl.projectName}` : tl.projectName}
                       </div>
                       <div className="truncate text-[11px] text-slate-500">
                         {tl.url}
@@ -1892,6 +1953,114 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {/* Backlink Domains <-> Backlink Types */}
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                <Globe className="h-4 w-4 text-cyan-600" />
+                Backlink Domains ↔ Types ({domainMaps.length})
+              </h2>
+              <form onSubmit={handleSaveDomainMap} className="flex gap-1.5">
+                <input
+                  required
+                  value={dmDomain}
+                  onChange={(e) => setDmDomain(e.target.value)}
+                  placeholder="medium.com"
+                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <select
+                  value={dmTypeId}
+                  onChange={(e) => setDmTypeId(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                >
+                  <option value="">Unassigned</option>
+                  {typesList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  Map
+                </button>
+              </form>
+              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
+                {domainMaps.map((dm) => (
+                  <li
+                    key={dm.domain}
+                    className="flex items-center justify-between gap-2 py-1.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {dm.faviconData ? (
+                        <img
+                          src={dm.faviconData}
+                          alt=""
+                          width={14}
+                          height={14}
+                          className="h-3.5 w-3.5 shrink-0 rounded-xs object-contain"
+                        />
+                      ) : (
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate font-mono text-[11px] font-medium text-slate-800">
+                          {dm.domain}
+                        </div>
+                        {dm.siteName && (
+                          <div className="truncate text-[10px] text-slate-400">
+                            {dm.siteName}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <select
+                        aria-label={`Backlink type for ${dm.domain}`}
+                        value={dm.backlinkTypeId ?? ""}
+                        onChange={async (e) => {
+                          const nextVal = e.target.value
+                            ? Number(e.target.value)
+                            : null;
+                          await fetch("/api/admin/domains", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              domain: dm.domain,
+                              backlinkTypeId: nextVal,
+                            }),
+                          });
+                          void loadAll();
+                        }}
+                        className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px]"
+                      >
+                        <option value="">None</option>
+                        {typesList.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await fetch(
+                            `/api/admin/domains?domain=${encodeURIComponent(dm.domain)}`,
+                            { method: "DELETE" }
+                          );
+                          void loadAll();
+                        }}
+                        className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

@@ -126,6 +126,10 @@ export const projects = pgTable(
 
 export const domainMetadata = pgTable("domain_metadata", {
   domain: varchar("domain", { length: 255 }).primaryKey(),
+  backlinkTypeId: integer("backlink_type_id").references(
+    () => backlinkTypes.id,
+    { onDelete: "set null" }
+  ),
   siteName: varchar("site_name", { length: 160 }),
   faviconUrl: text("favicon_url"),
   faviconData: text("favicon_data"),

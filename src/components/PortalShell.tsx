@@ -62,6 +62,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
   // Filters
   const [projectId, setProjectId] = useState<string>("");
+  const [targetLinkId, setTargetLinkId] = useState<string>("");
   const [employeeId, setEmployeeId] = useState<string>("");
   const [backlinkTypeId, setBacklinkTypeId] = useState<string>("");
   const [domain, setDomain] = useState<string>("");
@@ -131,6 +132,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     }) => {
       const sp = new URLSearchParams();
       if (projectId) sp.set("projectId", projectId);
+      if (targetLinkId) sp.set("targetLinkId", targetLinkId);
       if (employeeId && user.role === "admin") sp.set("employeeId", employeeId);
       if (backlinkTypeId) sp.set("backlinkTypeId", backlinkTypeId);
       if (domain) sp.set("domain", domain);
@@ -169,6 +171,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     },
     [
       projectId,
+      targetLinkId,
       employeeId,
       user.role,
       backlinkTypeId,
@@ -232,6 +235,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
   const loadTargets = useCallback(async () => {
     const sp = new URLSearchParams();
     if (projectId) sp.set("projectId", projectId);
+    if (targetLinkId) sp.set("targetLinkId", targetLinkId);
     if (employeeId && user.role === "admin") sp.set("employeeId", employeeId);
     if (backlinkTypeId) sp.set("backlinkTypeId", backlinkTypeId);
     if (domain) sp.set("domain", domain);
@@ -241,7 +245,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       const data = (await res.json()) as { progress: TargetProgressSummary };
       setTargetSummary(data.progress);
     }
-  }, [projectId, employeeId, user.role, backlinkTypeId, domain]);
+  }, [projectId, targetLinkId, employeeId, user.role, backlinkTypeId, domain]);
 
   const loadCalendar = useCallback(async () => {
     setCalendarLoading(true);
@@ -249,6 +253,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       const sp = new URLSearchParams();
       sp.set("month", calendarMonth);
       if (projectId) sp.set("projectId", projectId);
+      if (targetLinkId) sp.set("targetLinkId", targetLinkId);
       if (employeeId && user.role === "admin") sp.set("employeeId", employeeId);
       if (backlinkTypeId) sp.set("backlinkTypeId", backlinkTypeId);
       if (domain) sp.set("domain", domain);
@@ -270,6 +275,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
   }, [
     calendarMonth,
     projectId,
+    targetLinkId,
     employeeId,
     user.role,
     backlinkTypeId,
@@ -286,6 +292,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     void loadBacklinks({ targetPage: page, useCursor: false });
   }, [
     projectId,
+    targetLinkId,
     employeeId,
     backlinkTypeId,
     domain,
@@ -380,6 +387,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
   function resetFilters() {
     setProjectId("");
+    setTargetLinkId("");
     setEmployeeId("");
     setBacklinkTypeId("");
     setDomain("");
@@ -389,6 +397,17 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     setCompare(false);
     setPage(1);
   }
+
+  const filteredTargetOptions = projectId
+    ? meta.targetLinks.filter((t) => t.projectId === Number(projectId))
+    : meta.targetLinks;
+
+  const filteredDomainOptions =
+    backlinkTypeId && meta.domainMappings
+      ? meta.domainMappings
+          .filter((dm) => dm.typeIds.includes(Number(backlinkTypeId)))
+          .map((dm) => dm.domain)
+      : meta.domains;
 
   function triggerExport(format: "csv" | "xlsx" | "pdf") {
     const qs = buildFilterQuery({ format });
@@ -549,14 +568,33 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 value={projectId}
                 onChange={(e) => {
                   setProjectId(e.target.value);
+                  setTargetLinkId("");
                   setPage(1);
                 }}
-                className="h-7 max-w-[115px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
+                className="h-7 max-w-[110px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
               >
                 <option value="">Project</option>
                 {meta.projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by target link"
+                title="Target Link (connected to Project)"
+                value={targetLinkId}
+                onChange={(e) => {
+                  setTargetLinkId(e.target.value);
+                  setPage(1);
+                }}
+                className="h-7 max-w-[115px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
+              >
+                <option value="">Target</option>
+                {filteredTargetOptions.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label ? `${t.label}` : t.url}
                   </option>
                 ))}
               </select>
@@ -586,7 +624,14 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 title="Type filter"
                 value={backlinkTypeId}
                 onChange={(e) => {
-                  setBacklinkTypeId(e.target.value);
+                  const nextType = e.target.value;
+                  setBacklinkTypeId(nextType);
+                  if (nextType && domain && meta.domainMappings) {
+                    const dm = meta.domainMappings.find((m) => m.domain === domain);
+                    if (dm && !dm.typeIds.includes(Number(nextType))) {
+                      setDomain("");
+                    }
+                  }
                   setPage(1);
                 }}
                 className="h-7 max-w-[105px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
@@ -601,7 +646,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
               <select
                 aria-label="Filter by domain"
-                title="Domain filter"
+                title="Domain filter (connected to Type)"
                 value={domain}
                 onChange={(e) => {
                   setDomain(e.target.value);
@@ -610,7 +655,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 className="h-7 max-w-[110px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
               >
                 <option value="">Domain</option>
-                {meta.domains.map((d) => (
+                {filteredDomainOptions.map((d) => (
                   <option key={d} value={d}>
                     {d}
                   </option>

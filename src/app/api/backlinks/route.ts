@@ -195,9 +195,9 @@ export async function POST(request: Request) {
   }
 
   const row = inserted[0];
-  // Fire non-blocking HTTP status check + domain favicon/title fetch in background
+  // Fire non-blocking HTTP status check + domain favicon/title + type link in background
   void checkAndPersistSingleBacklink(row.id).catch(() => {});
-  void enrichDomainMetadata(normalized.domain).catch(() => {});
+  void enrichDomainMetadata(normalized.domain, data.backlinkTypeId).catch(() => {});
 
   return NextResponse.json({ backlink: row }, { status: 201 });
 }
