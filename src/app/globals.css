@@ -39,3 +39,8 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+tbody tr {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+}

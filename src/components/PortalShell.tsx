@@ -81,9 +81,18 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [sortCol, setSortCol] = useState<SortColumn>("publish_date");
   const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(50);
   const [nextCursor, setNextCursor] = useState<{ date: string; id: number } | null>(
     null
   );
+
+  useEffect(() => {
+    const match = /(?:^|;\s*)bms_page_size=(\d+)/.exec(document.cookie);
+    const val = match ? Number(match[1]) : 50;
+    if ([50, 100, 200, 500, 1000].includes(val)) {
+      setPageSize(val);
+    }
+  }, []);
 
   // Data
   const [rows, setRows] = useState<BacklinkRow[]>([]);
@@ -143,6 +152,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
       const targetPage = overrides?.targetPage ?? page;
       sp.set("page", String(targetPage));
+      sp.set("pageSize", String(pageSize));
 
       if (
         overrides?.useCursor &&
@@ -175,6 +185,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       sortMode,
       sortCol,
       page,
+      pageSize,
       nextCursor,
     ]
   );
@@ -290,6 +301,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     sortMode,
     sortCol,
     page,
+    pageSize,
   ]);
 
   useEffect(() => {
@@ -826,6 +838,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
             loading={tableLoading}
             user={user}
             page={page}
+            pageSize={pageSize}
             totalPages={totalPages}
             filteredCount={filteredCount}
             sortMode={sortMode}
@@ -833,6 +846,11 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
             onChangeSort={(m, c) => {
               setSortMode(m);
               setSortCol(c);
+              setPage(1);
+            }}
+            onPageSizeChange={(nextSize) => {
+              document.cookie = `bms_page_size=${nextSize}; path=/; max-age=31536000; SameSite=Lax`;
+              setPageSize(nextSize);
               setPage(1);
             }}
             onPageChange={(nextP, useCursor) => {

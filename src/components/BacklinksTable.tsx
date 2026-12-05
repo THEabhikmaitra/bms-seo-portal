@@ -26,11 +26,13 @@ interface BacklinksTableProps {
   loading: boolean;
   user: SessionUser;
   page: number;
+  pageSize: number;
   totalPages: number;
   filteredCount: number;
   sortMode: SortMode;
   sortCol: SortColumn;
   onChangeSort: (mode: SortMode, col: SortColumn) => void;
+  onPageSizeChange: (nextSize: number) => void;
   onPageChange: (nextPage: number, useCursor?: boolean) => void;
   onToggleVisibility: (row: BacklinkRow) => Promise<void>;
   onCheckStatus: (row: BacklinkRow) => Promise<void>;
@@ -44,11 +46,13 @@ export function BacklinksTable({
   loading,
   user,
   page,
+  pageSize,
   totalPages,
   filteredCount,
   sortMode,
   sortCol,
   onChangeSort,
+  onPageSizeChange,
   onPageChange,
   onToggleVisibility,
   onCheckStatus,
@@ -406,7 +410,22 @@ export function BacklinksTable({
       <div className="flex items-center justify-between border-t border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-500 tabular-nums">
         <span className="inline-flex items-center gap-1.5">
           {loading && <Loader2 className="h-3 w-3 animate-spin text-blue-600" />}
-          {rows.length} / {filteredCount} (50/pg)
+          <span>
+            {rows.length} / {filteredCount}
+          </span>
+          <select
+            aria-label="Rows per page"
+            title="Links per page"
+            value={pageSize}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            className="h-6 rounded border border-slate-200 bg-white px-1 text-[11px] font-medium text-slate-700"
+          >
+            <option value={50}>50/pg</option>
+            <option value={100}>100/pg</option>
+            <option value={200}>200/pg</option>
+            <option value={500}>500/pg</option>
+            <option value={1000}>1000/pg</option>
+          </select>
         </span>
         <div className="flex items-center gap-1">
           <button

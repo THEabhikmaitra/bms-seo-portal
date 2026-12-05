@@ -61,6 +61,10 @@ export async function GET(request: Request) {
   const sortMode = (searchParams.get("sortMode") || "newest") as SortMode;
   const sortCol = (searchParams.get("sortCol") || "publish_date") as SortColumn;
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
+  const rawPageSize = Number(searchParams.get("pageSize")) || 50;
+  const pageSize = [50, 100, 200, 500, 1000].includes(rawPageSize)
+    ? rawPageSize
+    : 50;
   const cursorDate = searchParams.get("cursorDate");
   const cursorId = parseIntOrNull(searchParams.get("cursorId"));
   const compare = searchParams.get("compare") === "true";
@@ -71,7 +75,7 @@ export async function GET(request: Request) {
     sortMode,
     sortCol,
     page,
-    pageSize: 50,
+    pageSize,
     cursorDate,
     cursorId,
     compare,

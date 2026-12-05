@@ -156,6 +156,8 @@ export function getSortOrderSql(sortMode: SortMode, sortCol: SortColumn) {
   return sql`COUNT(*) OVER (PARTITION BY ${expr}) DESC, ${expr} ASC, ${backlinks.id} DESC`;
 }
 
+const ALLOWED_PAGE_SIZES = new Set([50, 100, 200, 500, 1000]);
+
 export async function queryBacklinksPage(params: {
   session: SessionUser;
   filters: BacklinkFilterParams;
@@ -167,7 +169,10 @@ export async function queryBacklinksPage(params: {
   cursorId?: number | null;
   compare?: boolean;
 }) {
-  const pageSize = Math.min(100, Math.max(1, params.pageSize ?? 50));
+  const requestedSize = Number(params.pageSize ?? 50);
+  const pageSize = ALLOWED_PAGE_SIZES.has(requestedSize)
+    ? requestedSize
+    : Math.min(1000, Math.max(1, requestedSize || 50));
   const page = Math.max(1, params.page);
 
   const { conditions, nonDateConditions, dateRange } = buildBacklinkConditions(
