@@ -30,6 +30,7 @@ export async function GET(request: Request) {
       latitude: loginLogs.latitude,
       longitude: loginLogs.longitude,
       accuracy: loginLogs.accuracy,
+      gpsSource: loginLogs.gpsSource,
       ipAddress: loginLogs.ipAddress,
       userAgent: loginLogs.userAgent,
       status: loginLogs.status,

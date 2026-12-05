@@ -1,0 +1,212 @@
+import { Pool } from "pg";
+
+const SCHEMA_SQL = `
+DO $$ BEGIN
+  CREATE TYPE user_role AS ENUM ('admin', 'employee');
+EXCEPTION
+  WHEN duplicate_object THEN null;
+END $$;
+
+CREATE TABLE IF NOT EXISTS system_settings (
+  id INTEGER PRIMARY KEY DEFAULT 1,
+  setup_completed BOOLEAN NOT NULL DEFAULT FALSE,
+  transport_mode VARCHAR(8) NOT NULL DEFAULT 'http',
+  public_origin VARCHAR(255),
+  two_factor_policy VARCHAR(24) NOT NULL DEFAULT 'off',
+  default_two_factor_method VARCHAR(16) NOT NULL DEFAULT 'totp',
+  smtp_host VARCHAR(255),
+  smtp_port INTEGER,
+  smtp_secure BOOLEAN NOT NULL DEFAULT FALSE,
+  smtp_user VARCHAR(255),
+  smtp_pass TEXT,
+  smtp_from VARCHAR(255),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  username VARCHAR(64) NOT NULL UNIQUE,
+  display_name VARCHAR(120) NOT NULL,
+  email VARCHAR(255),
+  password_hash TEXT NOT NULL,
+  role user_role NOT NULL DEFAULT 'employee',
+  is_primary_admin BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  two_factor_method VARCHAR(16) NOT NULL DEFAULT 'totp',
+  totp_secret TEXT,
+  backup_codes JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(255);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_primary_admin BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_method VARCHAR(16) NOT NULL DEFAULT 'totp';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_codes JSONB;
+
+CREATE INDEX IF NOT EXISTS idx_users_role_active ON users (role, is_active);
+
+CREATE TABLE IF NOT EXISTS email_otp_challenges (
+  id BIGSERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash VARCHAR(64) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_email_otp_user_time ON email_otp_challenges (user_id, created_at);
+
+CREATE TABLE IF NOT EXISTS login_logs (
+  id BIGSERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username VARCHAR(64) NOT NULL,
+  latitude DOUBLE PRECISION,
+  longitude DOUBLE PRECISION,
+  accuracy DOUBLE PRECISION,
+  gps_source VARCHAR(32) NOT NULL DEFAULT 'browser_gps',
+  ip_address VARCHAR(64) NOT NULL,
+  user_agent VARCHAR(300),
+  status VARCHAR(32) NOT NULL DEFAULT 'success',
+  logged_in_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE login_logs ADD COLUMN IF NOT EXISTS gps_source VARCHAR(32) NOT NULL DEFAULT 'browser_gps';
+CREATE INDEX IF NOT EXISTS idx_login_logs_user_time ON login_logs (user_id, logged_in_at);
+CREATE INDEX IF NOT EXISTS idx_login_logs_time ON login_logs (logged_in_at);
+CREATE INDEX IF NOT EXISTS idx_login_logs_status_time ON login_logs (status, logged_in_at);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(160) NOT NULL,
+  domain VARCHAR(255) NOT NULL UNIQUE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_projects_active_name ON projects (is_active, name);
+
+CREATE TABLE IF NOT EXISTS backlink_types (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(80) NOT NULL UNIQUE,
+  color VARCHAR(24) NOT NULL DEFAULT 'blue',
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_backlink_types_active_name ON backlink_types (is_active, name);
+
+CREATE TABLE IF NOT EXISTS target_links (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  url TEXT NOT NULL,
+  normalized_url TEXT NOT NULL,
+  url_hash VARCHAR(64) NOT NULL,
+  label VARCHAR(160),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_target_links_project_hash ON target_links (project_id, url_hash);
+CREATE INDEX IF NOT EXISTS idx_target_links_project_active ON target_links (project_id, is_active);
+
+CREATE TABLE IF NOT EXISTS backlinks (
+  id BIGSERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  employee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  backlink_type_id INTEGER NOT NULL REFERENCES backlink_types(id) ON DELETE RESTRICT,
+  target_link_id INTEGER NOT NULL REFERENCES target_links(id) ON DELETE CASCADE,
+  published_url TEXT NOT NULL,
+  published_url_hash VARCHAR(64) NOT NULL UNIQUE,
+  backlink_domain VARCHAR(255) NOT NULL,
+  publish_date DATE NOT NULL,
+  is_visible_in_report BOOLEAN NOT NULL DEFAULT TRUE,
+  http_status INTEGER,
+  http_status_checked_at TIMESTAMPTZ,
+  http_error VARCHAR(160),
+  version_count INTEGER NOT NULL DEFAULT 1,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_backlinks_pub_date_id ON backlinks (publish_date, id);
+CREATE INDEX IF NOT EXISTS idx_backlinks_emp_date_id ON backlinks (employee_id, publish_date, id);
+CREATE INDEX IF NOT EXISTS idx_backlinks_proj_date_id ON backlinks (project_id, publish_date, id);
+CREATE INDEX IF NOT EXISTS idx_backlinks_emp_proj_date ON backlinks (employee_id, project_id, publish_date);
+CREATE INDEX IF NOT EXISTS idx_backlinks_type_date ON backlinks (backlink_type_id, publish_date);
+CREATE INDEX IF NOT EXISTS idx_backlinks_domain_date ON backlinks (backlink_domain, publish_date);
+CREATE INDEX IF NOT EXISTS idx_backlinks_target_date ON backlinks (target_link_id, publish_date);
+CREATE INDEX IF NOT EXISTS idx_backlinks_visible_date ON backlinks (is_visible_in_report, publish_date);
+CREATE INDEX IF NOT EXISTS idx_backlinks_http_check ON backlinks (http_status_checked_at, id);
+CREATE INDEX IF NOT EXISTS idx_backlinks_created_id ON backlinks (created_at, id);
+
+CREATE TABLE IF NOT EXISTS backlink_versions (
+  id BIGSERIAL PRIMARY KEY,
+  backlink_id BIGINT NOT NULL REFERENCES backlinks(id) ON DELETE CASCADE,
+  version_number INTEGER NOT NULL,
+  old_data JSONB NOT NULL,
+  new_data JSONB NOT NULL,
+  edited_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  edited_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_backlink_versions_bid_ver ON backlink_versions (backlink_id, version_number);
+
+CREATE TABLE IF NOT EXISTS targets (
+  id SERIAL PRIMARY KEY,
+  employee_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  backlink_type_id INTEGER REFERENCES backlink_types(id) ON DELETE CASCADE,
+  backlink_domain VARCHAR(255),
+  target_link_id INTEGER REFERENCES target_links(id) ON DELETE CASCADE,
+  daily_target INTEGER NOT NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_targets_dims ON targets (employee_id, project_id, backlink_type_id, backlink_domain, target_link_id);
+`;
+
+export async function ensureDatabaseCreated(connectionString: string): Promise<void> {
+  const url = new URL(connectionString);
+  const targetDb = url.pathname.replace(/^\//, "");
+  if (!targetDb || !/^[a-zA-Z0-9_-]+$/.test(targetDb)) {
+    throw new Error("Invalid database name (use letters, numbers, _, -)");
+  }
+
+  // First try connecting directly to target DB
+  const directPool = new Pool({
+    connectionString,
+    max: 2,
+    connectionTimeoutMillis: 4000,
+  });
+  try {
+    await directPool.query("SELECT 1");
+    await directPool.end();
+    return;
+  } catch (err: unknown) {
+    await directPool.end().catch(() => {});
+    const pgCode = (err as { code?: string })?.code;
+    // 3D000 = invalid_catalog_name (database does not exist yet)
+    if (pgCode !== "3D000") {
+      throw err;
+    }
+  }
+
+  // Connect to maintenance 'postgres' database to create targetDb
+  const maintUrl = new URL(connectionString);
+  maintUrl.pathname = "/postgres";
+  const maintPool = new Pool({
+    connectionString: maintUrl.toString(),
+    max: 2,
+    connectionTimeoutMillis: 4000,
+  });
+  try {
+    const safeIdent = `"${targetDb.replace(/"/g, '""')}"`;
+    await maintPool.query(`CREATE DATABASE ${safeIdent}`);
+  } finally {
+    await maintPool.end().catch(() => {});
+  }
+}
+
+export async function bootstrapDatabaseSchema(targetPool: Pool): Promise<void> {
+  await targetPool.query(SCHEMA_SQL);
+}

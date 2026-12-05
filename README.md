@@ -2,28 +2,20 @@
 
 Ultra-fast, low-bandwidth internal Off-Page SEO & Backlink Management Portal built for 100+ concurrent users using Next.js (App Router), TypeScript, Tailwind CSS, Lucide Icons, and PostgreSQL 17 (`pg` pool `max: 20` + Drizzle ORM).
 
-## Quick Start
+## One-Command First-Time Install (GitHub Clone or Local Copy)
 
-1. Copy `.env.example` to `.env` and set a secure `JWT_SECRET`:
-   ```bash
-   cp .env.example .env
-   ```
-2. Start PostgreSQL 17:
-   ```bash
-   docker compose up -d
-   ```
-3. Install dependencies, push schema, and seed default admin (`admin` / `admin123`):
-   ```bash
-   npm install
-   npm run db:push
-   npm run db:seed
-   ```
-4. Build & run for production (or `npm run dev` for development):
-   ```bash
-   npm run build
-   npm run start
-   ```
+### Windows (PowerShell)
+```powershell
+.\install.ps1
+```
 
-## LAN HTTPS Note (Mandatory Browser GPS)
+### Linux / macOS
+```bash
+chmod +x install.sh && ./install.sh
+```
 
-Browsers require a **Secure Context** (HTTPS or `http://localhost`) for `navigator.geolocation`. When serving 100+ LAN users over an internal IP/hostname (e.g., `https://seo.internal` or `https://192.168.1.50`), place Caddy/Nginx with a local TLS certificate (e.g., `mkcert` or internal CA) in front of `next start` (`127.0.0.1:3000`).
+Then open **`http://localhost:3000/setup`** in your browser to complete the one-time setup wizard:
+1. **PostgreSQL Setup**: Test connection & auto-create DB/tables/indexes in one click (no manual SQL needed).
+2. **Security Mode**: Choose **HTTP** (LAN-friendly non-Secure cookies + fallback audit) or **HTTPS** (strict `Secure` cookies, mandatory GPS, downloadable `Caddyfile`).
+3. **Immutable Primary Admin**: Set your permanent Primary Admin ID & initial password (ID can never be changed or deleted; password is changeable from Admin Panel).
+4. **2FA (Optional)**: Enable offline **TOTP Authenticator** (inline SVG QR + 8 backup codes) and/or **Email OTP** (SMTP) from **Admin → Security, HTTPS & 2FA**.

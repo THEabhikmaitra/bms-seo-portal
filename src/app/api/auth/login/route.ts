@@ -1,31 +1,60 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { loginLogs, users } from "@/db/schema";
+import { emailOtpChallenges, loginLogs, users } from "@/db/schema";
 import { ensureSeeded } from "@/db/seed";
 import {
   extractClientIp,
+  isCookieSecure,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
+  signPending2faToken,
   signSessionToken,
 } from "@/lib/auth";
+import { getSystemSettings } from "@/lib/setup-state";
+import {
+  buildOtpAuthUri,
+  generateTotpQrSvg,
+  generateTotpSecret,
+  hashToken,
+  sendEmailOtp,
+} from "@/lib/two-factor";
 
 const loginSchema = z.object({
   username: z.string().trim().min(1, "Username is required").max(64),
   password: z.string().min(1, "Password is required").max(200),
   gps: z
     .object({
-      latitude: z.number().finite().min(-90).max(90),
-      longitude: z.number().finite().min(-180).max(180),
-      accuracy: z.number().finite().min(0),
+      latitude: z.number().finite().min(-90).max(90).nullable(),
+      longitude: z.number().finite().min(-180).max(180).nullable(),
+      accuracy: z.number().finite().min(0).nullable(),
+      gpsSource: z
+        .enum(["browser_gps", "http_lan_fallback"])
+        .default("browser_gps"),
     })
     .nullable()
     .optional(),
 });
 
+function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!local || !domain) return "***";
+  const prefix = local.slice(0, 2);
+  return `${prefix}***@${domain}`;
+}
+
 export async function POST(request: Request) {
+  const { dbConnected, settings } = await getSystemSettings();
+  if (!dbConnected || !settings || !settings.setupCompleted) {
+    return NextResponse.json(
+      { error: "Initial setup is not completed. Open /setup first." },
+      { status: 409 }
+    );
+  }
+
   await ensureSeeded();
 
   const ipAddress = extractClientIp(request);
@@ -41,26 +70,34 @@ export async function POST(request: Request) {
   const parsed = loginSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Username, password, and valid GPS coordinates are required." },
+      { error: "Username, password, and GPS payload are required." },
       { status: 400 }
     );
   }
 
   const { username, password, gps } = parsed.data;
+  const normalizedUsername = username.toLowerCase();
 
-  // Mandatory Geolocation enforcement on backend
-  if (
-    !gps ||
-    typeof gps.latitude !== "number" ||
-    typeof gps.longitude !== "number" ||
-    typeof gps.accuracy !== "number"
-  ) {
+  // Check GPS vs transportMode
+  const hasBrowserGps =
+    gps &&
+    gps.gpsSource === "browser_gps" &&
+    typeof gps.latitude === "number" &&
+    typeof gps.longitude === "number" &&
+    typeof gps.accuracy === "number";
+
+  const isValidHttpFallback =
+    settings.transportMode === "http" &&
+    gps?.gpsSource === "http_lan_fallback";
+
+  if (!hasBrowserGps && !isValidHttpFallback) {
     await db.insert(loginLogs).values({
       userId: null,
-      username,
+      username: normalizedUsername,
       latitude: null,
       longitude: null,
       accuracy: null,
+      gpsSource: "missing",
       ipAddress,
       userAgent,
       status: "rejected_no_gps",
@@ -69,25 +106,37 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "GPS location is mandatory. Enable browser location permission and try again.",
+          settings.transportMode === "https"
+            ? "GPS location is mandatory in HTTPS mode. Enable location permission."
+            : "Location capture required. Allow GPS or confirm LAN HTTP mode.",
       },
       { status: 400 }
     );
   }
 
+  const resolvedGps = {
+    latitude: hasBrowserGps ? gps!.latitude : null,
+    longitude: hasBrowserGps ? gps!.longitude : null,
+    accuracy: hasBrowserGps ? gps!.accuracy : null,
+    gpsSource: hasBrowserGps
+      ? ("browser_gps" as const)
+      : ("http_lan_fallback" as const),
+  };
+
   const [user] = await db
     .select()
     .from(users)
-    .where(eq(users.username, username))
+    .where(eq(users.username, normalizedUsername))
     .limit(1);
 
   if (!user || !user.isActive) {
     await db.insert(loginLogs).values({
       userId: user?.id ?? null,
-      username,
-      latitude: gps.latitude,
-      longitude: gps.longitude,
-      accuracy: gps.accuracy,
+      username: normalizedUsername,
+      latitude: resolvedGps.latitude,
+      longitude: resolvedGps.longitude,
+      accuracy: resolvedGps.accuracy,
+      gpsSource: resolvedGps.gpsSource,
       ipAddress,
       userAgent,
       status: user ? "rejected_inactive" : "invalid_credentials",
@@ -103,9 +152,10 @@ export async function POST(request: Request) {
     await db.insert(loginLogs).values({
       userId: user.id,
       username: user.username,
-      latitude: gps.latitude,
-      longitude: gps.longitude,
-      accuracy: gps.accuracy,
+      latitude: resolvedGps.latitude,
+      longitude: resolvedGps.longitude,
+      accuracy: resolvedGps.accuracy,
+      gpsSource: resolvedGps.gpsSource,
       ipAddress,
       userAgent,
       status: "invalid_credentials",
@@ -116,12 +166,141 @@ export async function POST(request: Request) {
     );
   }
 
+  // Evaluate 2FA requirement
+  const policyRequires2fa =
+    settings.twoFactorPolicy === "all_users" ||
+    (settings.twoFactorPolicy === "admin_only" && user.role === "admin");
+
+  const userRequires2fa =
+    user.twoFactorEnabled || (settings.twoFactorPolicy !== "off" && policyRequires2fa);
+
+  if (userRequires2fa) {
+    const canUseEmail = Boolean(
+      settings.smtpHost && settings.smtpFrom && user.email
+    );
+    const chosenMethod: "totp" | "email" =
+      (user.twoFactorMethod === "email" ||
+        settings.defaultTwoFactorMethod === "email") &&
+      canUseEmail
+        ? "email"
+        : "totp";
+
+    if (chosenMethod === "email" && user.email) {
+      const code = String(crypto.randomInt(100_000, 1_000_000));
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+      await db.insert(emailOtpChallenges).values({
+        userId: user.id,
+        codeHash: hashToken(code),
+        expiresAt,
+      });
+
+      try {
+        await sendEmailOtp(
+          {
+            host: settings.smtpHost!,
+            port: settings.smtpPort || 587,
+            secure: settings.smtpSecure,
+            user: settings.smtpUser,
+            pass: settings.smtpPass,
+            from: settings.smtpFrom!,
+          },
+          user.email,
+          user.username,
+          code
+        );
+      } catch {
+        return NextResponse.json(
+          { error: "Failed to deliver 2FA email OTP. Contact Admin." },
+          { status: 500 }
+        );
+      }
+
+      const pendingToken = await signPending2faToken({
+        userId: user.id,
+        username: user.username,
+        displayName: user.displayName,
+        role: user.role,
+        isPrimaryAdmin: user.isPrimaryAdmin,
+        mode: "verify",
+        method: "email",
+        gps: resolvedGps,
+        ipAddress,
+        userAgent,
+      });
+
+      return NextResponse.json({
+        requiresTwoFactor: true,
+        mode: "verify",
+        method: "email",
+        maskedEmail: maskEmail(user.email),
+        pendingToken,
+      });
+    }
+
+    // TOTP path
+    if (!user.twoFactorEnabled || !user.totpSecret) {
+      const secret = user.totpSecret || generateTotpSecret();
+      if (!user.totpSecret) {
+        await db
+          .update(users)
+          .set({ totpSecret: secret, updatedAt: new Date() })
+          .where(eq(users.id, user.id));
+      }
+      const qrSvg = await generateTotpQrSvg(
+        buildOtpAuthUri(user.username, secret)
+      );
+      const pendingToken = await signPending2faToken({
+        userId: user.id,
+        username: user.username,
+        displayName: user.displayName,
+        role: user.role,
+        isPrimaryAdmin: user.isPrimaryAdmin,
+        mode: "enroll",
+        method: "totp",
+        gps: resolvedGps,
+        ipAddress,
+        userAgent,
+      });
+
+      return NextResponse.json({
+        requiresTwoFactor: true,
+        mode: "enroll",
+        method: "totp",
+        qrSvg,
+        manualSecret: secret,
+        pendingToken,
+      });
+    }
+
+    const pendingToken = await signPending2faToken({
+      userId: user.id,
+      username: user.username,
+      displayName: user.displayName,
+      role: user.role,
+      isPrimaryAdmin: user.isPrimaryAdmin,
+      mode: "verify",
+      method: "totp",
+      gps: resolvedGps,
+      ipAddress,
+      userAgent,
+    });
+
+    return NextResponse.json({
+      requiresTwoFactor: true,
+      mode: "verify",
+      method: "totp",
+      pendingToken,
+    });
+  }
+
+  // Direct login (no 2FA)
   await db.insert(loginLogs).values({
     userId: user.id,
     username: user.username,
-    latitude: gps.latitude,
-    longitude: gps.longitude,
-    accuracy: gps.accuracy,
+    latitude: resolvedGps.latitude,
+    longitude: resolvedGps.longitude,
+    accuracy: resolvedGps.accuracy,
+    gpsSource: resolvedGps.gpsSource,
     ipAddress,
     userAgent,
     status: "success",
@@ -132,18 +311,15 @@ export async function POST(request: Request) {
     username: user.username,
     displayName: user.displayName,
     role: user.role,
+    isPrimaryAdmin: user.isPrimaryAdmin,
   } as const;
 
   const token = await signSessionToken(sessionUser);
-  const isHttps =
-    request.url.startsWith("https://") ||
-    request.headers.get("x-forwarded-proto") === "https";
-
   const response = NextResponse.json({ user: sessionUser });
   response.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: isHttps,
+    secure: isCookieSecure(settings.transportMode, request),
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
   });

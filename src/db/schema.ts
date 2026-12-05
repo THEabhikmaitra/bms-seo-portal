@@ -18,20 +18,65 @@ import {
 
 export const userRoleEnum = pgEnum("user_role", ["admin", "employee"]);
 
+export const systemSettings = pgTable("system_settings", {
+  id: integer("id").primaryKey().default(1),
+  setupCompleted: boolean("setup_completed").notNull().default(false),
+  transportMode: varchar("transport_mode", { length: 8 }).notNull().default("http"),
+  publicOrigin: varchar("public_origin", { length: 255 }),
+  twoFactorPolicy: varchar("two_factor_policy", { length: 24 })
+    .notNull()
+    .default("off"),
+  defaultTwoFactorMethod: varchar("default_two_factor_method", { length: 16 })
+    .notNull()
+    .default("totp"),
+  smtpHost: varchar("smtp_host", { length: 255 }),
+  smtpPort: integer("smtp_port"),
+  smtpSecure: boolean("smtp_secure").notNull().default(false),
+  smtpUser: varchar("smtp_user", { length: 255 }),
+  smtpPass: text("smtp_pass"),
+  smtpFrom: varchar("smtp_from", { length: 255 }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const users = pgTable(
   "users",
   {
     id: serial("id").primaryKey(),
     username: varchar("username", { length: 64 }).notNull().unique(),
     displayName: varchar("display_name", { length: 120 }).notNull(),
+    email: varchar("email", { length: 255 }),
     passwordHash: text("password_hash").notNull(),
     role: userRoleEnum("role").notNull().default("employee"),
+    isPrimaryAdmin: boolean("is_primary_admin").notNull().default(false),
     isActive: boolean("is_active").notNull().default(true),
+    twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
+    twoFactorMethod: varchar("two_factor_method", { length: 16 })
+      .notNull()
+      .default("totp"),
+    totpSecret: text("totp_secret"),
+    backupCodes: jsonb("backup_codes").$type<string[]>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("idx_users_role_active").on(table.role, table.isActive),
+  ]
+);
+
+export const emailOtpChallenges = pgTable(
+  "email_otp_challenges",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_email_otp_user_time").on(table.userId, table.createdAt),
   ]
 );
 
@@ -44,6 +89,9 @@ export const loginLogs = pgTable(
     latitude: doublePrecision("latitude"),
     longitude: doublePrecision("longitude"),
     accuracy: doublePrecision("accuracy"),
+    gpsSource: varchar("gps_source", { length: 32 })
+      .notNull()
+      .default("browser_gps"),
     ipAddress: varchar("ip_address", { length: 64 }).notNull(),
     userAgent: varchar("user_agent", { length: 300 }),
     status: varchar("status", { length: 32 }).notNull().default("success"),

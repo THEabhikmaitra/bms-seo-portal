@@ -14,9 +14,12 @@ const createUserSchema = z.object({
     .max(64)
     .regex(/^[a-zA-Z0-9._-]+$/, "Username allows letters, numbers, ., _, -"),
   displayName: z.string().trim().min(1).max(120),
+  email: z.string().trim().email().optional().or(z.literal("")),
   password: z.string().min(4).max(200),
   role: z.enum(["admin", "employee"]).default("employee"),
   isActive: z.boolean().optional(),
+  twoFactorEnabled: z.boolean().optional(),
+  twoFactorMethod: z.enum(["totp", "email"]).optional(),
 });
 
 export async function GET() {
@@ -28,8 +31,12 @@ export async function GET() {
       id: users.id,
       username: users.username,
       displayName: users.displayName,
+      email: users.email,
       role: users.role,
+      isPrimaryAdmin: users.isPrimaryAdmin,
       isActive: users.isActive,
+      twoFactorEnabled: users.twoFactorEnabled,
+      twoFactorMethod: users.twoFactorMethod,
       createdAt: users.createdAt,
       updatedAt: users.updatedAt,
     })
@@ -66,17 +73,25 @@ export async function POST(request: Request) {
     .values({
       username: data.username.toLowerCase(),
       displayName: data.displayName,
+      email: data.email?.trim() || null,
       passwordHash,
       role: data.role,
+      isPrimaryAdmin: false,
       isActive: data.isActive ?? true,
+      twoFactorEnabled: data.twoFactorEnabled ?? false,
+      twoFactorMethod: data.twoFactorMethod ?? "totp",
     })
     .onConflictDoNothing({ target: users.username })
     .returning({
       id: users.id,
       username: users.username,
       displayName: users.displayName,
+      email: users.email,
       role: users.role,
+      isPrimaryAdmin: users.isPrimaryAdmin,
       isActive: users.isActive,
+      twoFactorEnabled: users.twoFactorEnabled,
+      twoFactorMethod: users.twoFactorMethod,
       createdAt: users.createdAt,
     });
 

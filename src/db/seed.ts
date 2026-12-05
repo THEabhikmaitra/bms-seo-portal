@@ -1,12 +1,10 @@
-import bcrypt from "bcryptjs";
-import { count } from "drizzle-orm";
 import { db, pool } from "./index";
-import { backlinkTypes, users } from "./schema";
+import { backlinkTypes } from "./schema";
 
 try {
   process.loadEnvFile?.();
 } catch {
-  // .env optional when running inside Next.js or with env vars already set
+  // .env optional
 }
 
 export const DEFAULT_BACKLINK_TYPES = [
@@ -26,23 +24,12 @@ export const DEFAULT_BACKLINK_TYPES = [
 
 let seededFlag = false;
 
+export function resetSeededCache(): void {
+  seededFlag = false;
+}
+
 export async function ensureSeeded(): Promise<void> {
   if (seededFlag) return;
-
-  const [{ totalUsers }] = await db.select({ totalUsers: count() }).from(users);
-  if (totalUsers === 0) {
-    const passwordHash = await bcrypt.hash("admin123", 10);
-    await db
-      .insert(users)
-      .values({
-        username: "admin",
-        displayName: "Administrator",
-        passwordHash,
-        role: "admin",
-        isActive: true,
-      })
-      .onConflictDoNothing({ target: users.username });
-  }
 
   await db
     .insert(backlinkTypes)
@@ -60,7 +47,9 @@ export async function ensureSeeded(): Promise<void> {
 
 async function main() {
   await ensureSeeded();
-  console.log("Seed completed: default admin (admin / admin123) & backlink types ensured.");
+  console.log(
+    "Backlink types seeded. Open /setup in your browser for first-time Admin & security configuration."
+  );
   await pool.end();
 }
 

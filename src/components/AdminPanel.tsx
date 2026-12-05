@@ -4,13 +4,19 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  CheckCircle2,
+  Copy,
+  Download,
   FolderKanban,
   KeyRound,
   Link2,
   Loader2,
+  Lock,
+  Mail,
   MapPin,
   Plus,
   RefreshCw,
+  Shield,
   ShieldCheck,
   Tag,
   Target,
@@ -31,8 +37,12 @@ interface AdminUserRow {
   id: number;
   username: string;
   displayName: string;
+  email: string | null;
   role: "admin" | "employee";
+  isPrimaryAdmin: boolean;
   isActive: boolean;
+  twoFactorEnabled: boolean;
+  twoFactorMethod: "totp" | "email";
   createdAt: string;
 }
 
@@ -43,6 +53,7 @@ interface LoginLogRow {
   latitude: number | null;
   longitude: number | null;
   accuracy: number | null;
+  gpsSource: string;
   ipAddress: string;
   userAgent: string | null;
   status: string;
@@ -86,14 +97,47 @@ interface TargetRuleRow {
   dailyTarget: number;
 }
 
+interface SecurityData {
+  settings: {
+    transportMode: "http" | "https";
+    publicOrigin: string | null;
+    twoFactorPolicy: "off" | "admin_only" | "selected" | "all_users";
+    defaultTwoFactorMethod: "totp" | "email";
+    smtpHost: string | null;
+    smtpPort: number | null;
+    smtpSecure: boolean;
+    smtpUser: string | null;
+    smtpPass: string | null;
+    hasSmtpPass: boolean;
+    smtpFrom: string | null;
+  } | null;
+  me: {
+    id: number;
+    username: string;
+    displayName: string;
+    email: string | null;
+    isPrimaryAdmin: boolean;
+    twoFactorEnabled: boolean;
+    twoFactorMethod: "totp" | "email";
+    hasTotpSecret: boolean;
+  } | null;
+  primaryAdmin: {
+    id: number;
+    username: string;
+    displayName: string;
+    twoFactorEnabled: boolean;
+  } | null;
+  caddyfile: string;
+}
+
 interface AdminPanelProps {
   currentUser: SessionUser;
 }
 
 export function AdminPanel({ currentUser }: AdminPanelProps) {
-  const [tab, setTab] = useState<"users" | "gps" | "targets" | "master">(
-    "users"
-  );
+  const [tab, setTab] = useState<
+    "users" | "gps" | "targets" | "master" | "security"
+  >("users");
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
@@ -103,6 +147,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [usersList, setUsersList] = useState<AdminUserRow[]>([]);
   const [newUsername, setNewUsername] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<"employee" | "admin">("employee");
   const [resetTargetUser, setResetTargetUser] = useState<AdminUserRow | null>(
@@ -138,22 +183,51 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [tLinkId, setTLinkId] = useState<string>("");
   const [tDaily, setTDaily] = useState<string>("25");
 
+  // Security & 2FA Settings
+  const [securityData, setSecurityData] = useState<SecurityData | null>(null);
+  const [secTransport, setSecTransport] = useState<"http" | "https">("http");
+  const [secOrigin, setSecOrigin] = useState("");
+  const [sec2faPolicy, setSec2faPolicy] = useState<
+    "off" | "admin_only" | "selected" | "all_users"
+  >("off");
+  const [sec2faMethod, setSec2faMethod] = useState<"totp" | "email">("totp");
+  const [smtpHost, setSmtpHost] = useState("");
+  const [smtpPort, setSmtpPort] = useState("587");
+  const [smtpSecure, setSmtpSecure] = useState(false);
+  const [smtpUser, setSmtpUser] = useState("");
+  const [smtpPass, setSmtpPass] = useState("");
+  const [smtpFrom, setSmtpFrom] = useState("");
+
+  const [ownCurrentPw, setOwnCurrentPw] = useState("");
+  const [ownNewPw, setOwnNewPw] = useState("");
+
+  const [totpSetup, setTotpSetup] = useState<{
+    qrSvg: string;
+    secret: string;
+  } | null>(null);
+  const [totpConfirmCode, setTotpConfirmCode] = useState("");
+  const [shownBackupCodes, setShownBackupCodes] = useState<string[] | null>(
+    null
+  );
+
   const showBanner = (type: "ok" | "err", text: string) => {
     setBanner({ type, text });
-    setTimeout(() => setBanner(null), 3500);
+    setTimeout(() => setBanner(null), 4000);
   };
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [uRes, pRes, tyRes, tlRes, trRes, logRes] = await Promise.all([
-        fetch("/api/admin/users"),
-        fetch("/api/admin/projects"),
-        fetch("/api/admin/types"),
-        fetch("/api/admin/target-links"),
-        fetch("/api/targets?list=true"),
-        fetch(`/api/admin/login-logs?status=${logStatusFilter}&limit=150`),
-      ]);
+      const [uRes, pRes, tyRes, tlRes, trRes, logRes, secRes] =
+        await Promise.all([
+          fetch("/api/admin/users"),
+          fetch("/api/admin/projects"),
+          fetch("/api/admin/types"),
+          fetch("/api/admin/target-links"),
+          fetch("/api/targets?list=true"),
+          fetch(`/api/admin/login-logs?status=${logStatusFilter}&limit=150`),
+          fetch("/api/admin/security"),
+        ]);
 
       if (uRes.ok) {
         const d = (await uRes.json()) as { users: AdminUserRow[] };
@@ -186,6 +260,22 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
         const d = (await logRes.json()) as { logs: LoginLogRow[] };
         setLogs(d.logs);
       }
+      if (secRes.ok) {
+        const d = (await secRes.json()) as SecurityData;
+        setSecurityData(d);
+        if (d.settings) {
+          setSecTransport(d.settings.transportMode);
+          setSecOrigin(d.settings.publicOrigin || "");
+          setSec2faPolicy(d.settings.twoFactorPolicy);
+          setSec2faMethod(d.settings.defaultTwoFactorMethod);
+          setSmtpHost(d.settings.smtpHost || "");
+          setSmtpPort(String(d.settings.smtpPort || 587));
+          setSmtpSecure(d.settings.smtpSecure);
+          setSmtpUser(d.settings.smtpUser || "");
+          setSmtpPass(d.settings.smtpPass || "");
+          setSmtpFrom(d.settings.smtpFrom || "");
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -209,6 +299,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
       body: JSON.stringify({
         username: newUsername,
         displayName: newDisplayName,
+        email: newEmail,
         password: newPassword,
         role: newRole,
       }),
@@ -220,6 +311,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     }
     setNewUsername("");
     setNewDisplayName("");
+    setNewEmail("");
     setNewPassword("");
     showBanner("ok", "User created");
     void loadAll();
@@ -249,7 +341,34 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isActive: !u.isActive }),
     });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Cannot modify user");
+      return;
+    }
+    void loadAll();
+  }
+
+  async function handleToggleUser2fa(u: AdminUserRow) {
+    const res = await fetch(`/api/admin/users/${u.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ twoFactorEnabled: !u.twoFactorEnabled }),
+    });
     if (res.ok) void loadAll();
+  }
+
+  async function handleResetUser2fa(u: AdminUserRow) {
+    if (!window.confirm(`Reset 2FA secret & backup codes for @${u.username}?`)) return;
+    const res = await fetch(`/api/admin/users/${u.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ resetTwoFactor: true }),
+    });
+    if (res.ok) {
+      showBanner("ok", `2FA reset for @${u.username}`);
+      void loadAll();
+    }
   }
 
   async function handleDeleteUser(u: AdminUserRow) {
@@ -352,7 +471,130 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     }
   }
 
-  // Working-day multipliers from live targetProgress
+  async function handleSaveSecuritySettings(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/security", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        transportMode: secTransport,
+        publicOrigin: secOrigin.trim() || null,
+        twoFactorPolicy: sec2faPolicy,
+        defaultTwoFactorMethod: sec2faMethod,
+        smtpHost: smtpHost.trim() || null,
+        smtpPort: smtpPort ? Number(smtpPort) : null,
+        smtpSecure,
+        smtpUser: smtpUser.trim() || null,
+        smtpPass: smtpPass || null,
+        smtpFrom: smtpFrom.trim() || null,
+      }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Failed to save security settings");
+      return;
+    }
+    showBanner("ok", "Security & 2FA settings updated");
+    void loadAll();
+  }
+
+  async function handleTestSmtp() {
+    const res = await fetch("/api/admin/security", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "test_smtp",
+        smtpHost,
+        smtpPort: Number(smtpPort) || 587,
+        smtpSecure,
+        smtpUser: smtpUser || null,
+        smtpPass: smtpPass || null,
+        smtpFrom,
+      }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "SMTP test failed");
+      return;
+    }
+    showBanner("ok", "SMTP connection verified!");
+  }
+
+  async function handleChangeOwnPassword(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/security", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "change_own_password",
+        currentPassword: ownCurrentPw,
+        newPassword: ownNewPw,
+      }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Password change failed");
+      return;
+    }
+    setOwnCurrentPw("");
+    setOwnNewPw("");
+    showBanner("ok", "Admin password updated!");
+  }
+
+  async function handleBeginTotp() {
+    const res = await fetch("/api/admin/security", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "begin_totp_enroll" }),
+    });
+    const d = (await res.json()) as {
+      qrSvg?: string;
+      secret?: string;
+      error?: string;
+    };
+    if (res.ok && d.qrSvg && d.secret) {
+      setTotpSetup({ qrSvg: d.qrSvg, secret: d.secret });
+      setTotpConfirmCode("");
+    }
+  }
+
+  async function handleConfirmTotp(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/admin/security", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "confirm_totp_enroll",
+        code: totpConfirmCode,
+      }),
+    });
+    const d = (await res.json()) as { backupCodes?: string[]; error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Invalid TOTP code");
+      return;
+    }
+    setTotpSetup(null);
+    setTotpConfirmCode("");
+    if (d.backupCodes) setShownBackupCodes(d.backupCodes);
+    showBanner("ok", "2FA activated on your Admin account!");
+    void loadAll();
+  }
+
+  async function handleDisableSelf2fa() {
+    const res = await fetch("/api/admin/security", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "disable_self_2fa" }),
+    });
+    const d = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showBanner("err", d.error || "Could not disable 2FA");
+      return;
+    }
+    showBanner("ok", "Self 2FA disabled");
+    void loadAll();
+  }
+
   const monthDays = targetProgress?.periods.monthly.workingDays ?? 22;
   const threeMonthDays = targetProgress?.periods.threeMonth.workingDays ?? 65;
   const sixMonthDays = targetProgress?.periods.sixMonth.workingDays ?? 130;
@@ -416,7 +658,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
               tab === "users"
                 ? "bg-slate-900 text-white"
-                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
             }`}
           >
             <Users className="h-3.5 w-3.5" />
@@ -424,11 +666,23 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </button>
           <button
             type="button"
+            onClick={() => setTab("security")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "security"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <Shield className="h-3.5 w-3.5" />
+            Security, HTTPS & 2FA
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("gps")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
               tab === "gps"
                 ? "bg-slate-900 text-white"
-                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
             }`}
           >
             <MapPin className="h-3.5 w-3.5" />
@@ -440,7 +694,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
               tab === "targets"
                 ? "bg-slate-900 text-white"
-                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
             }`}
           >
             <Target className="h-3.5 w-3.5" />
@@ -452,13 +706,15 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
               tab === "master"
                 ? "bg-slate-900 text-white"
-                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
             }`}
           >
             <FolderKanban className="h-3.5 w-3.5" />
             Master Dropdowns
           </button>
-          {loading && <Loader2 className="ml-2 h-4 w-4 animate-spin text-slate-400" />}
+          {loading && (
+            <Loader2 className="ml-2 h-4 w-4 animate-spin text-slate-400" />
+          )}
         </div>
 
         {/* TAB 1: USERS */}
@@ -466,11 +722,11 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           <div className="space-y-4">
             <form
               onSubmit={handleCreateUser}
-              className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-5 sm:items-end"
+              className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-6 sm:items-end"
             >
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-slate-600">
-                  Username
+                  User ID (Immutable)
                 </label>
                 <input
                   required
@@ -489,6 +745,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                   value={newDisplayName}
                   onChange={(e) => setNewDisplayName(e.target.value)}
                   placeholder="John Doe"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  Email (for Email 2FA)
+                </label>
+                <input
+                  type="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="optional@company.com"
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
               </div>
@@ -534,9 +802,11 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-600">
                   <tr>
-                    <th className="px-3 py-2.5">Username</th>
+                    <th className="px-3 py-2.5">User ID</th>
                     <th className="px-3 py-2.5">Display Name</th>
+                    <th className="px-3 py-2.5">Email</th>
                     <th className="px-3 py-2.5">Role</th>
+                    <th className="px-3 py-2.5">2FA</th>
                     <th className="px-3 py-2.5">Status</th>
                     <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>
@@ -546,8 +816,16 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     <tr key={u.id}>
                       <td className="px-3 py-2 font-mono font-medium">
                         @{u.username}
+                        {u.isPrimaryAdmin && (
+                          <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[10px] font-bold text-amber-800">
+                            PRIMARY
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-2">{u.displayName}</td>
+                      <td className="px-3 py-2 text-slate-500">
+                        {u.email || "—"}
+                      </td>
                       <td className="px-3 py-2">
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase ${
@@ -560,17 +838,50 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                         </span>
                       </td>
                       <td className="px-3 py-2">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleUserActive(u)}
-                          className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                            u.isActive
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                              : "border-rose-200 bg-rose-50 text-rose-700"
-                          }`}
-                        >
-                          {u.isActive ? "Active" : "Disabled"}
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleUser2fa(u)}
+                            className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                              u.twoFactorEnabled
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : "border-slate-200 bg-slate-100 text-slate-500"
+                            }`}
+                          >
+                            {u.twoFactorEnabled
+                              ? `On (${u.twoFactorMethod})`
+                              : "Off"}
+                          </button>
+                          {u.twoFactorEnabled && (
+                            <button
+                              type="button"
+                              onClick={() => handleResetUser2fa(u)}
+                              title="Clear TOTP secret & backup codes"
+                              className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-600 hover:bg-slate-100"
+                            >
+                              Reset 2FA
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2">
+                        {u.isPrimaryAdmin ? (
+                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                            Active (Locked)
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleUserActive(u)}
+                            className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                              u.isActive
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : "border-rose-200 bg-rose-50 text-rose-700"
+                            }`}
+                          >
+                            {u.isActive ? "Active" : "Disabled"}
+                          </button>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
@@ -586,7 +897,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                             <KeyRound className="h-3 w-3" />
                             Reset PW
                           </button>
-                          {u.id !== currentUser.id && (
+                          {!u.isPrimaryAdmin && u.id !== currentUser.id && (
                             <button
                               type="button"
                               onClick={() => handleDeleteUser(u)}
@@ -606,7 +917,348 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </div>
         )}
 
-        {/* TAB 2: GPS & LOGIN AUDIT */}
+        {/* TAB 2: SECURITY, HTTPS & 2FA */}
+        {tab === "security" && (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Left Column: Transport + 2FA Policy + SMTP */}
+            <form
+              onSubmit={handleSaveSecuritySettings}
+              className="space-y-4 rounded-xl border border-slate-200 bg-white p-4"
+            >
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                <Shield className="h-4 w-4 text-indigo-600" />
+                Transport Security & Org 2FA Policy
+              </h2>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Transport Mode
+                  </label>
+                  <select
+                    value={secTransport}
+                    onChange={(e) =>
+                      setSecTransport(e.target.value as "http" | "https")
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="http">HTTP (LAN / Localhost)</option>
+                    <option value="https">HTTPS (TLS Reverse Proxy)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Public Origin / Domain
+                  </label>
+                  <input
+                    value={secOrigin}
+                    onChange={(e) => setSecOrigin(e.target.value)}
+                    placeholder="https://seo.internal"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    2FA Enforcement Policy
+                  </label>
+                  <select
+                    value={sec2faPolicy}
+                    onChange={(e) =>
+                      setSec2faPolicy(
+                        e.target.value as
+                          | "off"
+                          | "admin_only"
+                          | "selected"
+                          | "all_users"
+                      )
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="off">Off</option>
+                    <option value="admin_only">Admins Only</option>
+                    <option value="selected">Selected Users (Per-User Toggle)</option>
+                    <option value="all_users">All Users (Org-Wide)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Default 2FA Method
+                  </label>
+                  <select
+                    value={sec2faMethod}
+                    onChange={(e) =>
+                      setSec2faMethod(e.target.value as "totp" | "email")
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="totp">TOTP Authenticator (Offline)</option>
+                    <option value="email">Email OTP (Requires SMTP)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
+                    <Mail className="h-3.5 w-3.5" />
+                    SMTP Config (Optional for Email OTP)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleTestSmtp}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    Test SMTP
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={smtpHost}
+                    onChange={(e) => setSmtpHost(e.target.value)}
+                    placeholder="smtp.host.com"
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  />
+                  <input
+                    value={smtpPort}
+                    onChange={(e) => setSmtpPort(e.target.value)}
+                    placeholder="587"
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  />
+                  <input
+                    value={smtpUser}
+                    onChange={(e) => setSmtpUser(e.target.value)}
+                    placeholder="SMTP Username"
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  />
+                  <input
+                    type="password"
+                    value={smtpPass}
+                    onChange={(e) => setSmtpPass(e.target.value)}
+                    placeholder="SMTP Password"
+                    className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  />
+                  <input
+                    value={smtpFrom}
+                    onChange={(e) => setSmtpFrom(e.target.value)}
+                    placeholder="From: bms@company.com"
+                    className="col-span-2 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={smtpSecure}
+                    onChange={(e) => setSmtpSecure(e.target.checked)}
+                  />
+                  Use TLS/SSL (Port 465)
+                </label>
+              </div>
+
+              {securityData?.caddyfile && secTransport === "https" && (
+                <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-700">
+                      Caddyfile (HTTPS Reverse Proxy)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([securityData.caddyfile], {
+                          type: "text/plain",
+                        });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = "Caddyfile";
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px]"
+                    >
+                      <Download className="h-3 w-3" />
+                      Download
+                    </button>
+                  </div>
+                  <pre className="overflow-x-auto rounded bg-slate-900 p-2 font-mono text-[10px] text-emerald-300">
+                    {securityData.caddyfile}
+                  </pre>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                Save Security & 2FA Settings
+              </button>
+            </form>
+
+            {/* Right Column: Primary Admin Password + Self 2FA Setup */}
+            <div className="space-y-4">
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                    <Lock className="h-4 w-4 text-amber-600" />
+                    Admin Password (ID Never Changeable)
+                  </h2>
+                  <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                    ID: @{securityData?.me?.username ?? currentUser.username} (Immutable)
+                  </span>
+                </div>
+
+                <form onSubmit={handleChangeOwnPassword} className="space-y-2">
+                  <input
+                    type="password"
+                    required
+                    value={ownCurrentPw}
+                    onChange={(e) => setOwnCurrentPw(e.target.value)}
+                    placeholder="Current Password"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={ownNewPw}
+                    onChange={(e) => setOwnNewPw(e.target.value)}
+                    placeholder="New Password (min 6 chars)"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    Update Admin Password
+                  </button>
+                </form>
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                    <KeyRound className="h-4 w-4 text-emerald-600" />
+                    My Admin 2FA (Offline TOTP Authenticator)
+                  </h2>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                      securityData?.me?.twoFactorEnabled
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : "border-slate-200 bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {securityData?.me?.twoFactorEnabled ? "Enabled" : "Disabled"}
+                  </span>
+                </div>
+
+                {!totpSetup && !securityData?.me?.twoFactorEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleBeginTotp}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Setup 2FA Authenticator QR
+                  </button>
+                )}
+
+                {securityData?.me?.twoFactorEnabled && !totpSetup && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const r = await fetch("/api/admin/security", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            action: "regenerate_backup_codes",
+                          }),
+                        });
+                        const d = (await r.json()) as { backupCodes?: string[] };
+                        if (d.backupCodes) setShownBackupCodes(d.backupCodes);
+                      }}
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Regenerate Backup Codes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDisableSelf2fa}
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                    >
+                      Disable My 2FA
+                    </button>
+                  </div>
+                )}
+
+                {totpSetup && (
+                  <form onSubmit={handleConfirmTotp} className="space-y-3">
+                    <div className="flex flex-col items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                      <div
+                        className="rounded bg-white p-2 border border-slate-200"
+                        dangerouslySetInnerHTML={{ __html: totpSetup.qrSvg }}
+                      />
+                      <span className="font-mono text-[11px] text-slate-600 select-all">
+                        Secret: {totpSetup.secret}
+                      </span>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        required
+                        value={totpConfirmCode}
+                        onChange={(e) => setTotpConfirmCode(e.target.value)}
+                        placeholder="Enter 6-digit code"
+                        className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-xs"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                      >
+                        Activate 2FA
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {shownBackupCodes && (
+                  <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                    <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
+                      <span className="inline-flex items-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Save Backup Codes
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void navigator.clipboard.writeText(
+                            shownBackupCodes.join("\n")
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-[11px]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copy
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 font-mono text-[11px]">
+                      {shownBackupCodes.map((c) => (
+                        <div
+                          key={c}
+                          className="rounded bg-white px-2 py-0.5 text-center border border-emerald-200"
+                        >
+                          {c}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: GPS & LOGIN AUDIT */}
         {tab === "gps" && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -619,6 +1271,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                 <option value="success">Success</option>
                 <option value="rejected_no_gps">Rejected (No GPS)</option>
                 <option value="invalid_credentials">Invalid Credentials</option>
+                <option value="invalid_2fa">Invalid 2FA</option>
               </select>
               <button
                 type="button"
@@ -637,6 +1290,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     <th className="px-3 py-2.5">Timestamp</th>
                     <th className="px-3 py-2.5">User</th>
                     <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Source</th>
                     <th className="px-3 py-2.5">GPS Coordinates</th>
                     <th className="px-3 py-2.5">IP Address</th>
                     <th className="px-3 py-2.5">User Agent</th>
@@ -649,7 +1303,9 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                         {new Date(l.loggedInAt).toLocaleString()}
                       </td>
                       <td className="px-3 py-2 font-medium">
-                        {l.displayName ? `${l.displayName} (@${l.username})` : `@${l.username}`}
+                        {l.displayName
+                          ? `${l.displayName} (@${l.username})`
+                          : `@${l.username}`}
                       </td>
                       <td className="px-3 py-2">
                         <span
@@ -661,6 +1317,9 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                         >
                           {l.status}
                         </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-slate-600">
+                        {l.gpsSource}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px]">
                         {l.latitude !== null && l.longitude !== null ? (
@@ -674,6 +1333,8 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                             {l.latitude.toFixed(5)}, {l.longitude.toFixed(5)} (±
                             {Math.round(l.accuracy ?? 0)}m)
                           </a>
+                        ) : l.gpsSource === "http_lan_fallback" ? (
+                          <span className="text-blue-700">LAN HTTP IP Audit</span>
                         ) : (
                           <span className="text-rose-600">Missing GPS</span>
                         )}
@@ -681,7 +1342,10 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                       <td className="px-3 py-2 font-mono text-[11px] text-slate-700">
                         {l.ipAddress}
                       </td>
-                      <td className="max-w-[260px] truncate px-3 py-2 text-[11px] text-slate-400" title={l.userAgent || ""}>
+                      <td
+                        className="max-w-[240px] truncate px-3 py-2 text-[11px] text-slate-400"
+                        title={l.userAgent || ""}
+                      >
                         {l.userAgent}
                       </td>
                     </tr>
@@ -692,7 +1356,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </div>
         )}
 
-        {/* TAB 3: WORKING-DAY TARGET ENGINE */}
+        {/* TAB 4: WORKING-DAY TARGET ENGINE */}
         {tab === "targets" && (
           <div className="space-y-4">
             <TargetsProgressBar summary={targetProgress} />
@@ -893,7 +1557,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </div>
         )}
 
-        {/* TAB 4: MASTER DROPDOWNS */}
+        {/* TAB 5: MASTER DROPDOWNS */}
         {tab === "master" && (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {/* Projects */}
