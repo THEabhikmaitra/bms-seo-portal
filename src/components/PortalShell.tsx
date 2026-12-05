@@ -109,6 +109,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<BacklinkRow | null>(null);
   const [diffBacklinkId, setDiffBacklinkId] = useState<number | null>(null);
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
 
   const loadMeta = useCallback(async () => {
     const res = await fetch("/api/meta");
@@ -484,106 +485,66 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       </header>
 
       <main className="mx-auto max-w-[1600px] space-y-2 p-2 sm:p-3">
-        {/* Unified Filter + Sort + Export Bar */}
+        {/* Single-Line Inline Filter + Sort + Count + Download Bar */}
         <search>
           <section className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span
-                  title="Total records"
-                  className="tabular-nums rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 font-semibold text-slate-700"
-                >
-                  T: {totalCount}
-                </span>
-                <span
-                  title="Filtered records"
-                  className="tabular-nums rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-700"
-                >
-                  F: {filteredCount}
-                </span>
+            <div className="flex flex-wrap items-center gap-1 xl:flex-nowrap">
+              {/* Live Counts & Compare */}
+              <span
+                title="Total records"
+                className="shrink-0 tabular-nums rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700"
+              >
+                T:{totalCount}
+              </span>
+              <span
+                title="Filtered records"
+                className="shrink-0 tabular-nums rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700"
+              >
+                F:{filteredCount}
+              </span>
 
-                <button
-                  type="button"
-                  disabled={preset === "all"}
-                  onClick={() => setCompare((v) => !v)}
-                  aria-label="Compare Period"
-                  title={
-                    preset === "all"
-                      ? "Select a Date Preset to compare vs previous period"
-                      : "Compare vs previous equal period"
-                  }
-                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full border transition disabled:opacity-40 ${
-                    compare && preset !== "all"
-                      ? "border-violet-300 bg-violet-100 text-violet-800"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              <button
+                type="button"
+                disabled={preset === "all"}
+                onClick={() => setCompare((v) => !v)}
+                aria-label="Compare Period"
+                title={
+                  preset === "all"
+                    ? "Select a Date Preset to compare vs previous period"
+                    : "Compare vs previous equal period"
+                }
+                className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition disabled:opacity-40 ${
+                  compare && preset !== "all"
+                    ? "border-violet-300 bg-violet-100 text-violet-800"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                <GitCompareArrows className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+
+              {compare && comparison && preset !== "all" && (
+                <span
+                  title={`Prev (${comparison.prevStartDate}..${comparison.prevEndDate}): ${comparison.previousCount}`}
+                  className={`inline-flex shrink-0 items-center gap-0.5 rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                    (comparison.deltaPercent ?? 0) >= 0
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                      : "border-rose-200 bg-rose-50 text-rose-700"
                   }`}
                 >
-                  <GitCompareArrows className="h-3 w-3" aria-hidden="true" />
-                </button>
+                  {(comparison.deltaPercent ?? 0) >= 0 ? (
+                    <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  {(comparison.deltaPercent ?? 0) > 0 ? "+" : ""}
+                  {comparison.deltaPercent}%
+                </span>
+              )}
 
-                {compare && comparison && preset !== "all" && (
-                  <span
-                    title={`Prev (${comparison.prevStartDate}..${comparison.prevEndDate}): ${comparison.previousCount}`}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                      (comparison.deltaPercent ?? 0) >= 0
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border-rose-200 bg-rose-50 text-rose-700"
-                    }`}
-                  >
-                    {(comparison.deltaPercent ?? 0) >= 0 ? (
-                      <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                    ) : (
-                      <TrendingDown className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    {(comparison.deltaPercent ?? 0) > 0 ? "+" : ""}
-                    {comparison.deltaPercent}% ({comparison.previousCount})
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  title="Reset filters"
-                  aria-label="Reset filters"
-                  className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900"
-                >
-                  <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                <span className="mx-0.5 text-slate-300">|</span>
-                <Download className="h-3 w-3 text-slate-400" aria-hidden="true" />
-                <button
-                  type="button"
-                  onClick={() => triggerExport("csv")}
-                  title="Export visible rows (CSV)"
-                  className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
-                >
-                  CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={() => triggerExport("xlsx")}
-                  title="Export visible rows (Excel)"
-                  className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
-                >
-                  XLS
-                </button>
-                <button
-                  type="button"
-                  onClick={() => triggerExport("pdf")}
-                  title="Export visible rows (PDF)"
-                  className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
-                >
-                  PDF
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="relative min-w-[150px] flex-1">
+              {/* Search */}
+              <div className="relative min-w-[110px] flex-1">
                 <Search
-                  className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-slate-400"
+                  className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-slate-400"
                   aria-hidden="true"
                 />
                 <input
@@ -599,14 +560,16 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 />
               </div>
 
+              {/* Filters */}
               <select
                 aria-label="Filter by project"
+                title="Project filter"
                 value={projectId}
                 onChange={(e) => {
                   setProjectId(e.target.value);
                   setPage(1);
                 }}
-                className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs"
+                className="h-7 max-w-[115px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
               >
                 <option value="">Project</option>
                 {meta.projects.map((p) => (
@@ -619,12 +582,13 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
               {user.role === "admin" && (
                 <select
                   aria-label="Filter by employee"
+                  title="User filter"
                   value={employeeId}
                   onChange={(e) => {
                     setEmployeeId(e.target.value);
                     setPage(1);
                   }}
-                  className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs"
+                  className="h-7 max-w-[100px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
                 >
                   <option value="">User</option>
                   {meta.employees.map((emp) => (
@@ -637,12 +601,13 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
               <select
                 aria-label="Filter by backlink type"
+                title="Type filter"
                 value={backlinkTypeId}
                 onChange={(e) => {
                   setBacklinkTypeId(e.target.value);
                   setPage(1);
                 }}
-                className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs"
+                className="h-7 max-w-[105px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
               >
                 <option value="">Type</option>
                 {meta.backlinkTypes.map((t) => (
@@ -654,12 +619,13 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
               <select
                 aria-label="Filter by domain"
+                title="Domain filter"
                 value={domain}
                 onChange={(e) => {
                   setDomain(e.target.value);
                   setPage(1);
                 }}
-                className="h-7 max-w-[130px] rounded-md border border-slate-300 bg-white px-2 text-xs"
+                className="h-7 max-w-[110px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
               >
                 <option value="">Domain</option>
                 {meta.domains.map((d) => (
@@ -671,12 +637,13 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
               <select
                 aria-label="Filter by HTTP status"
+                title="HTTP status filter"
                 value={httpStatusGroup}
                 onChange={(e) => {
                   setHttpStatusGroup(e.target.value);
                   setPage(1);
                 }}
-                className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs"
+                className="h-7 w-[68px] shrink-0 rounded-md border border-slate-300 bg-white px-1.5 text-xs"
               >
                 <option value="all">HTTP</option>
                 <option value="2xx">2xx</option>
@@ -688,12 +655,13 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
               <select
                 aria-label="Date preset"
+                title="Date filter"
                 value={preset}
                 onChange={(e) => {
                   setPreset(e.target.value);
                   setPage(1);
                 }}
-                className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium"
+                className="h-7 w-[88px] shrink-0 rounded-md border border-slate-300 bg-white px-1.5 text-xs font-medium"
               >
                 <option value="all">All Dates</option>
                 <option value="today">Today</option>
@@ -704,16 +672,18 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 <option value="custom">Range</option>
               </select>
 
-              <div className="inline-flex items-center gap-1 border-l border-slate-200 pl-1.5">
+              {/* Sort */}
+              <div className="inline-flex shrink-0 items-center gap-1 border-l border-slate-200 pl-1">
                 <ArrowUpDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
                 <select
                   aria-label="Sort mode"
+                  title="Sort order"
                   value={sortMode}
                   onChange={(e) => {
                     setSortMode(e.target.value as SortMode);
                     setPage(1);
                   }}
-                  className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs"
+                  className="h-7 rounded-md border border-slate-300 bg-white px-1 text-xs"
                 >
                   <option value="newest">Newest</option>
                   <option value="oldest">Oldest</option>
@@ -724,12 +694,13 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 </select>
                 <select
                   aria-label="Sort column"
+                  title="Sort column"
                   value={sortCol}
                   onChange={(e) => {
                     setSortCol(e.target.value as SortColumn);
                     setPage(1);
                   }}
-                  className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs"
+                  className="h-7 rounded-md border border-slate-300 bg-white px-1 text-xs"
                 >
                   <option value="publish_date">Date</option>
                   <option value="project">Project</option>
@@ -740,6 +711,74 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                   {user.role === "admin" && <option value="employee">User</option>}
                   <option value="http_status">HTTP</option>
                 </select>
+              </div>
+
+              {/* Reset + Single Hover Download Icon */}
+              <button
+                type="button"
+                onClick={resetFilters}
+                title="Reset filters"
+                aria-label="Reset filters"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+              >
+                <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+
+              <div
+                className="group relative shrink-0"
+                onMouseLeave={() => setDownloadMenuOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => setDownloadMenuOpen((v) => !v)}
+                  aria-expanded={downloadMenuOpen}
+                  aria-label="Export visible rows"
+                  title="Export visible rows (CSV / XLSX / PDF)"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+
+                <div
+                  className={`absolute right-0 top-full z-40 pt-1 ${
+                    downloadMenuOpen
+                      ? "block"
+                      : "hidden group-hover:block group-focus-within:block"
+                  }`}
+                >
+                  <div className="flex w-24 flex-col gap-1 rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDownloadMenuOpen(false);
+                        triggerExport("csv");
+                      }}
+                      className="rounded px-2 py-1 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDownloadMenuOpen(false);
+                        triggerExport("xlsx");
+                      }}
+                      className="rounded px-2 py-1 text-left text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                    >
+                      XLSX
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDownloadMenuOpen(false);
+                        triggerExport("pdf");
+                      }}
+                      className="rounded px-2 py-1 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      PDF
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
