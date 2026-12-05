@@ -13,6 +13,7 @@ export interface SessionUser {
   displayName: string;
   role: "admin" | "employee";
   isPrimaryAdmin?: boolean;
+  loginAt?: string;
 }
 
 export interface Pending2faPayload {
@@ -48,6 +49,7 @@ export async function signSessionToken(user: SessionUser): Promise<string> {
     displayName: user.displayName,
     role: user.role,
     isPrimaryAdmin: Boolean(user.isPrimaryAdmin),
+    loginAt: user.loginAt || new Date().toISOString(),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -80,6 +82,12 @@ export async function verifySessionToken(
           : payload.username,
       role,
       isPrimaryAdmin: Boolean(payload.isPrimaryAdmin),
+      loginAt:
+        typeof payload.loginAt === "string"
+          ? payload.loginAt
+          : typeof payload.iat === "number"
+          ? new Date(payload.iat * 1000).toISOString()
+          : undefined,
     };
   } catch {
     return null;

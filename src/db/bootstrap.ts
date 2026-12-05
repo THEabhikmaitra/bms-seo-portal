@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS users (
   two_factor_method VARCHAR(16) NOT NULL DEFAULT 'totp',
   totp_secret TEXT,
   backup_codes JSONB,
+  avatar_data TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -46,6 +47,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL D
 ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_method VARCHAR(16) NOT NULL DEFAULT 'totp';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_codes JSONB;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT;
 
 CREATE INDEX IF NOT EXISTS idx_users_role_active ON users (role, is_active);
 

@@ -55,6 +55,7 @@ export const users = pgTable(
       .default("totp"),
     totpSecret: text("totp_secret"),
     backupCodes: jsonb("backup_codes").$type<string[]>(),
+    avatarData: text("avatar_data"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

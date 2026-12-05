@@ -10,7 +10,6 @@ import {
   FilterX,
   GitCompareArrows,
   Link2,
-  LogOut,
   Search,
   ShieldCheck,
   Table2,
@@ -29,6 +28,7 @@ import { BulkImportModal } from "./BulkImportModal";
 import { CalendarDayCell, CalendarView } from "./CalendarView";
 import { DiffHistoryModal } from "./DiffHistoryModal";
 import { EditBacklinkModal } from "./EditBacklinkModal";
+import { ProfileMenu } from "./ProfileMenu";
 import { QuickAddBar } from "./QuickAddBar";
 import { TargetsProgressBar } from "./TargetsProgressBar";
 
@@ -407,16 +407,6 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
             <h1 className="text-xs font-bold tracking-tight text-slate-900">
               BMS
             </h1>
-            <span
-              title={`${user.displayName} (${user.role})`}
-              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                user.role === "admin"
-                  ? "border-indigo-200 bg-indigo-50 text-indigo-700"
-                  : "border-slate-200 bg-slate-100 text-slate-600"
-              }`}
-            >
-              @{user.username}
-            </span>
           </div>
 
           <div className="order-3 w-full xl:order-2 xl:w-auto xl:min-w-0 xl:flex-1">
@@ -471,15 +461,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
               </Link>
             )}
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Logout"
-              aria-label="Logout"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            <ProfileMenu user={user} onLogout={handleLogout} />
           </div>
         </div>
       </header>

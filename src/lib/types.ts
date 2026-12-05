@@ -3,6 +3,7 @@ export interface SessionUser {
   username: string;
   displayName: string;
   role: "admin" | "employee";
+  loginAt?: string;
 }
 
 export interface ProjectItem {
