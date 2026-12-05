@@ -28,7 +28,10 @@ function parseIntOrNull(val: string | null): number | null {
 }
 
 function escapeCsvCell(val: string | number | null | undefined): string {
-  const s = val === null || val === undefined ? "" : String(val);
+  let s = val === null || val === undefined ? "" : String(val);
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\r\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

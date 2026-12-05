@@ -133,7 +133,9 @@ export function getSortOrderSql(sortMode: SortMode, sortCol: SortColumn) {
     created_at: sql`${backlinks.createdAt}`,
   };
 
-  const expr = colExprMap[sortCol] ?? colExprMap.publish_date;
+  const expr = Object.hasOwn(colExprMap, sortCol)
+    ? colExprMap[sortCol]
+    : colExprMap.publish_date;
 
   if (sortMode === "newest") {
     return sql`${backlinks.publishDate} DESC, ${backlinks.id} DESC`;

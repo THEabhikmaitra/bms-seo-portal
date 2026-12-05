@@ -1195,9 +1195,12 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                 {totpSetup && (
                   <form onSubmit={handleConfirmTotp} className="space-y-3">
                     <div className="flex flex-col items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                      <div
-                        className="rounded bg-white p-2 border border-slate-200"
-                        dangerouslySetInnerHTML={{ __html: totpSetup.qrSvg }}
+                      <img
+                        src={`data:image/svg+xml;utf8,${encodeURIComponent(totpSetup.qrSvg)}`}
+                        alt="Admin 2FA QR Code"
+                        width={180}
+                        height={180}
+                        className="rounded border border-slate-200 bg-white p-2"
                       />
                       <span className="font-mono text-[11px] text-slate-600 select-all">
                         Secret: {totpSetup.secret}

@@ -442,9 +442,12 @@ export function LoginView({ transportMode = "http" }: LoginViewProps) {
                   <p className="text-[11px] text-indigo-800">
                     Scan with Google Authenticator / Authy / Microsoft Authenticator:
                   </p>
-                  <div
-                    className="mx-auto inline-block rounded-lg border border-indigo-200 bg-white p-2"
-                    dangerouslySetInnerHTML={{ __html: challenge.qrSvg }}
+                  <img
+                    src={`data:image/svg+xml;utf8,${encodeURIComponent(challenge.qrSvg)}`}
+                    alt="2FA Authenticator QR Code"
+                    width={180}
+                    height={180}
+                    className="mx-auto rounded-lg border border-indigo-200 bg-white p-2"
                   />
                   {challenge.manualSecret && (
                     <div className="rounded bg-white px-2 py-1 font-mono text-[11px] text-slate-700 select-all">
