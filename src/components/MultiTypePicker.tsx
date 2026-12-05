@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Search, Tag } from "lucide-react";
+import { Check, Search, Tag } from "lucide-react";
 import { type BacklinkTypeItem, getPillClass } from "@/lib/types";
 
 interface MultiTypePickerProps {
@@ -181,7 +181,6 @@ export function MultiTypePicker({
             </span>
           )}
         </span>
-        <ChevronDown className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
       </button>
 
       {open && (

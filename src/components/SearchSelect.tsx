@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, Search } from "lucide-react";
 
 export interface SearchSelectOption {
   value: string;
@@ -208,10 +208,6 @@ export function SearchSelect({
             {selected ? selected.label : placeholder}
           </span>
         </span>
-        <ChevronDown
-          className="h-3 w-3 shrink-0 text-slate-400"
-          aria-hidden="true"
-        />
       </button>
 
       {open && (
