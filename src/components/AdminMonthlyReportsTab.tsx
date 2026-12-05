@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Check,
@@ -183,9 +184,16 @@ export function AdminMonthlyReportsTab({
     }
   }
 
+  function buildSafeReportPath(token: string | null): string | null {
+    if (!token || !/^[a-fA-F0-9]{16,64}$/.test(token)) return null;
+    const safeMonth = /^\d{4}-\d{2}$/.test(month) ? month : "";
+    return `/report/${encodeURIComponent(token)}${safeMonth ? `?month=${encodeURIComponent(safeMonth)}` : ""}`;
+  }
+
   function copyShareLink(row: MonthlyProjectRow) {
-    if (!row.reportToken) return;
-    const url = `${window.location.origin}/report/${row.reportToken}?month=${month}`;
+    const path = buildSafeReportPath(row.reportToken);
+    if (!path) return;
+    const url = `${window.location.origin}${path}`;
     void navigator.clipboard.writeText(url);
     setCopiedId(row.id);
     setTimeout(() => setCopiedId((prev) => (prev === row.id ? null : prev)), 1800);
@@ -543,17 +551,17 @@ export function AdminMonthlyReportsTab({
                     </td>
 
                     <td className="px-3 py-2 whitespace-nowrap">
-                      {row.reportToken ? (
+                      {buildSafeReportPath(row.reportToken) ? (
                         <div className="inline-flex items-center gap-1">
-                          <a
-                            href={`/report/${row.reportToken}?month=${month}`}
+                          <Link
+                            href={buildSafeReportPath(row.reportToken)!}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100"
                           >
                             <ExternalLink className="h-3 w-3" />
                             View
-                          </a>
+                          </Link>
                           <button
                             type="button"
                             onClick={() => copyShareLink(row)}

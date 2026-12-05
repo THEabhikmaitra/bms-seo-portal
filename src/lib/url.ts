@@ -175,3 +175,68 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
   }
   return parsed;
 }
+
+const HOSTNAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
+export async function safeFetchPublicUrl(
+  rawUrl: string,
+  options?: {
+    timeoutMs?: number;
+    headers?: Record<string, string>;
+    maxRedirects?: number;
+  }
+): Promise<Response> {
+  const maxRedirects = options?.maxRedirects ?? 3;
+  let current = rawUrl;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const validated = await assertSafePublicUrl(current);
+    if (validated.username || validated.password) {
+      throw new Error("Blocked URL credentials");
+    }
+    const cleanHost = validated.hostname.toLowerCase();
+    if (!net.isIP(cleanHost) && !HOSTNAME_RE.test(cleanHost)) {
+      throw new Error("Invalid public hostname");
+    }
+
+    const res = await fetch(validated.toString(), {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(options?.timeoutMs ?? 5000),
+      headers: options?.headers,
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      await res.body?.cancel().catch(() => {});
+      if (!loc || hop === maxRedirects) {
+        return res;
+      }
+      current = new URL(loc, validated).toString();
+      continue;
+    }
+
+    return res;
+  }
+
+  throw new Error("Too many redirects");
+}
+
+const HTML_ENTITY_MAP: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  "#39": "'",
+  apos: "'",
+  nbsp: " ",
+};
+
+export function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/gi, (full, name: string) => {
+      return HTML_ENTITY_MAP[name.toLowerCase()] ?? full;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}

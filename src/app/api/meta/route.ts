@@ -261,7 +261,7 @@ export async function GET(request: Request) {
     alertsCount: alertsCountRows[0]?.cnt ?? 0,
   });
 
-  const etag = `"${crypto.createHash("sha1").update(payloadJson).digest("hex")}"`;
+  const etag = `"${crypto.createHash("sha256").update(payloadJson).digest("hex")}"`;
   if (request.headers.get("if-none-match") === etag) {
     return new NextResponse(null, {
       status: 304,

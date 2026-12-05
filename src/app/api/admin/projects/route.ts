@@ -9,7 +9,7 @@ import {
   users,
 } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
-import { fetchSiteMetadata } from "@/lib/site-meta";
+import { enrichProjectMetadata } from "@/lib/site-meta";
 import { toProjectIconSrc } from "@/lib/icon-url";
 import { normalizeProjectDomain } from "@/lib/url";
 
@@ -107,19 +107,14 @@ export async function POST(request: Request) {
     );
   }
 
-  const meta = await fetchSiteMetadata(domain, 3500);
-  const resolvedName =
-    parsed.data.name?.trim() || meta.siteName || domain;
+  const initialName = (parsed.data.name?.trim() || domain).slice(0, 160);
 
   const inserted = await db
     .insert(projects)
     .values({
-      name: resolvedName.slice(0, 160),
+      name: initialName,
       domain,
-      siteName: meta.siteName,
-      faviconUrl: meta.faviconUrl,
-      faviconData: meta.faviconData,
-      metaFetchedAt: new Date(),
+      metaFetchedAt: new Date(0),
       isActive: parsed.data.isActive ?? true,
       createdBy: auth.user.id,
     })
@@ -134,6 +129,9 @@ export async function POST(request: Request) {
   }
 
   const proj = inserted[0];
+  await enrichProjectMetadata(proj.id, undefined, {
+    updateNameIfBlank: !parsed.data.name?.trim(),
+  }).catch(() => {});
   if (parsed.data.assignedUserIds && parsed.data.assignedUserIds.length > 0) {
     await db
       .insert(projectAssignments)

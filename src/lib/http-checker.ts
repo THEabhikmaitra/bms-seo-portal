@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { backlinks, targetLinks } from "@/db/schema";
-import { assertSafePublicUrl } from "./url";
+import { assertSafePublicUrl, decodeHtmlEntities, safeFetchPublicUrl } from "./url";
 
 export interface HttpCheckResult {
   httpStatus: number;
@@ -34,16 +34,6 @@ const ROBOTS_CACHE_TTL_MS = 15 * 60 * 1000;
 
 const robotsCache = new Map<string, { raw: string; expiresAt: number }>();
 
-function decodeBasicEntities(input: string): string {
-  return input
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&nbsp;/gi, " ");
-}
-
 function getAttrValue(attrs: string, attrName: string): string | null {
   const re = new RegExp(
     `\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`,
@@ -51,7 +41,7 @@ function getAttrValue(attrs: string, attrName: string): string | null {
   );
   const m = re.exec(attrs);
   if (!m) return null;
-  return decodeBasicEntities((m[1] ?? m[2] ?? m[3] ?? "").trim());
+  return decodeHtmlEntities((m[1] ?? m[2] ?? m[3] ?? "").trim());
 }
 
 function canonicalHostPath(urlObj: URL): { host: string; path: string; search: string } {
@@ -85,13 +75,20 @@ function extractLinkRel(relAttr: string | null): string {
   return "dofollow";
 }
 
+function stripHtmlTagsSafely(innerHtml: string): string {
+  let cleaned = innerHtml;
+  let prev: string;
+  do {
+    prev = cleaned;
+    cleaned = cleaned
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " ");
+  } while (cleaned !== prev);
+  return cleaned.replace(/<[^>]*>/g, " ");
+}
+
 function extractAnchorText(attrs: string, innerHtml: string): string | null {
-  const textOnly = decodeBasicEntities(
-    innerHtml
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<[^>]+>/g, " ")
-  )
+  const textOnly = decodeHtmlEntities(stripHtmlTagsSafely(innerHtml))
     .replace(/\s+/g, " ")
     .trim();
 
@@ -102,7 +99,7 @@ function extractAnchorText(attrs: string, innerHtml: string): string | null {
   const imgAltMatch = /<img\b[^>]*\balt\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(
     innerHtml
   );
-  const alt = decodeBasicEntities(
+  const alt = decodeHtmlEntities(
     (imgAltMatch?.[1] ?? imgAltMatch?.[2] ?? "").trim()
   );
   if (alt) return `[img: ${alt}]`.slice(0, 295);
@@ -459,11 +456,8 @@ async function checkRobotsBlocked(parsedUrl: URL): Promise<boolean> {
     raw = cached.raw;
   } else {
     try {
-      const robotsUrl = await assertSafePublicUrl(`${origin}/robots.txt`);
-      const res = await fetch(robotsUrl.toString(), {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(3000),
+      const res = await safeFetchPublicUrl(`${origin}/robots.txt`, {
+        timeoutMs: 3000,
         headers: { "User-Agent": USER_AGENT },
       });
       if (res.ok) {
@@ -507,10 +501,8 @@ export async function checkUrlStatus(
 
   try {
     const [getRes, robotsBlocked] = await Promise.all([
-      fetch(parsedUrl.toString(), {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(timeoutMs),
+      safeFetchPublicUrl(parsedUrl.toString(), {
+        timeoutMs,
         headers: {
           "User-Agent": USER_AGENT,
           Accept: "text/html,application/xhtml+xml,*/*;q=0.8",

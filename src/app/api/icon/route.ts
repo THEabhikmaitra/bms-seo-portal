@@ -54,7 +54,7 @@ export async function GET(request: Request) {
     }
     const mime = match[1];
     const buf = Buffer.from(match[2], "base64");
-    const etag = `"${crypto.createHash("sha1").update(buf).digest("hex")}"`;
+    const etag = `"${crypto.createHash("sha256").update(buf).digest("hex")}"`;
 
     if (request.headers.get("if-none-match") === etag) {
       return new NextResponse(null, {

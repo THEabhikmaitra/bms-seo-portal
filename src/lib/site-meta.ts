@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { domainBacklinkTypes, domainMetadata, projects } from "@/db/schema";
-import { assertSafePublicUrl } from "./url";
+import { decodeHtmlEntities, safeFetchPublicUrl } from "./url";
 
 export interface SiteMetadataResult {
   siteName: string | null;
@@ -14,17 +14,6 @@ const MAX_INLINE_ICON_BYTES = 131_072; // Store data: URI in DB up to 128 KB
 const MAX_REMOTE_ICON_BYTES = 2 * 1024 * 1024; // Accept verified images up to 2 MB via faviconUrl
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-
-function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 function extractAttr(tag: string, attrName: string): string | null {
   const re = new RegExp(
@@ -151,11 +140,8 @@ async function fetchVerifiedIcon(
     };
   }
   try {
-    const safeUrl = await assertSafePublicUrl(rawUrl);
-    const res = await fetch(safeUrl.toString(), {
-      method: "GET",
-      redirect: "follow",
-      signal: AbortSignal.timeout(timeoutMs),
+    const res = await safeFetchPublicUrl(rawUrl, {
+      timeoutMs,
       headers: { "User-Agent": USER_AGENT, Accept: "image/*,*/*;q=0.8" },
     });
     if (!res.ok) {
@@ -218,11 +204,8 @@ export async function fetchSiteMetadata(
 
   for (const candidate of candidates) {
     try {
-      const safeUrl = await assertSafePublicUrl(candidate);
-      const res = await fetch(safeUrl.toString(), {
-        method: "GET",
-        redirect: "follow",
-        signal: AbortSignal.timeout(timeoutMs),
+      const res = await safeFetchPublicUrl(candidate, {
+        timeoutMs,
         headers: {
           "User-Agent": USER_AGENT,
           Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
@@ -233,7 +216,7 @@ export async function fetchSiteMetadata(
         continue;
       }
 
-      const finalUrl = res.url || safeUrl.toString();
+      const finalUrl = res.url || candidate;
       const html = await readLimitedText(res, MAX_HTML_BYTES);
       const { siteName, iconCandidates } = parseHeadMetadata(html, finalUrl);
 
@@ -267,13 +250,28 @@ export async function fetchSiteMetadata(
 
 export async function enrichProjectMetadata(
   projectId: number,
-  domain: string
+  domain?: string,
+  options?: { updateNameIfBlank?: boolean }
 ): Promise<SiteMetadataResult> {
-  const meta = await fetchSiteMetadata(domain);
+  const [projRow] = await db
+    .select({ id: projects.id, domain: projects.domain })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+
+  const targetDomain = projRow?.domain || domain;
+  if (!targetDomain) {
+    return { siteName: null, faviconUrl: null, faviconData: null };
+  }
+
+  const meta = await fetchSiteMetadata(targetDomain);
   const storedFavicon = meta.faviconData ?? meta.faviconUrl;
   await db
     .update(projects)
     .set({
+      ...(options?.updateNameIfBlank && meta.siteName
+        ? { name: meta.siteName.slice(0, 160) }
+        : {}),
       siteName: meta.siteName,
       faviconUrl: meta.faviconUrl,
       faviconData: storedFavicon,
@@ -290,12 +288,23 @@ export async function enrichDomainMetadata(
   const clean = domain.trim().toLowerCase();
   if (!clean) return;
 
-  const typeIdList = Array.isArray(backlinkTypeIds)
-    ? Array.from(new Set(backlinkTypeIds.filter((n) => Number.isInteger(n) && n > 0)))
-    : backlinkTypeIds && Number.isInteger(backlinkTypeIds) && backlinkTypeIds > 0
-    ? [backlinkTypeIds]
-    : [];
+  const typeIdList = Array.from(
+    new Set(
+      (Array.isArray(backlinkTypeIds) ? backlinkTypeIds : [backlinkTypeIds]).filter(
+        (n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0
+      )
+    )
+  );
   const primaryTypeId = typeIdList[0] ?? null;
+
+  await db
+    .insert(domainMetadata)
+    .values({
+      domain: clean,
+      backlinkTypeId: primaryTypeId,
+      fetchedAt: new Date(0),
+    })
+    .onConflictDoNothing({ target: domainMetadata.domain });
 
   const [existing] = await db
     .select({
@@ -308,8 +317,9 @@ export async function enrichDomainMetadata(
     .where(eq(domainMetadata.domain, clean))
     .limit(1);
 
+  if (!existing) return;
+
   const isFresh =
-    existing &&
     existing.faviconData !== null &&
     Date.now() - existing.fetchedAt.getTime() < 7 * 24 * 60 * 60 * 1000;
 
@@ -318,46 +328,40 @@ export async function enrichDomainMetadata(
       await db
         .update(domainMetadata)
         .set({ backlinkTypeId: primaryTypeId })
-        .where(eq(domainMetadata.domain, clean));
+        .where(eq(domainMetadata.domain, existing.domain));
     }
     if (typeIdList.length > 0) {
       await db
         .insert(domainBacklinkTypes)
-        .values(typeIdList.map((tid) => ({ domain: clean, backlinkTypeId: tid })))
+        .values(
+          typeIdList.map((tid) => ({ domain: existing.domain, backlinkTypeId: tid }))
+        )
         .onConflictDoNothing();
     }
     return;
   }
 
-  const meta = await fetchSiteMetadata(clean);
+  const meta = await fetchSiteMetadata(existing.domain);
   const storedFavicon = meta.faviconData ?? meta.faviconUrl;
   await db
-    .insert(domainMetadata)
-    .values({
-      domain: clean,
-      backlinkTypeId: primaryTypeId,
+    .update(domainMetadata)
+    .set({
+      ...(primaryTypeId && !existing.backlinkTypeId
+        ? { backlinkTypeId: primaryTypeId }
+        : {}),
       siteName: meta.siteName,
       faviconUrl: meta.faviconUrl,
       faviconData: storedFavicon,
       fetchedAt: new Date(),
     })
-    .onConflictDoUpdate({
-      target: domainMetadata.domain,
-      set: {
-        ...(primaryTypeId && !existing?.backlinkTypeId
-          ? { backlinkTypeId: primaryTypeId }
-          : {}),
-        siteName: meta.siteName,
-        faviconUrl: meta.faviconUrl,
-        faviconData: storedFavicon,
-        fetchedAt: new Date(),
-      },
-    });
+    .where(eq(domainMetadata.domain, existing.domain));
 
   if (typeIdList.length > 0) {
     await db
       .insert(domainBacklinkTypes)
-      .values(typeIdList.map((tid) => ({ domain: clean, backlinkTypeId: tid })))
+      .values(
+        typeIdList.map((tid) => ({ domain: existing.domain, backlinkTypeId: tid }))
+      )
       .onConflictDoNothing();
   }
 }

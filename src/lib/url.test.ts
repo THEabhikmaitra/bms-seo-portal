@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  decodeHtmlEntities,
   extractDomain,
   normalizeAndHashUrl,
   normalizeProjectDomain,
@@ -41,4 +42,9 @@ test("resolveTargetUrlForProject expands relative paths and enforces project dom
   );
   const ext = resolveTargetUrlForProject("https://other.com/page", "acme.com", true);
   assert.equal(ext.domain, "other.com");
+});
+
+test("decodeHtmlEntities performs single-pass decode without double-unescaping", () => {
+  assert.equal(decodeHtmlEntities("&amp;lt;script&amp;gt;"), "&lt;script&gt;");
+  assert.equal(decodeHtmlEntities("A &amp; B &quot;C&quot;"), 'A & B "C"');
 });
