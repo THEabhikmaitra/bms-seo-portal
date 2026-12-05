@@ -41,6 +41,7 @@ import { BulkImportModal } from "./BulkImportModal";
 import { DiffHistoryModal } from "./DiffHistoryModal";
 import { EditBacklinkModal } from "./EditBacklinkModal";
 import { ModalDialog } from "./ModalDialog";
+import { SearchSelect } from "./SearchSelect";
 import type { BacklinksTableFilterSeed } from "./AdminBacklinksTableTab";
 
 interface ProjectTargetLink {
@@ -424,61 +425,78 @@ export function AdminProjectsTableTab({
           />
         </div>
 
-        <select
-          value={projectId}
-          onChange={(e) => setProjectId(e.target.value)}
-          className="h-8 max-w-[140px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 outline-none focus:border-blue-600"
-          title="Filter by Project"
-        >
-          <option value="">All Projects</option>
-          {meta.projects.map((p) => (
-            <option key={p.id} value={String(p.id)}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <div className="w-[145px]">
+          <SearchSelect
+            ariaLabel="Filter by Project"
+            placeholder="All Projects"
+            searchPlaceholder="Search project..."
+            options={[
+              { value: "", label: "All Projects" },
+              ...meta.projects.map((p) => ({
+                value: String(p.id),
+                label: p.name,
+                subLabel: p.domain,
+                iconUrl: p.faviconData,
+                keywords: `${p.name} ${p.domain}`,
+              })),
+            ]}
+            value={projectId}
+            onChange={setProjectId}
+          />
+        </div>
 
-        <select
-          value={employeeId}
-          onChange={(e) => setEmployeeId(e.target.value)}
-          className="h-8 max-w-[130px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 outline-none focus:border-blue-600"
-          title="Filter by Working User"
-        >
-          <option value="">All Users</option>
-          {meta.employees.map((e) => (
-            <option key={e.id} value={String(e.id)}>
-              {e.displayName}
-            </option>
-          ))}
-        </select>
+        <div className="w-[130px]">
+          <SearchSelect
+            ariaLabel="Filter by Working User"
+            placeholder="All Users"
+            searchPlaceholder="Search user..."
+            options={[
+              { value: "", label: "All Users" },
+              ...meta.employees.map((e) => ({
+                value: String(e.id),
+                label: e.displayName,
+                subLabel: `@${e.username}`,
+                keywords: `${e.displayName} ${e.username}`,
+              })),
+            ]}
+            value={employeeId}
+            onChange={setEmployeeId}
+          />
+        </div>
 
-        <select
-          value={backlinkTypeId}
-          onChange={(e) => setBacklinkTypeId(e.target.value)}
-          className="h-8 max-w-[125px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 outline-none focus:border-blue-600"
-          title="Filter by Type"
-        >
-          <option value="">All Types</option>
-          {meta.backlinkTypes.map((bt) => (
-            <option key={bt.id} value={String(bt.id)}>
-              {bt.name}
-            </option>
-          ))}
-        </select>
+        <div className="w-[125px]">
+          <SearchSelect
+            ariaLabel="Filter by Type"
+            placeholder="All Types"
+            searchPlaceholder="Search type..."
+            options={[
+              { value: "", label: "All Types" },
+              ...meta.backlinkTypes.map((bt) => ({
+                value: String(bt.id),
+                label: bt.name,
+              })),
+            ]}
+            value={backlinkTypeId}
+            onChange={setBacklinkTypeId}
+          />
+        </div>
 
-        <select
-          value={domain}
-          onChange={(e) => setDomain(e.target.value)}
-          className="h-8 max-w-[140px] rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 outline-none focus:border-blue-600"
-          title="Filter by Created Backlink Domain"
-        >
-          <option value="">All Domains</option>
-          {meta.domains.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>
+        <div className="w-[140px]">
+          <SearchSelect
+            ariaLabel="Filter by Created Backlink Domain"
+            placeholder="All Domains"
+            searchPlaceholder="Search domain..."
+            options={[
+              { value: "", label: "All Domains" },
+              ...meta.domains.map((d) => ({
+                value: d,
+                label: d,
+              })),
+            ]}
+            value={domain}
+            onChange={setDomain}
+          />
+        </div>
 
         <select
           value={preset}

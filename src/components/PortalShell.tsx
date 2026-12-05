@@ -30,6 +30,7 @@ import { DiffHistoryModal } from "./DiffHistoryModal";
 import { EditBacklinkModal } from "./EditBacklinkModal";
 import { ProfileMenu } from "./ProfileMenu";
 import { QuickAddBar } from "./QuickAddBar";
+import { SearchSelect } from "./SearchSelect";
 import { TargetsProgressBar } from "./TargetsProgressBar";
 
 interface PortalShellProps {
@@ -603,106 +604,127 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 />
               </div>
 
-              {/* Filters */}
-              <select
-                aria-label="Filter by project"
-                title="Project filter"
-                value={projectId}
-                onChange={(e) => {
-                  setProjectId(e.target.value);
-                  setTargetLinkId("");
-                  setPage(1);
-                }}
-                className="h-7 max-w-[110px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
-              >
-                <option value="">Project</option>
-                {meta.projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filter by target link"
-                title="Target Link (connected to Project)"
-                value={targetLinkId}
-                onChange={(e) => {
-                  setTargetLinkId(e.target.value);
-                  setPage(1);
-                }}
-                className="h-7 max-w-[115px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
-              >
-                <option value="">Target</option>
-                {filteredTargetOptions.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label ? `${t.label}` : t.url}
-                  </option>
-                ))}
-              </select>
-
-              {user.role === "admin" && (
-                <select
-                  aria-label="Filter by employee"
-                  title="User filter"
-                  value={employeeId}
-                  onChange={(e) => {
-                    setEmployeeId(e.target.value);
+              {/* Filters (searchable keyboard comboboxes) */}
+              <div className="w-[120px] shrink-0">
+                <SearchSelect
+                  compact
+                  ariaLabel="Filter by project"
+                  placeholder="Project"
+                  searchPlaceholder="Search project..."
+                  options={[
+                    { value: "", label: "All Projects" },
+                    ...meta.projects.map((p) => ({
+                      value: String(p.id),
+                      label: p.name,
+                      subLabel: p.domain,
+                      iconUrl: p.faviconData,
+                      keywords: `${p.name} ${p.domain}`,
+                    })),
+                  ]}
+                  value={projectId}
+                  onChange={(val) => {
+                    setProjectId(val);
+                    setTargetLinkId("");
                     setPage(1);
                   }}
-                  className="h-7 max-w-[100px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
-                >
-                  <option value="">User</option>
-                  {meta.employees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.displayName}
-                    </option>
-                  ))}
-                </select>
+                />
+              </div>
+
+              <div className="w-[125px] shrink-0">
+                <SearchSelect
+                  compact
+                  ariaLabel="Filter by target link"
+                  placeholder="Target"
+                  searchPlaceholder="Search target..."
+                  options={[
+                    { value: "", label: "All Targets" },
+                    ...filteredTargetOptions.map((t) => ({
+                      value: String(t.id),
+                      label: t.label || t.url.replace(/^https?:\/\//, ""),
+                      subLabel: t.url,
+                      keywords: `${t.label || ""} ${t.url}`,
+                    })),
+                  ]}
+                  value={targetLinkId}
+                  onChange={(val) => {
+                    setTargetLinkId(val);
+                    setPage(1);
+                  }}
+                />
+              </div>
+
+              {user.role === "admin" && (
+                <div className="w-[110px] shrink-0">
+                  <SearchSelect
+                    compact
+                    ariaLabel="Filter by employee"
+                    placeholder="User"
+                    searchPlaceholder="Search user..."
+                    options={[
+                      { value: "", label: "All Users" },
+                      ...meta.employees.map((emp) => ({
+                        value: String(emp.id),
+                        label: emp.displayName,
+                        subLabel: `@${emp.username}`,
+                        keywords: `${emp.displayName} ${emp.username}`,
+                      })),
+                    ]}
+                    value={employeeId}
+                    onChange={(val) => {
+                      setEmployeeId(val);
+                      setPage(1);
+                    }}
+                  />
+                </div>
               )}
 
-              <select
-                aria-label="Filter by backlink type"
-                title="Type filter"
-                value={backlinkTypeId}
-                onChange={(e) => {
-                  const nextType = e.target.value;
-                  setBacklinkTypeId(nextType);
-                  if (nextType && domain && meta.domainMappings) {
-                    const dm = meta.domainMappings.find((m) => m.domain === domain);
-                    if (dm && !dm.typeIds.includes(Number(nextType))) {
-                      setDomain("");
+              <div className="w-[110px] shrink-0">
+                <SearchSelect
+                  compact
+                  ariaLabel="Filter by backlink type"
+                  placeholder="Type"
+                  searchPlaceholder="Search type..."
+                  options={[
+                    { value: "", label: "All Types" },
+                    ...meta.backlinkTypes.map((t) => ({
+                      value: String(t.id),
+                      label: t.name,
+                    })),
+                  ]}
+                  value={backlinkTypeId}
+                  onChange={(nextType) => {
+                    setBacklinkTypeId(nextType);
+                    if (nextType && domain && meta.domainMappings) {
+                      const dm = meta.domainMappings.find((m) => m.domain === domain);
+                      if (dm && !dm.typeIds.includes(Number(nextType))) {
+                        setDomain("");
+                      }
                     }
-                  }
-                  setPage(1);
-                }}
-                className="h-7 max-w-[105px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
-              >
-                <option value="">Type</option>
-                {meta.backlinkTypes.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+                    setPage(1);
+                  }}
+                />
+              </div>
 
-              <select
-                aria-label="Filter by domain"
-                title="Domain filter (connected to Type)"
-                value={domain}
-                onChange={(e) => {
-                  setDomain(e.target.value);
-                  setPage(1);
-                }}
-                className="h-7 max-w-[110px] rounded-md border border-slate-300 bg-white px-1.5 text-xs"
-              >
-                <option value="">Domain</option>
-                {filteredDomainOptions.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
+              <div className="w-[120px] shrink-0">
+                <SearchSelect
+                  compact
+                  ariaLabel="Filter by domain"
+                  placeholder="Domain"
+                  searchPlaceholder="Search domain..."
+                  options={[
+                    { value: "", label: "All Domains" },
+                    ...filteredDomainOptions.map((d) => ({
+                      value: d,
+                      label: d,
+                    })),
+                  ]}
+                  value={domain}
+                  onChange={(val) => {
+                    setDomain(val);
+                    setPage(1);
+                  }}
+                />
+              </div>
 
               <select
                 aria-label="Filter by HTTP status"
