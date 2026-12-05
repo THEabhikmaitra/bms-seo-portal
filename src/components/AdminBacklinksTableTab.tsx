@@ -21,6 +21,7 @@ import {
   Pencil,
   RefreshCw,
   Search,
+  Tag,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -83,9 +84,11 @@ export interface BacklinksTableFilterSeed {
 interface AdminBacklinksTableTabProps {
   currentUser: SessionUser;
   meta: MetaPayload;
+  syncVersion?: number;
   initialFilter?: BacklinksTableFilterSeed | null;
   onRefreshAll: () => void;
   onJumpToProject: (projectId: number) => void;
+  onOpenManageTypes?: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
@@ -107,9 +110,11 @@ function formatDateTime(iso: string | null | undefined): string {
 export function AdminBacklinksTableTab({
   currentUser,
   meta,
+  syncVersion = 0,
   initialFilter,
   onRefreshAll,
   onJumpToProject,
+  onOpenManageTypes,
   onNotify,
 }: AdminBacklinksTableTabProps) {
   const [viewMode, setViewMode] = useState<"summary" | "all">(
@@ -277,7 +282,7 @@ export function AdminBacklinksTableTab({
     } else {
       loadAllRows();
     }
-  }, [viewMode, loadSummary, loadAllRows]);
+  }, [viewMode, loadSummary, loadAllRows, syncVersion]);
 
   function refreshCurrent() {
     if (viewMode === "summary") loadSummary();
@@ -717,6 +722,18 @@ export function AdminBacklinksTableTab({
           <Upload className="h-3.5 w-3.5" />
           Import
         </button>
+
+        {onOpenManageTypes && (
+          <button
+            type="button"
+            onClick={onOpenManageTypes}
+            title="Manage Backlink Types & Domain Mappings"
+            className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+          >
+            <Tag className="h-3.5 w-3.5" />
+            Types &amp; Domains
+          </button>
+        )}
 
         {/* Hover Export */}
         <div

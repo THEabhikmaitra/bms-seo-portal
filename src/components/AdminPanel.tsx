@@ -39,7 +39,10 @@ import {
   AdminBacklinksTableTab,
   type BacklinksTableFilterSeed,
 } from "./AdminBacklinksTableTab";
-import { AdminProjectsTableTab } from "./AdminProjectsTableTab";
+import {
+  AdminProjectsTableTab,
+  type ProjectJumpSeed,
+} from "./AdminProjectsTableTab";
 import { AdminMonthlyReportsTab } from "./AdminMonthlyReportsTab";
 import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
@@ -163,23 +166,23 @@ interface AdminPanelProps {
 
 export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [tab, setTab] = useState<
-    | "backlinks"
-    | "projects"
-    | "monthly"
-    | "users"
-    | "gps"
-    | "targets"
-    | "master"
-    | "security"
+    "backlinks" | "projects" | "monthly" | "team" | "security"
   >("backlinks");
+  const [teamSubTab, setTeamSubTab] = useState<"users" | "targets" | "gps">(
+    "users"
+  );
   const [loading, setLoading] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
   const [metaData, setMetaData] = useState<MetaPayload | null>(null);
   const [backlinksFilterSeed, setBacklinksFilterSeed] =
     useState<BacklinksTableFilterSeed | null>(null);
-  const [projectsInitialId, setProjectsInitialId] = useState<string>("");
+  const [projectJumpSeed, setProjectJumpSeed] =
+    useState<ProjectJumpSeed | null>(null);
+  const [typesDomainsModalOpen, setTypesDomainsModalOpen] = useState(false);
+  const [projTargetsModalOpen, setProjTargetsModalOpen] = useState(false);
 
   // Users
   const [usersList, setUsersList] = useState<AdminUserRow[]>([]);
@@ -344,6 +347,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
       }
     } finally {
       setLoading(false);
+      setSyncVersion((v) => v + 1);
     }
   }, [logStatusFilter, tlProjectId]);
 
@@ -657,10 +661,13 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   }
 
   async function handleRunHttpWorker() {
-    const res = await fetch("/api/admin/worker-run", { method: "POST" });
+    const res = await fetch("/api/admin/worker-run?limit=25", {
+      method: "POST",
+    });
     if (res.ok) {
       const d = (await res.json()) as { checkedCount: number };
-      showBanner("ok", `HTTP Worker checked ${d.checkedCount} URLs`);
+      showBanner("ok", `QA Worker verified ${d.checkedCount} URL(s)`);
+      void loadAll();
     }
   }
 
@@ -816,11 +823,11 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
             <button
               type="button"
               onClick={handleRunHttpWorker}
-              title="Run background HTTP status batch (10 URLs)"
+              title="Run background HTML/HTTP QA batch (25 URLs)"
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Check 10 HTTP
+              Check 25 QA
             </button>
             <span className="text-xs text-slate-500">
               @{currentUser.username}
@@ -843,7 +850,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </div>
         )}
 
-        {/* Admin Tabs */}
+        {/* Admin Tabs (5 Unified Synced Workspaces) */}
         <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
           <button
             type="button"
@@ -856,6 +863,11 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           >
             <Layers className="h-3.5 w-3.5" />
             Backlink Table
+            {(metaData?.alertsCount ?? 0) > 0 && (
+              <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {metaData?.alertsCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -867,7 +879,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
             }`}
           >
             <FolderKanban className="h-3.5 w-3.5" />
-            Project Table
+            Project Table ({projectsList.length})
           </button>
           <button
             type="button"
@@ -883,15 +895,15 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </button>
           <button
             type="button"
-            onClick={() => setTab("users")}
+            onClick={() => setTab("team")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-              tab === "users"
+              tab === "team"
                 ? "bg-slate-900 text-white"
                 : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
             }`}
           >
             <Users className="h-3.5 w-3.5" />
-            Users & Passwords
+            Team, Targets &amp; GPS ({usersList.length})
           </button>
           <button
             type="button"
@@ -903,50 +915,14 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
             }`}
           >
             <Shield className="h-3.5 w-3.5" />
-            Security, HTTPS & 2FA
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("gps")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-              tab === "gps"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-            }`}
-          >
-            <MapPin className="h-3.5 w-3.5" />
-            GPS & Login Audit
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("targets")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-              tab === "targets"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-            }`}
-          >
-            <Target className="h-3.5 w-3.5" />
-            Working-Day Targets
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("master")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-              tab === "master"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-            }`}
-          >
-            <FolderKanban className="h-3.5 w-3.5" />
-            Master Dropdowns
+            Security &amp; 2FA
           </button>
           {loading && (
             <Loader2 className="ml-2 h-4 w-4 animate-spin text-slate-400" />
           )}
         </div>
 
-        {/* TAB: BACKLINK TABLE (E2E ANALYTICS + ALL LINKS) */}
+        {/* TAB 1: BACKLINK TABLE (E2E ANALYTICS + ALL LINKS + TYPES/DOMAIN MAP) */}
         {(tab === "backlinks" || tab === "projects") && !metaData && (
           <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white py-12 text-xs text-slate-500">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -957,40 +933,38 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           <AdminBacklinksTableTab
             currentUser={currentUser}
             meta={metaData}
+            syncVersion={syncVersion}
             initialFilter={backlinksFilterSeed}
             onRefreshAll={() => void loadAll()}
             onJumpToProject={(projId) => {
-              setProjectsInitialId(String(projId));
+              setProjectJumpSeed({
+                projectId: String(projId),
+                nonce: Date.now(),
+              });
               setTab("projects");
             }}
+            onOpenManageTypes={() => setTypesDomainsModalOpen(true)}
             onNotify={(msg, isErr) => showBanner(isErr ? "err" : "ok", msg)}
           />
         )}
 
-        {/* TAB: MONTHLY REPORTS (1000+ PROJECTS DISPATCH & SHARE LINKS) */}
-        {tab === "monthly" && (
-          <AdminMonthlyReportsTab
-            defaultMonth={metaData?.today?.slice(0, 7) || new Date().toISOString().slice(0, 7)}
-            onJumpToBacklinks={(filter) => {
-              setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
-              setTab("backlinks");
-            }}
-            onNotify={(msg, isErr) => showBanner(isErr ? "err" : "ok", msg)}
-          />
-        )}
-
-        {/* TAB: PROJECT TABLE (EXPANDABLE HIERARCHY & BULK E2E) */}
+        {/* TAB 2: PROJECT TABLE (EXPANDABLE HIERARCHY + BULK E2E + TARGETS) */}
         {tab === "projects" && metaData && (
           <AdminProjectsTableTab
             currentUser={currentUser}
             meta={metaData}
             usersList={usersList}
-            initialProjectId={projectsInitialId}
+            syncVersion={syncVersion}
+            initialProjectSeed={projectJumpSeed}
             onRefreshAll={() => void loadAll()}
             onOpenTransfer={(projId) => {
               const found = projectsList.find((p) => p.id === projId);
               if (found) openTransferModal(found);
             }}
+            onOpenManageProjects={(pid) => {
+              if (pid) setTlProjectId(pid);
+              setProjTargetsModalOpen(true);
+            }}
             onJumpToBacklinks={(filter) => {
               setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
               setTab("backlinks");
@@ -999,10 +973,12 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           />
         )}
 
-        {/* TAB: MONTHLY REPORTS (1000+ PROJECTS DISPATCH & SHARE LINKS) */}
+        {/* TAB 3: MONTHLY REPORTS (1000+ PROJECTS DISPATCH & SHARE LINKS) */}
         {tab === "monthly" && (
           <AdminMonthlyReportsTab
             defaultMonth={metaData?.today?.slice(0, 7) || new Date().toISOString().slice(0, 7)}
+            syncVersion={syncVersion}
+            onRefreshAll={() => void loadAll()}
             onJumpToBacklinks={(filter) => {
               setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
               setTab("backlinks");
@@ -1011,8 +987,52 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           />
         )}
 
-        {/* TAB 1: USERS */}
-        {tab === "users" && (
+        {/* TAB 4: TEAM, TARGETS & GPS HUB */}
+        {tab === "team" && (
+          <div className="space-y-3">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1 text-xs shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setTeamSubTab("users")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition ${
+                  teamSubTab === "users"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                Users &amp; Passwords
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeamSubTab("targets")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition ${
+                  teamSubTab === "targets"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <Target className="h-3.5 w-3.5" />
+                Working-Day Targets ({targetRules.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeamSubTab("gps")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition ${
+                  teamSubTab === "gps"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <MapPin className="h-3.5 w-3.5" />
+                GPS &amp; Login Audit ({logs.length})
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* SUB-TAB: USERS */}
+        {tab === "team" && teamSubTab === "users" && (
           <div className="space-y-4">
             <form
               onSubmit={handleCreateUser}
@@ -1555,8 +1575,8 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </div>
         )}
 
-        {/* TAB 3: GPS & LOGIN AUDIT */}
-        {tab === "gps" && (
+        {/* SUB-TAB: GPS & LOGIN AUDIT */}
+        {tab === "team" && teamSubTab === "gps" && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <select
@@ -1653,8 +1673,8 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </div>
         )}
 
-        {/* TAB 4: WORKING-DAY TARGET ENGINE */}
-        {tab === "targets" && (
+        {/* SUB-TAB: WORKING-DAY TARGET ENGINE */}
+        {tab === "team" && teamSubTab === "targets" && (
           <div className="space-y-4">
             <TargetsProgressBar summary={targetProgress} />
 
@@ -1853,29 +1873,211 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
             </div>
           </div>
         )}
+      </main>
 
-        {/* TAB 5: MASTER DROPDOWNS */}
-        {tab === "master" && (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {/* Projects */}
-            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
-                <FolderKanban className="h-4 w-4 text-blue-600" />
-                Projects ({projectsList.length})
-              </h2>
-              <form onSubmit={handleCreateProject} className="space-y-2">
+      {/* Projects & Target Links Modal (synced inside Project Table) */}
+      <ModalDialog
+        open={projTargetsModalOpen}
+        onClose={() => setProjTargetsModalOpen(false)}
+        title={`Projects (${projectsList.length}) & Target Links`}
+        maxWidthClass="max-w-5xl"
+      >
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Projects */}
+          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+              <FolderKanban className="h-4 w-4 text-blue-600" />
+              Projects ({projectsList.length})
+            </h2>
+            <form onSubmit={handleCreateProject} className="space-y-2">
+              <input
+                value={projName}
+                onChange={(e) => setProjName(e.target.value)}
+                placeholder="Project Name (auto-pulls site title if blank)"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              />
+              <div className="flex gap-1.5">
                 <input
-                  value={projName}
-                  onChange={(e) => setProjName(e.target.value)}
-                  placeholder="Project Name (auto-pulls site title if blank)"
+                  required
+                  value={projDomain}
+                  onChange={(e) => setProjDomain(e.target.value)}
+                  placeholder="domain.com"
+                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  Add
+                </button>
+              </div>
+            </form>
+            <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
+              {projectsList.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex items-center justify-between gap-2 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {p.faviconData ? (
+                      <img
+                        src={p.faviconData}
+                        alt=""
+                        width={16}
+                        height={16}
+                        className="h-4 w-4 shrink-0 rounded-xs object-contain"
+                      />
+                    ) : (
+                      <Globe className="h-4 w-4 shrink-0 text-slate-400" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">
+                        {p.name}{" "}
+                        <span className="text-[10px] text-slate-400">
+                          ({p.backlinksCount})
+                        </span>
+                      </div>
+                      <div className="truncate font-mono text-[10px] text-slate-400">
+                        {p.domain}
+                        {p.siteName && p.siteName !== p.name
+                          ? ` · ${p.siteName}`
+                          : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={refreshingProjId === p.id}
+                      title="Refresh favicon & site name"
+                      onClick={async () => {
+                        setRefreshingProjId(p.id);
+                        try {
+                          await fetch(`/api/admin/projects/${p.id}/refresh-meta`, {
+                            method: "POST",
+                          });
+                          void loadAll();
+                        } finally {
+                          setRefreshingProjId(null);
+                        }
+                      }}
+                      className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${
+                          refreshingProjId === p.id ? "animate-spin" : ""
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      title="Assign / Transfer Project"
+                      onClick={() => openTransferModal(p)}
+                      className="rounded border border-indigo-200 bg-indigo-50 p-1 text-indigo-700 hover:bg-indigo-100"
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`Hard delete project ${p.name}?`))
+                          return;
+                        await fetch(`/api/admin/projects/${p.id}`, {
+                          method: "DELETE",
+                        });
+                        void loadAll();
+                      }}
+                      className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* Target Links (connected with Project link) */}
+          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                <Link2 className="h-4 w-4 text-violet-600" />
+                Target Links ({targetLinksList.filter((tl) => !tlProjectId || tl.projectId === tlProjectId).length})
+              </h2>
+              <div className="flex items-center gap-1.5">
+                <div className="inline-flex rounded border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setTlBulkMode(false)}
+                    className={`rounded px-1.5 py-0.5 ${!tlBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
+                  >
+                    Single
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTlBulkMode(true)}
+                    className={`rounded px-1.5 py-0.5 ${tlBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
+                  >
+                    Bulk
+                  </button>
+                </div>
+              </div>
+            </div>
+            <form onSubmit={handleCreateTargetLink} className="space-y-2">
+              <select
+                value={tlProjectId}
+                onChange={(e) => setTlProjectId(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+              >
+                {projectsList.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.domain})
+                  </option>
+                ))}
+              </select>
+              {tlBulkMode ? (
+                <textarea
+                  required
+                  rows={4}
+                  value={tlBulkText}
+                  onChange={(e) => setTlBulkText(e.target.value)}
+                  spellCheck={false}
+                  placeholder={`/pricing | Pricing\nhttps://${projectsList.find((p) => p.id === tlProjectId)?.domain ?? "domain.com"}/blog`}
+                  className="w-full rounded-lg border border-slate-300 p-2 font-mono text-xs"
+                />
+              ) : (
+                <input
+                  required
+                  value={tlUrl}
+                  onChange={(e) => setTlUrl(e.target.value)}
+                  placeholder={`/page or https://${projectsList.find((p) => p.id === tlProjectId)?.domain ?? "domain.com"}/page`}
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={tlAllowExternal}
+                    onChange={(e) => setTlAllowExternal(e.target.checked)}
+                  />
+                  Allow external domain
+                </label>
+                {tlBulkMode && (
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    Bulk Add
+                  </button>
+                )}
+              </div>
+              {!tlBulkMode && (
                 <div className="flex gap-1.5">
                   <input
-                    required
-                    value={projDomain}
-                    onChange={(e) => setProjDomain(e.target.value)}
-                    placeholder="domain.com"
+                    value={tlLabel}
+                    onChange={(e) => setTlLabel(e.target.value)}
+                    placeholder="Optional label"
                     className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   />
                   <button
@@ -1885,437 +2087,249 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     Add
                   </button>
                 </div>
-              </form>
-              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
-                {projectsList.map((p) => (
-                  <li
-                    key={p.id}
-                    className="flex items-center justify-between gap-2 py-2"
+              )}
+            </form>
+            <ul className="max-h-60 divide-y divide-slate-100 overflow-y-auto text-xs">
+              {targetLinksList
+                .filter((tl) => !tlProjectId || tl.projectId === tlProjectId)
+                .map((tl) => (
+                <li
+                  key={tl.id}
+                  className="flex items-center justify-between gap-2 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-slate-800">
+                      {tl.label ? `${tl.label} · ${tl.projectName}` : tl.projectName}
+                    </div>
+                    <div className="truncate text-[11px] text-slate-500">
+                      {tl.url}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch(`/api/admin/target-links/${tl.id}`, {
+                        method: "DELETE",
+                      });
+                      void loadAll();
+                    }}
+                    className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      {p.faviconData ? (
-                        <img
-                          src={p.faviconData}
-                          alt=""
-                          width={16}
-                          height={16}
-                          className="h-4 w-4 shrink-0 rounded-xs object-contain"
-                        />
-                      ) : (
-                        <Globe className="h-4 w-4 shrink-0 text-slate-400" />
-                      )}
-                      <div className="min-w-0">
-                        <div className="truncate font-medium">
-                          {p.name}{" "}
-                          <span className="text-[10px] text-slate-400">
-                            ({p.backlinksCount})
-                          </span>
-                        </div>
-                        <div className="truncate font-mono text-[10px] text-slate-400">
-                          {p.domain}
-                          {p.siteName && p.siteName !== p.name
-                            ? ` · ${p.siteName}`
-                            : ""}
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap gap-1">
-                          {p.assignedUsers.length === 0 ? (
-                            <span className="rounded bg-slate-100 px-1 py-0.5 text-[9px] text-slate-500">
-                              All Users
-                            </span>
-                          ) : (
-                            p.assignedUsers.map((u) => (
-                              <span
-                                key={u.id}
-                                className="rounded bg-indigo-50 px-1 py-0.5 font-mono text-[9px] font-semibold text-indigo-700"
-                              >
-                                @{u.username}
-                              </span>
-                            ))
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={refreshingProjId === p.id}
-                        title="Refresh favicon & site name"
-                        onClick={async () => {
-                          setRefreshingProjId(p.id);
-                          try {
-                            await fetch(`/api/admin/projects/${p.id}/refresh-meta`, {
-                              method: "POST",
-                            });
-                            void loadAll();
-                          } finally {
-                            setRefreshingProjId(null);
-                          }
-                        }}
-                        className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
-                      >
-                        <RefreshCw
-                          className={`h-3 w-3 ${
-                            refreshingProjId === p.id ? "animate-spin" : ""
-                          }`}
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        title="Assign / Transfer Project to 1 or multiple users"
-                        onClick={() => openTransferModal(p)}
-                        className="rounded border border-indigo-200 bg-indigo-50 p-1 text-indigo-700 hover:bg-indigo-100"
-                      >
-                        <ArrowLeftRight className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (!window.confirm(`Hard delete project ${p.name}?`))
-                            return;
-                          await fetch(`/api/admin/projects/${p.id}`, {
-                            method: "DELETE",
-                          });
-                          void loadAll();
-                        }}
-                        className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </ModalDialog>
 
-            {/* Backlink Types */}
-            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+      {/* Backlink Types & Domain Mapping Modal (synced inside Backlink Table) */}
+      <ModalDialog
+        open={typesDomainsModalOpen}
+        onClose={() => setTypesDomainsModalOpen(false)}
+        title="Backlink Types & Domain Auto-Mappings"
+        maxWidthClass="max-w-5xl"
+      >
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Backlink Types */}
+          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+              <Tag className="h-4 w-4 text-emerald-600" />
+              Backlink Types ({typesList.length})
+            </h2>
+            <form onSubmit={handleCreateType} className="flex gap-1.5">
+              <input
+                required
+                value={typeName}
+                onChange={(e) => setTypeName(e.target.value)}
+                placeholder="Type name"
+                className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              />
+              <select
+                value={typeColor}
+                onChange={(e) => setTypeColor(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+              >
+                {PILL_COLOR_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                Add
+              </button>
+            </form>
+            <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
+              {typesList.map((t) => (
+                <li
+                  key={t.id}
+                  className="flex items-center justify-between gap-2 py-1.5"
+                >
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${getPillClass(
+                      t.color
+                    )}`}
+                  >
+                    {t.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const r = await fetch(`/api/admin/types/${t.id}`, {
+                        method: "DELETE",
+                      });
+                      if (!r.ok) {
+                        const d = (await r.json()) as { error?: string };
+                        showBanner("err", d.error || "Cannot delete type");
+                      }
+                      void loadAll();
+                    }}
+                    className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          {/* Backlink Domains <-> Backlink Types */}
+          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
-                <Tag className="h-4 w-4 text-emerald-600" />
-                Backlink Types ({typesList.length})
+                <Globe className="h-4 w-4 text-cyan-600" />
+                Backlink Domains ↔ Types ({domainMaps.length})
               </h2>
-              <form onSubmit={handleCreateType} className="flex gap-1.5">
+              <div className="inline-flex rounded border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setDmBulkMode(false)}
+                  className={`rounded px-1.5 py-0.5 ${!dmBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
+                >
+                  Single
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDmBulkMode(true)}
+                  className={`rounded px-1.5 py-0.5 ${dmBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
+                >
+                  Bulk
+                </button>
+              </div>
+            </div>
+            <form onSubmit={handleSaveDomainMap} className="space-y-2">
+              {dmBulkMode ? (
+                <textarea
+                  required
+                  rows={4}
+                  value={dmBulkText}
+                  onChange={(e) => setDmBulkText(e.target.value)}
+                  spellCheck={false}
+                  placeholder={"medium.com\nquora.com | Q&A, Forum\nreddit.com | Social Bookmark, Profile"}
+                  className="w-full rounded-lg border border-slate-300 p-2 font-mono text-xs"
+                />
+              ) : (
                 <input
                   required
-                  value={typeName}
-                  onChange={(e) => setTypeName(e.target.value)}
-                  placeholder="Type name"
-                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  value={dmDomain}
+                  onChange={(e) => setDmDomain(e.target.value)}
+                  placeholder="medium.com"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
-                <select
-                  value={typeColor}
-                  onChange={(e) => setTypeColor(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                >
-                  {PILL_COLOR_OPTIONS.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+              )}
+              <div className="flex items-center gap-1.5">
+                <div className="flex-1">
+                  <MultiTypePicker
+                    allowEmpty
+                    placeholder="Select default type(s)..."
+                    types={typesList}
+                    selectedIds={dmTypeIds}
+                    onChange={setDmTypeIds}
+                  />
+                </div>
                 <button
                   type="submit"
                   className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
                 >
-                  Add
+                  {dmBulkMode ? "Bulk Map" : "Map"}
                 </button>
-              </form>
-              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
-                {typesList.map((t) => (
-                  <li
-                    key={t.id}
-                    className="flex items-center justify-between gap-2 py-1.5"
-                  >
-                    <span
-                      className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${getPillClass(
-                        t.color
-                      )}`}
-                    >
-                      {t.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const r = await fetch(`/api/admin/types/${t.id}`, {
-                          method: "DELETE",
-                        });
-                        if (!r.ok) {
-                          const d = (await r.json()) as { error?: string };
-                          showBanner("err", d.error || "Cannot delete type");
-                        }
-                        void loadAll();
-                      }}
-                      className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            {/* Target Links (connected with Project link) */}
-            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
-                  <Link2 className="h-4 w-4 text-violet-600" />
-                  Target Links ({targetLinksList.filter((tl) => !tlProjectId || tl.projectId === tlProjectId).length})
-                </h2>
-                <div className="flex items-center gap-1.5">
-                  {projectsList.find((p) => p.id === tlProjectId)?.domain && (
-                    <span className="font-mono text-[10px] text-violet-700">
-                      {projectsList.find((p) => p.id === tlProjectId)?.domain}
-                    </span>
-                  )}
-                  <div className="inline-flex rounded border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => setTlBulkMode(false)}
-                      className={`rounded px-1.5 py-0.5 ${!tlBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
-                    >
-                      Single
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTlBulkMode(true)}
-                      className={`rounded px-1.5 py-0.5 ${tlBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
-                    >
-                      Bulk
-                    </button>
-                  </div>
-                </div>
               </div>
-              <form onSubmit={handleCreateTargetLink} className="space-y-2">
-                <select
-                  value={tlProjectId}
-                  onChange={(e) => setTlProjectId(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+            </form>
+            <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
+              {domainMaps.map((dm) => (
+                <li
+                  key={dm.domain}
+                  className="flex items-center justify-between gap-2 py-1.5"
                 >
-                  {projectsList.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.domain})
-                    </option>
-                  ))}
-                </select>
-                {tlBulkMode ? (
-                  <textarea
-                    required
-                    rows={4}
-                    value={tlBulkText}
-                    onChange={(e) => setTlBulkText(e.target.value)}
-                    spellCheck={false}
-                    placeholder={`/pricing | Pricing\nhttps://${projectsList.find((p) => p.id === tlProjectId)?.domain ?? "domain.com"}/blog`}
-                    className="w-full rounded-lg border border-slate-300 p-2 font-mono text-xs"
-                  />
-                ) : (
-                  <input
-                    required
-                    value={tlUrl}
-                    onChange={(e) => setTlUrl(e.target.value)}
-                    placeholder={`/page or https://${projectsList.find((p) => p.id === tlProjectId)?.domain ?? "domain.com"}/page`}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                  />
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
-                    <input
-                      type="checkbox"
-                      checked={tlAllowExternal}
-                      onChange={(e) => setTlAllowExternal(e.target.checked)}
-                    />
-                    Allow external domain
-                  </label>
-                  {tlBulkMode && (
-                    <button
-                      type="submit"
-                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      Bulk Add
-                    </button>
-                  )}
-                </div>
-                {!tlBulkMode && (
-                  <div className="flex gap-1.5">
-                    <input
-                      value={tlLabel}
-                      onChange={(e) => setTlLabel(e.target.value)}
-                      placeholder="Optional label"
-                      className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                    >
-                      Add
-                    </button>
-                  </div>
-                )}
-              </form>
-              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
-                {targetLinksList
-                  .filter((tl) => !tlProjectId || tl.projectId === tlProjectId)
-                  .map((tl) => (
-                  <li
-                    key={tl.id}
-                    className="flex items-center justify-between gap-2 py-1.5"
-                  >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {dm.faviconData ? (
+                      <img
+                        src={dm.faviconData}
+                        alt=""
+                        width={14}
+                        height={14}
+                        className="h-3.5 w-3.5 shrink-0 rounded-xs object-contain"
+                      />
+                    ) : (
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    )}
                     <div className="min-w-0">
-                      <div className="truncate font-medium text-slate-800">
-                        {tl.label ? `${tl.label} · ${tl.projectName}` : tl.projectName}
+                      <div className="truncate font-mono text-[11px] font-medium text-slate-800">
+                        {dm.domain}
                       </div>
-                      <div className="truncate text-[11px] text-slate-500">
-                        {tl.url}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await fetch(`/api/admin/target-links/${tl.id}`, {
-                          method: "DELETE",
-                        });
-                        void loadAll();
-                      }}
-                      className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            {/* Backlink Domains <-> Backlink Types */}
-            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
-                  <Globe className="h-4 w-4 text-cyan-600" />
-                  Backlink Domains ↔ Types ({domainMaps.length})
-                </h2>
-                <div className="inline-flex rounded border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setDmBulkMode(false)}
-                    className={`rounded px-1.5 py-0.5 ${!dmBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
-                  >
-                    Single
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDmBulkMode(true)}
-                    className={`rounded px-1.5 py-0.5 ${dmBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
-                  >
-                    Bulk
-                  </button>
-                </div>
-              </div>
-              <form onSubmit={handleSaveDomainMap} className="space-y-2">
-                {dmBulkMode ? (
-                  <textarea
-                    required
-                    rows={4}
-                    value={dmBulkText}
-                    onChange={(e) => setDmBulkText(e.target.value)}
-                    spellCheck={false}
-                    placeholder={"medium.com\nquora.com | Q&A, Forum\nreddit.com | Social Bookmark, Profile"}
-                    className="w-full rounded-lg border border-slate-300 p-2 font-mono text-xs"
-                  />
-                ) : (
-                  <input
-                    required
-                    value={dmDomain}
-                    onChange={(e) => setDmDomain(e.target.value)}
-                    placeholder="medium.com"
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                  />
-                )}
-                <div className="flex items-center gap-1.5">
-                  <div className="flex-1">
-                    <MultiTypePicker
-                      allowEmpty
-                      placeholder="Select default type(s)..."
-                      types={typesList}
-                      selectedIds={dmTypeIds}
-                      onChange={setDmTypeIds}
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                  >
-                    {dmBulkMode ? "Bulk Map" : "Map"}
-                  </button>
-                </div>
-              </form>
-              <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
-                {domainMaps.map((dm) => (
-                  <li
-                    key={dm.domain}
-                    className="flex items-center justify-between gap-2 py-1.5"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      {dm.faviconData ? (
-                        <img
-                          src={dm.faviconData}
-                          alt=""
-                          width={14}
-                          height={14}
-                          className="h-3.5 w-3.5 shrink-0 rounded-xs object-contain"
-                        />
-                      ) : (
-                        <Globe className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                      )}
-                      <div className="min-w-0">
-                        <div className="truncate font-mono text-[11px] font-medium text-slate-800">
-                          {dm.domain}
+                      {dm.siteName && (
+                        <div className="truncate text-[10px] text-slate-400">
+                          {dm.siteName}
                         </div>
-                        {dm.siteName && (
-                          <div className="truncate text-[10px] text-slate-400">
-                            {dm.siteName}
-                          </div>
-                        )}
-                      </div>
+                      )}
                     </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <div className="w-36">
-                        <MultiTypePicker
-                          compact
-                          allowEmpty
-                          placeholder="None"
-                          types={typesList}
-                          selectedIds={(dm.types ?? []).map((t) => t.id)}
-                          onChange={async (nextIds) => {
-                            await fetch("/api/admin/domains", {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                domain: dm.domain,
-                                backlinkTypeIds: nextIds,
-                              }),
-                            });
-                            void loadAll();
-                          }}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await fetch(
-                            `/api/admin/domains?domain=${encodeURIComponent(dm.domain)}`,
-                            { method: "DELETE" }
-                          );
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="w-36">
+                      <MultiTypePicker
+                        compact
+                        allowEmpty
+                        placeholder="None"
+                        types={typesList}
+                        selectedIds={(dm.types ?? []).map((t) => t.id)}
+                        onChange={async (nextIds) => {
+                          await fetch("/api/admin/domains", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              domain: dm.domain,
+                              backlinkTypeIds: nextIds,
+                            }),
+                          });
                           void loadAll();
                         }}
-                        className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                      />
                     </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </div>
-        )}
-      </main>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch(
+                          `/api/admin/domains?domain=${encodeURIComponent(dm.domain)}`,
+                          { method: "DELETE" }
+                        );
+                        void loadAll();
+                      }}
+                      className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </ModalDialog>
 
       {/* Transfer / Assign Project Modal */}
       <ModalDialog

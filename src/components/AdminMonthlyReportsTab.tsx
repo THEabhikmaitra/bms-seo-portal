@@ -61,12 +61,16 @@ interface MonthlySummary {
 
 interface AdminMonthlyReportsTabProps {
   defaultMonth: string;
+  syncVersion?: number;
+  onRefreshAll?: () => void;
   onJumpToBacklinks: (filter: BacklinksTableFilterSeed) => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
 export function AdminMonthlyReportsTab({
   defaultMonth,
+  syncVersion = 0,
+  onRefreshAll,
   onJumpToBacklinks,
   onNotify,
 }: AdminMonthlyReportsTabProps) {
@@ -120,7 +124,7 @@ export function AdminMonthlyReportsTab({
 
   useEffect(() => {
     void loadMonthly();
-  }, [loadMonthly]);
+  }, [loadMonthly, syncVersion]);
 
   async function handleGenerateAllTokens() {
     setBusyAction(true);
@@ -136,6 +140,7 @@ export function AdminMonthlyReportsTab({
       } else {
         onNotify(`Generated share report links for ${data.updated ?? 0} project(s)`);
         void loadMonthly();
+        onRefreshAll?.();
       }
     } finally {
       setBusyAction(false);
@@ -156,6 +161,7 @@ export function AdminMonthlyReportsTab({
       } else {
         onNotify(`Verified HTML/HTTP status on ${data.checkedCount ?? 0} link(s)`);
         void loadMonthly();
+        onRefreshAll?.();
       }
     } finally {
       setBusyAction(false);

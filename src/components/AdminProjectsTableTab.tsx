@@ -19,6 +19,7 @@ import {
   Link2,
   Loader2,
   Pencil,
+  Plus,
   Power,
   PowerOff,
   RefreshCw,
@@ -96,13 +97,20 @@ interface ProjectOverviewRow {
   lastBacklinkAt: string | null;
 }
 
+export interface ProjectJumpSeed {
+  projectId?: string;
+  nonce?: number;
+}
+
 interface AdminProjectsTableTabProps {
   currentUser: SessionUser;
   meta: MetaPayload;
   usersList: Array<{ id: number; username: string; displayName: string }>;
-  initialProjectId?: string;
+  syncVersion?: number;
+  initialProjectSeed?: ProjectJumpSeed | null;
   onRefreshAll: () => void;
   onOpenTransfer: (projectId: number) => void;
+  onOpenManageProjects?: (projectId?: number) => void;
   onJumpToBacklinks: (filter: BacklinksTableFilterSeed) => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
@@ -124,14 +132,18 @@ export function AdminProjectsTableTab({
   currentUser,
   meta,
   usersList,
-  initialProjectId,
+  syncVersion = 0,
+  initialProjectSeed,
   onRefreshAll,
   onOpenTransfer,
+  onOpenManageProjects,
   onJumpToBacklinks,
   onNotify,
 }: AdminProjectsTableTabProps) {
   const [q, setQ] = useState("");
-  const [projectId, setProjectId] = useState(initialProjectId || "");
+  const [projectId, setProjectId] = useState(
+    initialProjectSeed?.projectId || ""
+  );
   const [employeeId, setEmployeeId] = useState("");
   const [backlinkTypeId, setBacklinkTypeId] = useState("");
   const [domain, setDomain] = useState("");
@@ -145,7 +157,7 @@ export function AdminProjectsTableTab({
   // Expansion states:
   // Level 1: expanded projects
   const [expandedProjects, setExpandedProjects] = useState<number[]>(
-    initialProjectId ? [Number(initialProjectId)] : []
+    initialProjectSeed?.projectId ? [Number(initialProjectSeed.projectId)] : []
   );
   // Expanded target links popover/drawer per project
   const [expandedTargetsProjects, setExpandedTargetsProjects] = useState<
@@ -158,17 +170,17 @@ export function AdminProjectsTableTab({
   >({});
   const [loadingDomainKey, setLoadingDomainKey] = useState<string | null>(null);
 
-  // Sync external initialProjectId jump
+  // Sync external jump seed
   useEffect(() => {
-    if (!initialProjectId) return;
-    setProjectId(initialProjectId);
-    const numId = Number(initialProjectId);
+    if (!initialProjectSeed) return;
+    setProjectId(initialProjectSeed.projectId || "");
+    const numId = Number(initialProjectSeed.projectId || 0);
     if (numId > 0) {
       setExpandedProjects((prev) =>
         prev.includes(numId) ? prev : [...prev, numId]
       );
     }
-  }, [initialProjectId]);
+  }, [initialProjectSeed]);
 
   // Bulk selection & actions
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -213,7 +225,8 @@ export function AdminProjectsTableTab({
 
   useEffect(() => {
     loadOverview();
-  }, [loadOverview]);
+    setDomainLinksMap({});
+  }, [loadOverview, syncVersion]);
 
   const fetchDomainBacklinks = useCallback(
     async (projId: number, dom: string) => {
@@ -526,6 +539,20 @@ export function AdminProjectsTableTab({
           <Upload className="h-3.5 w-3.5" />
           Import
         </button>
+
+        {onOpenManageProjects && (
+          <button
+            type="button"
+            onClick={() =>
+              onOpenManageProjects(projectId ? Number(projectId) : undefined)
+            }
+            title="Add Project & Manage Target Links"
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Projects &amp; Targets
+          </button>
+        )}
 
         <div
           className="relative"
