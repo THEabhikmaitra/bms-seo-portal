@@ -407,6 +407,8 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
           </div>
 
           <div className="flex items-center gap-1">
+            <TargetsProgressBar summary={targetSummary} variant="nav" />
+
             <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5">
               <button
                 type="button"
@@ -461,9 +463,6 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       </header>
 
       <main className="mx-auto max-w-[1440px] space-y-2 p-2 sm:p-3">
-        {/* Micro Target Ribbon */}
-        <TargetsProgressBar summary={targetSummary} />
-
         {/* Single-Line Quick Add + Bulk */}
         <QuickAddBar
           meta={meta}
