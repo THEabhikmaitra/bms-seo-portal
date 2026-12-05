@@ -30,6 +30,8 @@ import {
   type SessionUser,
   getHttpStatusBadge,
   getPillClass,
+  getQaStatusBadge,
+  getRelBadge,
 } from "@/lib/types";
 import { BulkImportModal } from "./BulkImportModal";
 import { DiffHistoryModal } from "./DiffHistoryModal";
@@ -73,6 +75,7 @@ export interface BacklinksTableFilterSeed {
   domain?: string;
   employeeId?: string;
   backlinkTypeId?: string;
+  qaStatus?: string;
   viewMode?: "summary" | "all";
   nonce?: number;
 }
@@ -121,6 +124,7 @@ export function AdminBacklinksTableTab({
   );
   const [domain, setDomain] = useState(initialFilter?.domain || "");
   const [httpStatusGroup, setHttpStatusGroup] = useState("all");
+  const [qaStatus, setQaStatus] = useState("all");
   const [preset, setPreset] = useState("all");
   const [sortMode, setSortMode] = useState("freq_desc");
   const [sortCol, setSortCol] = useState("publish_date");
@@ -134,11 +138,12 @@ export function AdminBacklinksTableTab({
     setDomain(initialFilter.domain || "");
     setEmployeeId(initialFilter.employeeId || "");
     setBacklinkTypeId(initialFilter.backlinkTypeId || "");
+    setQaStatus(initialFilter.qaStatus || "all");
     setTargetLinkId("");
     setPage(1);
     if (initialFilter.viewMode) {
       setViewMode(initialFilter.viewMode);
-    } else if (initialFilter.domain || initialFilter.projectId) {
+    } else if (initialFilter.domain || initialFilter.projectId || initialFilter.qaStatus) {
       setViewMode("all");
     }
   }, [initialFilter]);
@@ -190,6 +195,7 @@ export function AdminBacklinksTableTab({
       if (backlinkTypeId) sp.set("backlinkTypeId", backlinkTypeId);
       if (domain) sp.set("domain", domain);
       if (httpStatusGroup !== "all") sp.set("httpStatusGroup", httpStatusGroup);
+      if (qaStatus !== "all") sp.set("qaStatus", qaStatus);
       if (preset !== "all") sp.set("preset", preset);
       sp.set("sortMode", sortMode);
       if (includePaging) {
@@ -207,6 +213,7 @@ export function AdminBacklinksTableTab({
       backlinkTypeId,
       domain,
       httpStatusGroup,
+      qaStatus,
       preset,
       sortMode,
       sortCol,
@@ -286,6 +293,7 @@ export function AdminBacklinksTableTab({
     setBacklinkTypeId("");
     setDomain("");
     setHttpStatusGroup("all");
+    setQaStatus("all");
     setPreset("all");
     setPage(1);
   }
@@ -394,6 +402,11 @@ export function AdminBacklinksTableTab({
                   httpStatus: data.httpStatus,
                   httpStatusCheckedAt: data.checkedAt,
                   httpError: data.httpError,
+                  qaStatus: data.qaStatus ?? r.qaStatus,
+                  linkFound: data.linkFound ?? r.linkFound,
+                  anchorText: data.anchorText ?? r.anchorText,
+                  linkRel: data.linkRel ?? r.linkRel,
+                  isNoindex: data.isNoindex ?? r.isNoindex,
                 }
               : r
           )
@@ -432,6 +445,7 @@ export function AdminBacklinksTableTab({
       backlinkTypeId ||
       domain ||
       httpStatusGroup !== "all" ||
+      qaStatus !== "all" ||
       preset !== "all"
   );
 
@@ -586,9 +600,29 @@ export function AdminBacklinksTableTab({
           <option value="all">HTTP: All</option>
           <option value="2xx">2xx Live</option>
           <option value="3xx">3xx Redir</option>
-          <option value="4xx5xx">4xx/5xx</option>
-          <option value="err">ERR</option>
-          <option value="unchecked">Unchecked</option>
+          <option value="4xx_5xx">4xx/5xx</option>
+          <option value="error">ERR</option>
+          <option value="pending">Unchecked</option>
+        </select>
+
+        {/* QA */}
+        <select
+          value={qaStatus}
+          onChange={(e) => {
+            setQaStatus(e.target.value);
+            setPage(1);
+          }}
+          className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-800 outline-none focus:border-blue-600"
+          title="Filter by HTML QA Status"
+        >
+          <option value="all">QA: All</option>
+          <option value="alerts">Alerts ({meta.alertsCount ?? 0})</option>
+          <option value="verified">Verified</option>
+          <option value="lost">Lost</option>
+          <option value="link_missing">Link Missing</option>
+          <option value="noindex">Noindex</option>
+          <option value="broken">Broken</option>
+          <option value="pending">Pending</option>
         </select>
 
         {/* Date Preset */}
@@ -1207,20 +1241,44 @@ export function AdminBacklinksTableTab({
                           </td>
 
                           <td className="px-2.5 py-2 align-top whitespace-nowrap">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => recheckHttp(row)}
-                              title={
-                                row.httpError ||
-                                (row.httpStatusCheckedAt
-                                  ? `Checked ${formatDateTime(row.httpStatusCheckedAt)} — click to recheck`
-                                  : "Click to check HTTP status")
-                              }
-                              className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${httpBadge.className}`}
-                            >
-                              {httpBadge.label}
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => recheckHttp(row)}
+                                title={
+                                  row.httpError ||
+                                  (row.httpStatusCheckedAt
+                                    ? `Checked ${formatDateTime(row.httpStatusCheckedAt)} — click to recheck`
+                                    : "Click to run HTML + HTTP check")
+                                }
+                                className={`inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${httpBadge.className}`}
+                              >
+                                {httpBadge.label}
+                              </button>
+                              <span
+                                className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[9px] font-semibold ${getQaStatusBadge(row.qaStatus).className}`}
+                                title={`QA Status: ${row.qaStatus || "pending"}`}
+                              >
+                                {getQaStatusBadge(row.qaStatus).label}
+                              </span>
+                              {getRelBadge(row.linkRel) && (
+                                <span
+                                  className={`inline-flex items-center rounded border px-1 py-0.5 text-[9px] font-semibold ${getRelBadge(row.linkRel)!.className}`}
+                                  title={`Link rel: ${row.linkRel}`}
+                                >
+                                  {getRelBadge(row.linkRel)!.label}
+                                </span>
+                              )}
+                            </div>
+                            {row.anchorText && (
+                              <div
+                                className="mt-0.5 max-w-[140px] truncate text-[10px] text-slate-500"
+                                title={`Anchor: ${row.anchorText}`}
+                              >
+                                &ldquo;{row.anchorText}&rdquo;
+                              </div>
+                            )}
                           </td>
 
                           <td className="px-2.5 py-2 text-right align-top whitespace-nowrap">

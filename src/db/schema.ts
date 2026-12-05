@@ -116,6 +116,7 @@ export const projects = pgTable(
     faviconUrl: text("favicon_url"),
     faviconData: text("favicon_data"),
     metaFetchedAt: timestamp("meta_fetched_at", { withTimezone: true }),
+    reportToken: varchar("report_token", { length: 64 }).unique(),
     isActive: boolean("is_active").notNull().default(true),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -249,6 +250,13 @@ export const backlinks = pgTable(
     httpStatus: integer("http_status"),
     httpStatusCheckedAt: timestamp("http_status_checked_at", { withTimezone: true }),
     httpError: varchar("http_error", { length: 160 }),
+    anchorText: varchar("anchor_text", { length: 300 }),
+    linkRel: varchar("link_rel", { length: 24 }),
+    linkFound: boolean("link_found"),
+    isNoindex: boolean("is_noindex").notNull().default(false),
+    qaStatus: varchar("qa_status", { length: 24 }).notNull().default("pending"),
+    lostDetectedAt: timestamp("lost_detected_at", { withTimezone: true }),
+    alertDismissed: boolean("alert_dismissed").notNull().default(false),
     versionCount: integer("version_count").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -264,6 +272,12 @@ export const backlinks = pgTable(
     index("idx_backlinks_visible_date").on(table.isVisibleInReport, table.publishDate),
     index("idx_backlinks_http_check").on(table.httpStatusCheckedAt, table.id),
     index("idx_backlinks_created_id").on(table.createdAt, table.id),
+    index("idx_backlinks_qa_status").on(table.qaStatus, table.publishDate),
+    index("idx_backlinks_proj_month_vis").on(
+      table.projectId,
+      table.publishDate,
+      table.isVisibleInReport
+    ),
   ]
 );
 

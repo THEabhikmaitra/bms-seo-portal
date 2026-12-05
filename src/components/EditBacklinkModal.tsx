@@ -28,6 +28,9 @@ export function EditBacklinkModal({
   const [targetLinkId, setTargetLinkId] = useState(row?.targetLinkId ?? 0);
   const [publishedUrl, setPublishedUrl] = useState(row?.publishedUrl ?? "");
   const [publishDate, setPublishDate] = useState(row?.publishDate ?? meta.today);
+  const [anchorText, setAnchorText] = useState(row?.anchorText ?? "");
+  const [linkRel, setLinkRel] = useState(row?.linkRel ?? "");
+  const [alertDismissed, setAlertDismissed] = useState(row?.alertDismissed ?? false);
   const [isVisibleInReport, setIsVisibleInReport] = useState(
     row?.isVisibleInReport ?? true
   );
@@ -45,6 +48,9 @@ export function EditBacklinkModal({
     setTargetLinkId(row.targetLinkId);
     setPublishedUrl(row.publishedUrl);
     setPublishDate(row.publishDate);
+    setAnchorText(row.anchorText ?? "");
+    setLinkRel(row.linkRel ?? "");
+    setAlertDismissed(row.alertDismissed ?? false);
     setIsVisibleInReport(row.isVisibleInReport);
     setErrorMsg(null);
   }, [row]);
@@ -88,6 +94,9 @@ export function EditBacklinkModal({
           targetLinkId,
           publishedUrl,
           publishDate,
+          anchorText: anchorText.trim() || null,
+          linkRel: linkRel || null,
+          alertDismissed,
           isVisibleInReport,
         }),
       });
@@ -194,15 +203,63 @@ export function EditBacklinkModal({
             />
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-slate-700">
-            <input
-              type="checkbox"
-              checked={isVisibleInReport}
-              onChange={(e) => setIsVisibleInReport(e.target.checked)}
-              className="rounded border-slate-300"
-            />
-            Visible in Report Exports
-          </label>
+          <div className="grid grid-cols-3 gap-2">
+            <div className="col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Anchor Text (auto-extracted / optional)
+              </label>
+              <input
+                type="text"
+                maxLength={300}
+                value={anchorText}
+                onChange={(e) => setAnchorText(e.target.value)}
+                placeholder="Extracted from HTML on check"
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Link Rel
+              </label>
+              <select
+                value={linkRel}
+                onChange={(e) => setLinkRel(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+              >
+                <option value="">Auto</option>
+                <option value="dofollow">dofollow</option>
+                <option value="nofollow">nofollow</option>
+                <option value="sponsored">sponsored</option>
+                <option value="ugc">ugc</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={isVisibleInReport}
+                onChange={(e) => setIsVisibleInReport(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Visible in Report Exports
+            </label>
+            {row.qaStatus &&
+              ["lost", "broken", "link_missing", "noindex"].includes(
+                row.qaStatus
+              ) && (
+                <label className="flex items-center gap-2 text-xs text-amber-700">
+                  <input
+                    type="checkbox"
+                    checked={alertDismissed}
+                    onChange={(e) => setAlertDismissed(e.target.checked)}
+                    className="rounded border-amber-300"
+                  />
+                  Dismiss QA Alert
+                </label>
+              )}
+          </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button

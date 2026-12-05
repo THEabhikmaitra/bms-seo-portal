@@ -33,6 +33,8 @@ const createBacklinkSchema = z
     publishedUrl: z.string().trim().min(4).max(2048),
     publishDate: z.string().trim().optional(),
     isVisibleInReport: z.boolean().optional(),
+    anchorText: z.string().trim().max(300).optional(),
+    linkRel: z.enum(["dofollow", "nofollow", "sponsored", "ugc"]).optional(),
   })
   .refine(
     (d) =>
@@ -64,6 +66,7 @@ export async function GET(request: Request) {
     httpStatusGroup:
       (searchParams.get("httpStatusGroup") as BacklinkFilterParams["httpStatusGroup"]) ||
       "all",
+    qaStatus: searchParams.get("qaStatus") || "all",
     preset: searchParams.get("preset") || "all",
     day: searchParams.get("day"),
     week: searchParams.get("week"),
@@ -203,6 +206,9 @@ export async function POST(request: Request) {
       backlinkDomain: normalized.domain,
       publishDate,
       isVisibleInReport: data.isVisibleInReport ?? true,
+      anchorText: data.anchorText?.trim() || null,
+      linkRel: data.linkRel || null,
+      qaStatus: "pending",
       versionCount: 1,
     })
     .onConflictDoNothing({ target: backlinks.publishedUrlHash })

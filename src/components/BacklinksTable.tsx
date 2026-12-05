@@ -18,6 +18,8 @@ import {
   type BacklinkRow,
   getHttpStatusBadge,
   getPillClass,
+  getQaStatusBadge,
+  getRelBadge,
   type SessionUser,
 } from "@/lib/types";
 
@@ -202,6 +204,8 @@ export function BacklinksTable({
 
             {rows.map((r) => {
               const httpBadge = getHttpStatusBadge(r.httpStatus);
+              const qaBadge = getQaStatusBadge(r.qaStatus);
+              const relBadge = getRelBadge(r.linkRel);
               return (
                 <tr
                   key={r.id}
@@ -323,10 +327,24 @@ export function BacklinksTable({
                       >
                         {httpBadge.label}
                       </span>
+                      <span
+                        title={`QA: ${r.qaStatus || "pending"}${r.anchorText ? ` | Anchor: ${r.anchorText}` : ""}`}
+                        className={`rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${qaBadge.className}`}
+                      >
+                        {qaBadge.label}
+                      </span>
+                      {relBadge && (
+                        <span
+                          title={`Rel: ${r.linkRel}`}
+                          className={`rounded border px-1 py-0.5 text-[9px] font-semibold ${relBadge.className}`}
+                        >
+                          {relBadge.label}
+                        </span>
+                      )}
                       <button
                         type="button"
                         disabled={checkingId === r.id}
-                        title="Check live HTTP status"
+                        title="Verify live HTTP + HTML target link, anchor & rel"
                         aria-label={`Recheck HTTP status for ${r.publishedUrl}`}
                         onClick={async () => {
                           setCheckingId(r.id);

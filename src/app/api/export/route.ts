@@ -62,6 +62,7 @@ export async function GET(request: Request) {
     httpStatusGroup:
       (searchParams.get("httpStatusGroup") as BacklinkFilterParams["httpStatusGroup"]) ||
       "all",
+    qaStatus: searchParams.get("qaStatus") || "all",
     preset: searchParams.get("preset") || "all",
     day: searchParams.get("day"),
     week: searchParams.get("week"),
@@ -89,6 +90,9 @@ export async function GET(request: Request) {
       backlinkDomain: backlinks.backlinkDomain,
       employeeName: users.displayName,
       httpStatus: backlinks.httpStatus,
+      qaStatus: backlinks.qaStatus,
+      anchorText: backlinks.anchorText,
+      linkRel: backlinks.linkRel,
       versionCount: backlinks.versionCount,
     })
     .from(backlinks)
@@ -142,6 +146,9 @@ export async function GET(request: Request) {
       "Backlink Domain",
       "Employee",
       "HTTP Status",
+      "QA Status",
+      "Anchor Text",
+      "Link Rel",
       "Versions",
     ].join(",");
 
@@ -157,6 +164,9 @@ export async function GET(request: Request) {
         r.backlinkDomain,
         r.employeeName,
         r.httpStatus === null ? "Pending" : r.httpStatus === 0 ? "Error" : r.httpStatus,
+        r.qaStatus,
+        r.anchorText || "",
+        r.linkRel || "",
         r.versionCount,
       ]
         .map(escapeCsvCell)
@@ -188,6 +198,9 @@ export async function GET(request: Request) {
       { header: "Backlink Domain", key: "backlinkDomain", width: 24 },
       { header: "Employee", key: "employeeName", width: 20 },
       { header: "HTTP Status", key: "httpStatus", width: 14 },
+      { header: "QA Status", key: "qaStatus", width: 14 },
+      { header: "Anchor Text", key: "anchorText", width: 26 },
+      { header: "Link Rel", key: "linkRel", width: 12 },
       { header: "Versions", key: "versionCount", width: 10 },
     ];
 
@@ -205,6 +218,9 @@ export async function GET(request: Request) {
         employeeName: r.employeeName,
         httpStatus:
           r.httpStatus === null ? "Pending" : r.httpStatus === 0 ? "Error" : r.httpStatus,
+        qaStatus: r.qaStatus,
+        anchorText: r.anchorText || "",
+        linkRel: r.linkRel || "",
         versionCount: r.versionCount,
       });
     }
@@ -250,6 +266,8 @@ export async function GET(request: Request) {
         "Domain",
         "Employee",
         "HTTP",
+        "QA / Rel",
+        "Anchor",
       ],
     ],
     body: enrichedRows.slice(0, 5000).map((r) => [
@@ -261,6 +279,8 @@ export async function GET(request: Request) {
       r.backlinkDomain,
       r.employeeName,
       r.httpStatus === null ? "-" : r.httpStatus === 0 ? "ERR" : String(r.httpStatus),
+      `${r.qaStatus}${r.linkRel ? ` (${r.linkRel})` : ""}`,
+      r.anchorText || "-",
     ]),
   });
 

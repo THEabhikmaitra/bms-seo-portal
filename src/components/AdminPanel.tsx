@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  FileSpreadsheet,
   FolderKanban,
   Globe,
   KeyRound,
@@ -39,6 +40,7 @@ import {
   type BacklinksTableFilterSeed,
 } from "./AdminBacklinksTableTab";
 import { AdminProjectsTableTab } from "./AdminProjectsTableTab";
+import { AdminMonthlyReportsTab } from "./AdminMonthlyReportsTab";
 import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
 import { TargetsProgressBar } from "./TargetsProgressBar";
@@ -163,6 +165,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [tab, setTab] = useState<
     | "backlinks"
     | "projects"
+    | "monthly"
     | "users"
     | "gps"
     | "targets"
@@ -868,6 +871,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </button>
           <button
             type="button"
+            onClick={() => setTab("monthly")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "monthly"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Monthly Reports
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("users")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
               tab === "users"
@@ -952,6 +967,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           />
         )}
 
+        {/* TAB: MONTHLY REPORTS (1000+ PROJECTS DISPATCH & SHARE LINKS) */}
+        {tab === "monthly" && (
+          <AdminMonthlyReportsTab
+            defaultMonth={metaData?.today?.slice(0, 7) || new Date().toISOString().slice(0, 7)}
+            onJumpToBacklinks={(filter) => {
+              setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
+              setTab("backlinks");
+            }}
+            onNotify={(msg, isErr) => showBanner(isErr ? "err" : "ok", msg)}
+          />
+        )}
+
         {/* TAB: PROJECT TABLE (EXPANDABLE HIERARCHY & BULK E2E) */}
         {tab === "projects" && metaData && (
           <AdminProjectsTableTab
@@ -964,6 +991,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               const found = projectsList.find((p) => p.id === projId);
               if (found) openTransferModal(found);
             }}
+            onJumpToBacklinks={(filter) => {
+              setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
+              setTab("backlinks");
+            }}
+            onNotify={(msg, isErr) => showBanner(isErr ? "err" : "ok", msg)}
+          />
+        )}
+
+        {/* TAB: MONTHLY REPORTS (1000+ PROJECTS DISPATCH & SHARE LINKS) */}
+        {tab === "monthly" && (
+          <AdminMonthlyReportsTab
+            defaultMonth={metaData?.today?.slice(0, 7) || new Date().toISOString().slice(0, 7)}
             onJumpToBacklinks={(filter) => {
               setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
               setTab("backlinks");

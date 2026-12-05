@@ -20,6 +20,7 @@ export interface BacklinkFilterParams {
   domain?: string | null;
   q?: string | null;
   httpStatusGroup?: "all" | "2xx" | "3xx" | "4xx_5xx" | "error" | "pending";
+  qaStatus?: string | null;
   preset?: string | null;
   day?: string | null;
   week?: string | null;
@@ -94,6 +95,19 @@ export function buildBacklinkConditions(
     nonDateConditions.push(sql`${backlinks.httpStatus} IS NULL`);
   }
 
+  if (filters.qaStatus && filters.qaStatus !== "all") {
+    if (filters.qaStatus === "alerts") {
+      nonDateConditions.push(
+        and(
+          inArray(backlinks.qaStatus, ["lost", "broken", "link_missing", "noindex"]),
+          eq(backlinks.alertDismissed, false)
+        )!
+      );
+    } else {
+      nonDateConditions.push(eq(backlinks.qaStatus, filters.qaStatus));
+    }
+  }
+
   if (filters.q && filters.q.trim()) {
     const pattern = `%${filters.q.trim()}%`;
     nonDateConditions.push(
@@ -101,7 +115,8 @@ export function buildBacklinkConditions(
         ilike(backlinks.publishedUrl, pattern),
         ilike(backlinks.backlinkDomain, pattern),
         ilike(targetLinks.url, pattern),
-        ilike(projects.name, pattern)
+        ilike(projects.name, pattern),
+        ilike(backlinks.anchorText, pattern)
       )!
     );
   }
@@ -278,6 +293,13 @@ export async function queryBacklinksPage(params: {
       httpStatus: backlinks.httpStatus,
       httpStatusCheckedAt: backlinks.httpStatusCheckedAt,
       httpError: backlinks.httpError,
+      anchorText: backlinks.anchorText,
+      linkRel: backlinks.linkRel,
+      linkFound: backlinks.linkFound,
+      isNoindex: backlinks.isNoindex,
+      qaStatus: backlinks.qaStatus,
+      lostDetectedAt: backlinks.lostDetectedAt,
+      alertDismissed: backlinks.alertDismissed,
       versionCount: backlinks.versionCount,
       createdAt: backlinks.createdAt,
       updatedAt: backlinks.updatedAt,

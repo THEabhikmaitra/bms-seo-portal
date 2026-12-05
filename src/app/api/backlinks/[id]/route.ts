@@ -23,6 +23,9 @@ const updateSchema = z.object({
   publishedUrl: z.string().trim().min(4).max(2048).optional(),
   publishDate: z.string().trim().optional(),
   isVisibleInReport: z.boolean().optional(),
+  anchorText: z.string().trim().max(300).nullable().optional(),
+  linkRel: z.enum(["dofollow", "nofollow", "sponsored", "ugc"]).nullable().optional(),
+  alertDismissed: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -68,6 +71,9 @@ export async function PATCH(
       backlinkDomain: backlinks.backlinkDomain,
       publishDate: backlinks.publishDate,
       isVisibleInReport: backlinks.isVisibleInReport,
+      anchorText: backlinks.anchorText,
+      linkRel: backlinks.linkRel,
+      alertDismissed: backlinks.alertDismissed,
       versionCount: backlinks.versionCount,
     })
     .from(backlinks)
@@ -118,6 +124,14 @@ export async function PATCH(
 
   const nextTargetId = input.targetLinkId ?? existing.targetLinkId;
   const nextVisible = input.isVisibleInReport ?? existing.isVisibleInReport;
+  const nextAnchorText =
+    input.anchorText !== undefined ? input.anchorText || null : existing.anchorText;
+  const nextLinkRel =
+    input.linkRel !== undefined ? input.linkRel || null : existing.linkRel;
+  const nextAlertDismissed =
+    input.alertDismissed !== undefined
+      ? input.alertDismissed
+      : existing.alertDismissed;
   const nextPublishDate = input.publishDate ?? existing.publishDate;
 
   if (!parseDateParts(nextPublishDate)) {
@@ -194,6 +208,8 @@ export async function PATCH(
     backlinkDomain: existing.backlinkDomain,
     publishDate: existing.publishDate,
     isVisibleInReport: existing.isVisibleInReport,
+    anchorText: existing.anchorText ?? "",
+    linkRel: existing.linkRel ?? "",
   };
 
   const newSnapshot: Record<string, unknown> = {
@@ -204,11 +220,13 @@ export async function PATCH(
     backlinkDomain: nextDomain,
     publishDate: nextPublishDate,
     isVisibleInReport: nextVisible,
+    anchorText: nextAnchorText ?? "",
+    linkRel: nextLinkRel ?? "",
   };
 
-  const hasChanges = Object.keys(oldSnapshot).some(
-    (k) => oldSnapshot[k] !== newSnapshot[k]
-  );
+  const hasChanges =
+    Object.keys(oldSnapshot).some((k) => oldSnapshot[k] !== newSnapshot[k]) ||
+    nextAlertDismissed !== existing.alertDismissed;
 
   if (!hasChanges) {
     return NextResponse.json({ backlink: existing, unchanged: true });
@@ -237,10 +255,22 @@ export async function PATCH(
           backlinkDomain: nextDomain,
           publishDate: nextPublishDate,
           isVisibleInReport: nextVisible,
+          anchorText: nextAnchorText,
+          linkRel: nextLinkRel,
+          alertDismissed: nextAlertDismissed,
           versionCount: nextVersion,
           updatedAt: new Date(),
           ...(urlChanged && nextPublishedUrlHash !== existing.publishedUrlHash
-            ? { httpStatus: null, httpStatusCheckedAt: null, httpError: null }
+            ? {
+                httpStatus: null,
+                httpStatusCheckedAt: null,
+                httpError: null,
+                linkFound: null,
+                isNoindex: false,
+                qaStatus: "pending",
+                lostDetectedAt: null,
+                alertDismissed: false,
+              }
             : {}),
         })
         .where(eq(backlinks.id, existing.id))

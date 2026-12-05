@@ -95,6 +95,7 @@ ALTER TABLE projects ADD COLUMN IF NOT EXISTS site_name VARCHAR(160);
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS favicon_url TEXT;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS favicon_data TEXT;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS meta_fetched_at TIMESTAMPTZ;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS report_token VARCHAR(64) UNIQUE;
 CREATE INDEX IF NOT EXISTS idx_projects_active_name ON projects (is_active, name);
 
 CREATE TABLE IF NOT EXISTS domain_metadata (
@@ -177,10 +178,24 @@ CREATE TABLE IF NOT EXISTS backlinks (
   http_status INTEGER,
   http_status_checked_at TIMESTAMPTZ,
   http_error VARCHAR(160),
+  anchor_text VARCHAR(300),
+  link_rel VARCHAR(24),
+  link_found BOOLEAN,
+  is_noindex BOOLEAN NOT NULL DEFAULT FALSE,
+  qa_status VARCHAR(24) NOT NULL DEFAULT 'pending',
+  lost_detected_at TIMESTAMPTZ,
+  alert_dismissed BOOLEAN NOT NULL DEFAULT FALSE,
   version_count INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE backlinks ADD COLUMN IF NOT EXISTS anchor_text VARCHAR(300);
+ALTER TABLE backlinks ADD COLUMN IF NOT EXISTS link_rel VARCHAR(24);
+ALTER TABLE backlinks ADD COLUMN IF NOT EXISTS link_found BOOLEAN;
+ALTER TABLE backlinks ADD COLUMN IF NOT EXISTS is_noindex BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE backlinks ADD COLUMN IF NOT EXISTS qa_status VARCHAR(24) NOT NULL DEFAULT 'pending';
+ALTER TABLE backlinks ADD COLUMN IF NOT EXISTS lost_detected_at TIMESTAMPTZ;
+ALTER TABLE backlinks ADD COLUMN IF NOT EXISTS alert_dismissed BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_backlinks_pub_date_id ON backlinks (publish_date, id);
 CREATE INDEX IF NOT EXISTS idx_backlinks_emp_date_id ON backlinks (employee_id, publish_date, id);
 CREATE INDEX IF NOT EXISTS idx_backlinks_proj_date_id ON backlinks (project_id, publish_date, id);
@@ -191,6 +206,8 @@ CREATE INDEX IF NOT EXISTS idx_backlinks_target_date ON backlinks (target_link_i
 CREATE INDEX IF NOT EXISTS idx_backlinks_visible_date ON backlinks (is_visible_in_report, publish_date);
 CREATE INDEX IF NOT EXISTS idx_backlinks_http_check ON backlinks (http_status_checked_at, id);
 CREATE INDEX IF NOT EXISTS idx_backlinks_created_id ON backlinks (created_at, id);
+CREATE INDEX IF NOT EXISTS idx_backlinks_qa_status ON backlinks (qa_status, publish_date);
+CREATE INDEX IF NOT EXISTS idx_backlinks_proj_month_vis ON backlinks (project_id, publish_date, is_visible_in_report);
 
 CREATE TABLE IF NOT EXISTS backlink_versions (
   id BIGSERIAL PRIMARY KEY,

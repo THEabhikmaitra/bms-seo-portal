@@ -67,6 +67,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
   const [backlinkTypeId, setBacklinkTypeId] = useState<string>("");
   const [domain, setDomain] = useState<string>("");
   const [httpStatusGroup, setHttpStatusGroup] = useState<string>("all");
+  const [qaStatus, setQaStatus] = useState<string>("all");
   const [q, setQ] = useState<string>("");
 
   const [preset, setPreset] = useState<string>("all");
@@ -137,6 +138,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       if (backlinkTypeId) sp.set("backlinkTypeId", backlinkTypeId);
       if (domain) sp.set("domain", domain);
       if (httpStatusGroup !== "all") sp.set("httpStatusGroup", httpStatusGroup);
+      if (qaStatus !== "all") sp.set("qaStatus", qaStatus);
       if (q.trim()) sp.set("q", q.trim());
 
       sp.set("preset", preset);
@@ -177,6 +179,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       backlinkTypeId,
       domain,
       httpStatusGroup,
+      qaStatus,
       q,
       preset,
       dayDate,
@@ -258,6 +261,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       if (backlinkTypeId) sp.set("backlinkTypeId", backlinkTypeId);
       if (domain) sp.set("domain", domain);
       if (httpStatusGroup !== "all") sp.set("httpStatusGroup", httpStatusGroup);
+      if (qaStatus !== "all") sp.set("qaStatus", qaStatus);
       if (q.trim()) sp.set("q", q.trim());
 
       const res = await fetch(`/api/backlinks/calendar?${sp.toString()}`);
@@ -281,6 +285,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     backlinkTypeId,
     domain,
     httpStatusGroup,
+    qaStatus,
     q,
   ]);
 
@@ -297,6 +302,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     backlinkTypeId,
     domain,
     httpStatusGroup,
+    qaStatus,
     q,
     preset,
     dayDate,
@@ -362,6 +368,11 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
         httpStatus: number;
         httpError: string | null;
         checkedAt: string;
+        qaStatus?: string;
+        linkFound?: boolean | null;
+        anchorText?: string | null;
+        linkRel?: string | null;
+        isNoindex?: boolean;
       };
       setRows((prev) =>
         prev.map((item) =>
@@ -371,10 +382,16 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 httpStatus: data.httpStatus,
                 httpError: data.httpError,
                 httpStatusCheckedAt: data.checkedAt,
+                qaStatus: data.qaStatus ?? item.qaStatus,
+                linkFound: data.linkFound ?? item.linkFound,
+                anchorText: data.anchorText ?? item.anchorText,
+                linkRel: data.linkRel ?? item.linkRel,
+                isNoindex: data.isNoindex ?? item.isNoindex,
               }
             : item
         )
       );
+      void loadMeta();
     }
   }
 
@@ -392,6 +409,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     setBacklinkTypeId("");
     setDomain("");
     setHttpStatusGroup("all");
+    setQaStatus("all");
     setQ("");
     setPreset("all");
     setCompare(false);
@@ -503,6 +521,24 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
               >
                 F:{filteredCount}
               </span>
+
+              {(meta.alertsCount ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQaStatus((prev) => (prev === "alerts" ? "all" : "alerts"));
+                    setPage(1);
+                  }}
+                  title="Lost / Broken / Missing / Noindex links needing attention"
+                  className={`shrink-0 tabular-nums rounded-full border px-2 py-0.5 text-[11px] font-bold transition ${
+                    qaStatus === "alerts"
+                      ? "border-rose-600 bg-rose-600 text-white"
+                      : "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                  }`}
+                >
+                  !{meta.alertsCount}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -677,6 +713,26 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 <option value="3xx">3xx</option>
                 <option value="4xx_5xx">4xx/5xx</option>
                 <option value="error">ERR</option>
+                <option value="pending">...</option>
+              </select>
+
+              <select
+                aria-label="Filter by QA status"
+                title="HTML Link QA filter"
+                value={qaStatus}
+                onChange={(e) => {
+                  setQaStatus(e.target.value);
+                  setPage(1);
+                }}
+                className="h-7 w-[72px] shrink-0 rounded-md border border-slate-300 bg-white px-1.5 text-xs"
+              >
+                <option value="all">QA</option>
+                <option value="alerts">Alerts</option>
+                <option value="verified">OK</option>
+                <option value="lost">Lost</option>
+                <option value="link_missing">NoLink</option>
+                <option value="noindex">NoIdx</option>
+                <option value="broken">Broken</option>
                 <option value="pending">...</option>
               </select>
 

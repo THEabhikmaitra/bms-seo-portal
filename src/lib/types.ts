@@ -53,6 +53,7 @@ export interface MetaPayload {
   employees: EmployeeItem[];
   domains: string[];
   domainMappings?: DomainMappingItem[];
+  alertsCount?: number;
 }
 
 export interface BacklinkRow {
@@ -79,6 +80,13 @@ export interface BacklinkRow {
   httpStatus: number | null;
   httpStatusCheckedAt: string | null;
   httpError: string | null;
+  anchorText?: string | null;
+  linkRel?: string | null;
+  linkFound?: boolean | null;
+  isNoindex?: boolean;
+  qaStatus?: string;
+  lostDetectedAt?: string | null;
+  alertDismissed?: boolean;
   versionCount: number;
   createdAt: string;
   updatedAt: string;
@@ -159,5 +167,79 @@ export function getHttpStatusBadge(status: number | null): {
   return {
     label: String(status),
     className: "bg-rose-50 text-rose-700 border-rose-200",
+  };
+}
+
+export function getQaStatusBadge(qaStatus?: string | null): {
+  label: string;
+  className: string;
+} {
+  switch (qaStatus) {
+    case "verified":
+      return {
+        label: "OK",
+        className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      };
+    case "lost":
+      return {
+        label: "LOST",
+        className: "bg-rose-100 text-rose-800 border-rose-300 font-bold",
+      };
+    case "broken":
+      return {
+        label: "BRK",
+        className: "bg-rose-50 text-rose-700 border-rose-200",
+      };
+    case "link_missing":
+      return {
+        label: "NOLNK",
+        className: "bg-amber-50 text-amber-800 border-amber-300",
+      };
+    case "noindex":
+      return {
+        label: "NOIDX",
+        className: "bg-orange-50 text-orange-800 border-orange-300",
+      };
+    default:
+      return {
+        label: "...",
+        className: "bg-slate-100 text-slate-600 border-slate-200",
+      };
+  }
+}
+
+export function getRelBadge(linkRel?: string | null): {
+  label: string;
+  className: string;
+} | null {
+  if (!linkRel) return null;
+  const r = linkRel.toLowerCase();
+  if (r === "dofollow") {
+    return {
+      label: "DF",
+      className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    };
+  }
+  if (r === "nofollow") {
+    return {
+      label: "NF",
+      className: "bg-slate-100 text-slate-600 border-slate-300",
+    };
+  }
+  if (r === "sponsored") {
+    return {
+      label: "SPON",
+      className: "bg-amber-50 text-amber-800 border-amber-200",
+    };
+  }
+  if (r === "ugc") {
+    return {
+      label: "UGC",
+      className: "bg-violet-50 text-violet-700 border-violet-200",
+    };
+  }
+  return {
+    label: r.toUpperCase().slice(0, 5),
+    className: "bg-slate-100 text-slate-600 border-slate-200",
   };
 }

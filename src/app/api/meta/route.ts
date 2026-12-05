@@ -32,6 +32,7 @@ export async function GET() {
     domainMetaRows,
     domainJoinRows,
     observedDomainTypes,
+    alertsCountRows,
   ] = await Promise.all([
     db
       .select({
@@ -124,6 +125,18 @@ export async function GET() {
         eq(backlinks.id, backlinkLinkTypes.backlinkId)
       )
       .limit(2000),
+    db
+      .select({ cnt: sql<number>`COUNT(*)::int` })
+      .from(backlinks)
+      .where(
+        and(
+          inArray(backlinks.qaStatus, ["lost", "broken", "link_missing", "noindex"]),
+          eq(backlinks.alertDismissed, false),
+          auth.user.role === "employee"
+            ? eq(backlinks.employeeId, auth.user.id)
+            : undefined
+        )
+      ),
   ]);
 
   const hasAssignmentsSet = new Set<number>();
@@ -226,5 +239,6 @@ export async function GET() {
     employees: employeeRows,
     domains: allDomains,
     domainMappings: Array.from(domainTypeMap.values()),
+    alertsCount: alertsCountRows[0]?.cnt ?? 0,
   });
 }

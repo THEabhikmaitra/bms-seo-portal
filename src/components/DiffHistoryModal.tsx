@@ -27,6 +27,8 @@ const FIELD_LABELS: Record<string, string> = {
   backlinkDomain: "Domain",
   publishDate: "Publish Date",
   isVisibleInReport: "Report Visible",
+  anchorText: "Anchor Text",
+  linkRel: "Link Rel",
 };
 
 export function DiffHistoryModal({ backlinkId, onClose }: DiffHistoryModalProps) {
