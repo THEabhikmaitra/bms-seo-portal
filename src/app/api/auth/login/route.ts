@@ -14,6 +14,8 @@ import {
   signPending2faToken,
   signSessionToken,
 } from "@/lib/auth";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getSystemSettings } from "@/lib/setup-state";
 import {
   buildOtpAuthUri,
@@ -60,6 +62,14 @@ export async function POST(request: Request) {
   const ipAddress = extractClientIp(request);
   const userAgent = (request.headers.get("user-agent") || "").slice(0, 300);
 
+  const ipRate = consumeRateLimit(`login-ip:${ipAddress}`, 40, 5 * 60_000);
+  if (!ipRate.allowed) {
+    return rateLimitResponse(
+      ipRate,
+      "Too many login attempts from this network. Please wait before retrying."
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -77,6 +87,18 @@ export async function POST(request: Request) {
 
   const { username, password, gps } = parsed.data;
   const normalizedUsername = username.toLowerCase();
+
+  const accountRate = consumeRateLimit(
+    `login-acct:${ipAddress}:${normalizedUsername}`,
+    10,
+    5 * 60_000
+  );
+  if (!accountRate.allowed) {
+    return rateLimitResponse(
+      accountRate,
+      "Too many login attempts for this account. Please wait a few minutes."
+    );
+  }
 
   // Check GPS vs transportMode
   const hasBrowserGps =
@@ -201,7 +223,7 @@ export async function POST(request: Request) {
             port: settings.smtpPort || 587,
             secure: settings.smtpSecure,
             user: settings.smtpUser,
-            pass: settings.smtpPass,
+            pass: decryptSecret(settings.smtpPass),
             from: settings.smtpFrom!,
           },
           user.email,
@@ -239,11 +261,12 @@ export async function POST(request: Request) {
 
     // TOTP path
     if (!user.twoFactorEnabled || !user.totpSecret) {
-      const secret = user.totpSecret || generateTotpSecret();
-      if (!user.totpSecret) {
+      const existingSecret = decryptSecret(user.totpSecret);
+      const secret = existingSecret || generateTotpSecret();
+      if (!existingSecret) {
         await db
           .update(users)
-          .set({ totpSecret: secret, updatedAt: new Date() })
+          .set({ totpSecret: encryptSecret(secret), updatedAt: new Date() })
           .where(eq(users.id, user.id));
       }
       const qrSvg = await generateTotpQrSvg(

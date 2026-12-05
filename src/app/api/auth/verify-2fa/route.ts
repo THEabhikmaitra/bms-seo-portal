@@ -4,12 +4,15 @@ import { z } from "zod";
 import { db } from "@/db";
 import { emailOtpChallenges, loginLogs, users } from "@/db/schema";
 import {
+  extractClientIp,
   isCookieSecure,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
   signSessionToken,
   verifyPending2faToken,
 } from "@/lib/auth";
+import { decryptSecret } from "@/lib/crypto";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getSystemSettings } from "@/lib/setup-state";
 import {
   consumeBackupCode,
@@ -24,6 +27,15 @@ const verifySchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const ipAddress = extractClientIp(request);
+  const ipLimit = consumeRateLimit(`verify-2fa:${ipAddress}`, 12, 5 * 60_000);
+  if (!ipLimit.allowed) {
+    return rateLimitResponse(
+      ipLimit,
+      "Too many verification attempts. Please try again later."
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -84,7 +96,8 @@ export async function POST(request: Request) {
         .where(eq(emailOtpChallenges.id, challenge.id));
     }
   } else {
-    if (user.totpSecret && verifyTotpCode(user.totpSecret, inputCode)) {
+    const decryptedTotpSecret = decryptSecret(user.totpSecret);
+    if (decryptedTotpSecret && verifyTotpCode(decryptedTotpSecret, inputCode)) {
       verified = true;
       if (pending.mode === "enroll") {
         const codes = generateBackupCodes(8);

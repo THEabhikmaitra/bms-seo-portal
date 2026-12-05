@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { systemSettings, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { generateCaddyfileContent, upsertEnvFile } from "@/lib/env-writer";
 import { getSystemSettings } from "@/lib/setup-state";
 import {
@@ -148,7 +149,7 @@ export async function PATCH(request: Request) {
   if (data.smtpUser !== undefined)
     updates.smtpUser = data.smtpUser?.trim() || null;
   if (data.smtpPass !== undefined && data.smtpPass !== "••••••••") {
-    updates.smtpPass = data.smtpPass || null;
+    updates.smtpPass = data.smtpPass ? encryptSecret(data.smtpPass) : null;
   }
   if (data.smtpFrom !== undefined)
     updates.smtpFrom = data.smtpFrom?.trim() || null;
@@ -192,7 +193,7 @@ export async function POST(request: Request) {
     const secret = generateTotpSecret();
     await db
       .update(users)
-      .set({ totpSecret: secret, updatedAt: new Date() })
+      .set({ totpSecret: encryptSecret(secret), updatedAt: new Date() })
       .where(eq(users.id, auth.user.id));
 
     const qrSvg = await generateTotpQrSvg(
@@ -208,7 +209,8 @@ export async function POST(request: Request) {
       .where(eq(users.id, auth.user.id))
       .limit(1);
 
-    if (!me?.totpSecret || !verifyTotpCode(me.totpSecret, payload.code)) {
+    const decryptedTotpSecret = decryptSecret(me?.totpSecret);
+    if (!decryptedTotpSecret || !verifyTotpCode(decryptedTotpSecret, payload.code)) {
       return NextResponse.json(
         { error: "Invalid 6-digit TOTP code" },
         { status: 400 }
@@ -299,7 +301,7 @@ export async function POST(request: Request) {
     const passToUse =
       payload.smtpPass && payload.smtpPass !== "••••••••"
         ? payload.smtpPass
-        : settings?.smtpPass || undefined;
+        : decryptSecret(settings?.smtpPass) || undefined;
 
     try {
       await testSmtpConnection({

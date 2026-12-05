@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, pool } from "@/db";
 import { backlinks, targetLinks } from "@/db/schema";
 import { assertSafePublicUrl, decodeHtmlEntities, safeFetchPublicUrl } from "./url";
 
@@ -653,54 +653,80 @@ export async function checkAndPersistSingleBacklink(backlinkId: number): Promise
   };
 }
 
+const HTTP_WORKER_ADVISORY_LOCK_KEY = 884201;
+
 export async function runHttpStatusBatch(
   batchSize = Number(process.env.HTTP_WORKER_BATCH_SIZE) || 25,
   options?: { projectIds?: number[]; publishDatePrefix?: string; forcePendingOnly?: boolean }
 ): Promise<number> {
-  const staleCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const conds = [
-    or(
-      isNull(backlinks.httpStatusCheckedAt),
-      lt(backlinks.httpStatusCheckedAt, staleCutoff),
-      eq(backlinks.qaStatus, "pending")
-    )!,
-  ];
-
-  if (options?.projectIds && options.projectIds.length > 0) {
-    conds.push(inArray(backlinks.projectId, options.projectIds));
-  }
-  if (options?.publishDatePrefix) {
-    conds.push(
-      sql`to_char(${backlinks.publishDate}, 'YYYY-MM') = ${options.publishDatePrefix}`
+  const lockClient = await pool.connect();
+  let acquired = false;
+  try {
+    const lockRes = await lockClient.query<{ acquired: boolean }>(
+      "SELECT pg_try_advisory_lock($1) AS acquired",
+      [HTTP_WORKER_ADVISORY_LOCK_KEY]
     );
+    acquired = Boolean(lockRes.rows[0]?.acquired);
+    if (!acquired) {
+      return 0;
+    }
+
+    const staleCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const conds = [
+      or(
+        isNull(backlinks.httpStatusCheckedAt),
+        lt(backlinks.httpStatusCheckedAt, staleCutoff),
+        eq(backlinks.qaStatus, "pending")
+      )!,
+    ];
+
+    if (options?.projectIds && options.projectIds.length > 0) {
+      conds.push(inArray(backlinks.projectId, options.projectIds));
+    }
+    if (options?.publishDatePrefix) {
+      conds.push(
+        sql`to_char(${backlinks.publishDate}, 'YYYY-MM') = ${options.publishDatePrefix}`
+      );
+    }
+    if (options?.forcePendingOnly) {
+      conds.push(
+        or(isNull(backlinks.httpStatusCheckedAt), eq(backlinks.qaStatus, "pending"))!
+      );
+    }
+
+    const rows = await db
+      .select({ id: backlinks.id })
+      .from(backlinks)
+      .where(and(...conds))
+      .orderBy(
+        sql`CASE WHEN ${backlinks.qaStatus} = 'pending' OR ${backlinks.httpStatusCheckedAt} IS NULL THEN 0 ELSE 1 END ASC`,
+        sql`${backlinks.httpStatusCheckedAt} ASC NULLS FIRST`,
+        backlinks.id
+      )
+      .limit(batchSize);
+
+    if (rows.length === 0) return 0;
+
+    for (let i = 0; i < rows.length; i += 8) {
+      const slice = rows.slice(i, i + 8);
+      await Promise.allSettled(
+        slice.map((r) => checkAndPersistSingleBacklink(r.id))
+      );
+    }
+
+    return rows.length;
+  } finally {
+    if (acquired) {
+      try {
+        await lockClient.query("SELECT pg_advisory_unlock($1)", [
+          HTTP_WORKER_ADVISORY_LOCK_KEY,
+        ]);
+      } catch {
+        // Connection will close and release session lock if unlock fails
+      }
+    }
+    lockClient.release();
   }
-  if (options?.forcePendingOnly) {
-    conds.push(
-      or(isNull(backlinks.httpStatusCheckedAt), eq(backlinks.qaStatus, "pending"))!
-    );
-  }
-
-  const rows = await db
-    .select({ id: backlinks.id })
-    .from(backlinks)
-    .where(and(...conds))
-    .orderBy(
-      sql`CASE WHEN ${backlinks.qaStatus} = 'pending' OR ${backlinks.httpStatusCheckedAt} IS NULL THEN 0 ELSE 1 END ASC`,
-      sql`${backlinks.httpStatusCheckedAt} ASC NULLS FIRST`,
-      backlinks.id
-    )
-    .limit(batchSize);
-
-  if (rows.length === 0) return 0;
-
-  for (let i = 0; i < rows.length; i += 8) {
-    const slice = rows.slice(i, i + 8);
-    await Promise.allSettled(
-      slice.map((r) => checkAndPersistSingleBacklink(r.id))
-    );
-  }
-
-  return rows.length;
 }
 
 const globalWorker = globalThis as unknown as {

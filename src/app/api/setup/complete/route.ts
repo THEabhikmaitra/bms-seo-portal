@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
@@ -6,7 +7,9 @@ import { db, pool, resetPool } from "@/db";
 import { bootstrapDatabaseSchema, ensureDatabaseCreated } from "@/db/bootstrap";
 import { systemSettings, users } from "@/db/schema";
 import { ensureSeeded, resetSeededCache } from "@/db/seed";
+import { extractClientIp } from "@/lib/auth";
 import { generateCaddyfileContent, upsertEnvFile } from "@/lib/env-writer";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getSetupState } from "@/lib/setup-state";
 
 const completeSetupSchema = z.object({
@@ -40,6 +43,12 @@ const completeSetupSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const ipAddress = extractClientIp(request);
+  const rl = consumeRateLimit(`setup-complete:${ipAddress}`, 10, 5 * 60_000);
+  if (!rl.allowed) {
+    return rateLimitResponse(rl);
+  }
+
   const state = await getSetupState();
   if (state.setupCompleted) {
     return NextResponse.json(
@@ -136,10 +145,21 @@ export async function POST(request: Request) {
         });
     });
 
+    const existingJwt = process.env.JWT_SECRET?.trim();
+    const isValidExistingJwt =
+      existingJwt &&
+      existingJwt !== "bms-local-dev-secret-change-in-production-min-32-chars" &&
+      existingJwt.length >= 32;
+    const jwtSecret = isValidExistingJwt
+      ? existingJwt
+      : crypto.randomBytes(32).toString("hex");
+    process.env.JWT_SECRET = jwtSecret;
+
     await upsertEnvFile({
       DATABASE_URL: connStr,
       APP_TIMEZONE: security.timezone || "UTC",
       BMS_TRANSPORT_MODE: security.transportMode,
+      JWT_SECRET: jwtSecret,
     });
 
     return NextResponse.json({

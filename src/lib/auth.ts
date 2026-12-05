@@ -34,11 +34,20 @@ export interface Pending2faPayload {
   userAgent: string;
 }
 
+const DEV_FALLBACK_SECRET =
+  "bms-local-dev-secret-change-in-production-min-32-chars";
+
 function getSecretKey(): Uint8Array {
-  const secret =
-    process.env.JWT_SECRET ||
-    "bms-local-dev-secret-change-in-production-min-32-chars";
-  return new TextEncoder().encode(secret);
+  const secret = process.env.JWT_SECRET?.trim();
+  if (secret && secret !== DEV_FALLBACK_SECRET && secret.length >= 32) {
+    return new TextEncoder().encode(secret);
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "JWT_SECRET must be set to a unique >= 32 character secret in production."
+    );
+  }
+  return new TextEncoder().encode(secret || DEV_FALLBACK_SECRET);
 }
 
 export async function signSessionToken(user: SessionUser): Promise<string> {

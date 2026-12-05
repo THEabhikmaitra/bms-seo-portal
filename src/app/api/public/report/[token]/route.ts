@@ -12,8 +12,10 @@ import {
   projects,
   targetLinks,
 } from "@/db/schema";
+import { extractClientIp } from "@/lib/auth";
 import { getMonthBounds, getTodayDateString } from "@/lib/dates";
 import { toDomainIconSrc, toProjectIconSrc } from "@/lib/icon-url";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 function escapeCsvCell(val: string | number | null | undefined): string {
   let s = val === null || val === undefined ? "" : String(val);
@@ -26,6 +28,12 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ token: string }> }
 ) {
+  const ipAddress = extractClientIp(request);
+  const rl = consumeRateLimit(`public-report:${ipAddress}`, 60, 60_000);
+  if (!rl.allowed) {
+    return rateLimitResponse(rl, "Too many report requests. Please slow down.");
+  }
+
   const { token } = await context.params;
   if (!token || token.length < 16) {
     return NextResponse.json({ error: "Invalid report token" }, { status: 404 });
