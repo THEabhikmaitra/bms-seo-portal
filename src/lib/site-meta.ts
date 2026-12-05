@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { domainMetadata, projects } from "@/db/schema";
+import { domainBacklinkTypes, domainMetadata, projects } from "@/db/schema";
 import { assertSafePublicUrl } from "./url";
 
 export interface SiteMetadataResult {
@@ -234,10 +234,17 @@ export async function enrichProjectMetadata(
 
 export async function enrichDomainMetadata(
   domain: string,
-  backlinkTypeId?: number | null
+  backlinkTypeIds?: number | number[] | null
 ): Promise<void> {
   const clean = domain.trim().toLowerCase();
   if (!clean) return;
+
+  const typeIdList = Array.isArray(backlinkTypeIds)
+    ? Array.from(new Set(backlinkTypeIds.filter((n) => Number.isInteger(n) && n > 0)))
+    : backlinkTypeIds && Number.isInteger(backlinkTypeIds) && backlinkTypeIds > 0
+    ? [backlinkTypeIds]
+    : [];
+  const primaryTypeId = typeIdList[0] ?? null;
 
   const [existing] = await db
     .select({
@@ -254,11 +261,17 @@ export async function enrichDomainMetadata(
     Date.now() - existing.fetchedAt.getTime() < 7 * 24 * 60 * 60 * 1000;
 
   if (isFresh) {
-    if (backlinkTypeId && !existing.backlinkTypeId) {
+    if (primaryTypeId && !existing.backlinkTypeId) {
       await db
         .update(domainMetadata)
-        .set({ backlinkTypeId })
+        .set({ backlinkTypeId: primaryTypeId })
         .where(eq(domainMetadata.domain, clean));
+    }
+    if (typeIdList.length > 0) {
+      await db
+        .insert(domainBacklinkTypes)
+        .values(typeIdList.map((tid) => ({ domain: clean, backlinkTypeId: tid })))
+        .onConflictDoNothing();
     }
     return;
   }
@@ -268,7 +281,7 @@ export async function enrichDomainMetadata(
     .insert(domainMetadata)
     .values({
       domain: clean,
-      backlinkTypeId: backlinkTypeId ?? null,
+      backlinkTypeId: primaryTypeId,
       siteName: meta.siteName,
       faviconUrl: meta.faviconUrl,
       faviconData: meta.faviconData,
@@ -277,8 +290,8 @@ export async function enrichDomainMetadata(
     .onConflictDoUpdate({
       target: domainMetadata.domain,
       set: {
-        ...(backlinkTypeId && !existing?.backlinkTypeId
-          ? { backlinkTypeId }
+        ...(primaryTypeId && !existing?.backlinkTypeId
+          ? { backlinkTypeId: primaryTypeId }
           : {}),
         siteName: meta.siteName,
         faviconUrl: meta.faviconUrl,
@@ -286,4 +299,11 @@ export async function enrichDomainMetadata(
         fetchedAt: new Date(),
       },
     });
+
+  if (typeIdList.length > 0) {
+    await db
+      .insert(domainBacklinkTypes)
+      .values(typeIdList.map((tid) => ({ domain: clean, backlinkTypeId: tid })))
+      .onConflictDoNothing();
+  }
 }

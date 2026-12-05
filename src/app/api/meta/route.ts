@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  backlinkLinkTypes,
   backlinkTypes,
   backlinks,
+  domainBacklinkTypes,
   domainMetadata,
   projectAssignments,
   projects,
@@ -28,6 +30,7 @@ export async function GET() {
     employeeRows,
     domainRows,
     domainMetaRows,
+    domainJoinRows,
     observedDomainTypes,
   ] = await Promise.all([
     db
@@ -104,12 +107,23 @@ export async function GET() {
       .orderBy(asc(domainMetadata.domain))
       .limit(1000),
     db
+      .select({
+        domain: domainBacklinkTypes.domain,
+        backlinkTypeId: domainBacklinkTypes.backlinkTypeId,
+      })
+      .from(domainBacklinkTypes)
+      .limit(2000),
+    db
       .selectDistinct({
         domain: backlinks.backlinkDomain,
-        backlinkTypeId: backlinks.backlinkTypeId,
+        backlinkTypeId: backlinkLinkTypes.backlinkTypeId,
       })
       .from(backlinks)
-      .limit(1000),
+      .innerJoin(
+        backlinkLinkTypes,
+        eq(backlinks.id, backlinkLinkTypes.backlinkId)
+      )
+      .limit(2000),
   ]);
 
   const hasAssignmentsSet = new Set<number>();
@@ -145,7 +159,6 @@ export async function GET() {
           .orderBy(asc(targetLinks.url))
       : [];
 
-  // Merge explicit domain_metadata mappings with observed domain->type pairs
   const domainTypeMap = new Map<
     string,
     {
@@ -157,34 +170,45 @@ export async function GET() {
     }
   >();
 
+  const ensureEntry = (dom: string) => {
+    let e = domainTypeMap.get(dom);
+    if (!e) {
+      e = {
+        domain: dom,
+        backlinkTypeId: null,
+        typeIds: [],
+        siteName: null,
+        faviconData: null,
+      };
+      domainTypeMap.set(dom, e);
+    }
+    return e;
+  };
+
   for (const dm of domainMetaRows) {
-    domainTypeMap.set(dm.domain, {
-      domain: dm.domain,
-      backlinkTypeId: dm.backlinkTypeId,
-      typeIds: dm.backlinkTypeId ? [dm.backlinkTypeId] : [],
-      siteName: dm.siteName,
-      faviconData: dm.faviconData,
-    });
+    const e = ensureEntry(dm.domain);
+    e.backlinkTypeId = dm.backlinkTypeId;
+    e.siteName = dm.siteName;
+    e.faviconData = dm.faviconData;
+    if (dm.backlinkTypeId && !e.typeIds.includes(dm.backlinkTypeId)) {
+      e.typeIds.push(dm.backlinkTypeId);
+    }
+  }
+
+  for (const dj of domainJoinRows) {
+    const e = ensureEntry(dj.domain);
+    if (!e.typeIds.includes(dj.backlinkTypeId)) {
+      e.typeIds.push(dj.backlinkTypeId);
+    }
+    if (!e.backlinkTypeId) e.backlinkTypeId = dj.backlinkTypeId;
   }
 
   for (const obs of observedDomainTypes) {
-    const entry = domainTypeMap.get(obs.domain);
-    if (entry) {
-      if (!entry.typeIds.includes(obs.backlinkTypeId)) {
-        entry.typeIds.push(obs.backlinkTypeId);
-      }
-      if (!entry.backlinkTypeId) {
-        entry.backlinkTypeId = obs.backlinkTypeId;
-      }
-    } else {
-      domainTypeMap.set(obs.domain, {
-        domain: obs.domain,
-        backlinkTypeId: obs.backlinkTypeId,
-        typeIds: [obs.backlinkTypeId],
-        siteName: null,
-        faviconData: null,
-      });
+    const e = ensureEntry(obs.domain);
+    if (!e.typeIds.includes(obs.backlinkTypeId)) {
+      e.typeIds.push(obs.backlinkTypeId);
     }
+    if (!e.backlinkTypeId) e.backlinkTypeId = obs.backlinkTypeId;
   }
 
   const allDomains = Array.from(

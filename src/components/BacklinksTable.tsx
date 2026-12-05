@@ -231,14 +231,28 @@ export function BacklinksTable({
                     </div>
                   </td>
 
-                  <td className="whitespace-nowrap px-2.5 py-1.5">
-                    <span
-                      className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getPillClass(
-                        r.backlinkTypeColor
-                      )}`}
-                    >
-                      {r.backlinkTypeName}
-                    </span>
+                  <td className="px-2.5 py-1.5">
+                    <div className="flex flex-wrap gap-1">
+                      {(r.types && r.types.length > 0
+                        ? r.types
+                        : [
+                            {
+                              id: r.backlinkTypeId,
+                              name: r.backlinkTypeName,
+                              color: r.backlinkTypeColor,
+                            },
+                          ]
+                      ).map((t) => (
+                        <span
+                          key={t.id}
+                          className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getPillClass(
+                            t.color
+                          )}`}
+                        >
+                          {t.name}
+                        </span>
+                      ))}
+                    </div>
                   </td>
 
                   <td

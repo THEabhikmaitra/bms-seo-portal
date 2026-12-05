@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { backlinkTypes, backlinks, projects, targetLinks } from "@/db/schema";
+import {
+  backlinkLinkTypes,
+  backlinkTypes,
+  backlinks,
+  projects,
+  targetLinks,
+} from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import { getTodayDateString, isTodayOrFuture, parseDateParts } from "@/lib/dates";
 import {
@@ -20,12 +26,14 @@ const bulkSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("target_links"),
     projectId: z.number().int().positive(),
+    allowExternal: z.boolean().optional(),
     rawText: z.string().min(1).max(500_000),
   }),
   z.object({
     mode: z.literal("backlinks_single_project"),
     projectId: z.number().int().positive(),
-    backlinkTypeId: z.number().int().positive(),
+    backlinkTypeId: z.number().int().positive().optional(),
+    backlinkTypeIds: z.array(z.number().int().positive()).min(1).optional(),
     targetLinkId: z.number().int().positive(),
     publishDate: z.string().trim().optional(),
     rawText: z.string().min(1).max(1_000_000),
@@ -157,7 +165,11 @@ export async function POST(request: Request) {
       const label = parts[1] ? parts[1].slice(0, 160) : null;
 
       try {
-        const norm = resolveTargetUrlForProject(rawUrl, proj.domain, false);
+        const norm = resolveTargetUrlForProject(
+          rawUrl,
+          proj.domain,
+          payload.allowExternal ?? false
+        );
         if (candidateMap.has(norm.hash)) {
           duplicateInPayload += 1;
         } else {
@@ -214,6 +226,20 @@ export async function POST(request: Request) {
   }
 
   if (payload.mode === "backlinks_single_project") {
+    const typeIds = Array.from(
+      new Set([
+        ...(payload.backlinkTypeIds ?? []),
+        ...(payload.backlinkTypeId ? [payload.backlinkTypeId] : []),
+      ])
+    );
+    if (typeIds.length === 0) {
+      return NextResponse.json(
+        { error: "Select at least one backlink type" },
+        { status: 400 }
+      );
+    }
+    const primaryTypeId = typeIds[0];
+
     const today = getTodayDateString();
     const publishDate = payload.publishDate?.trim() || today;
 
@@ -227,7 +253,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const [[proj], [bType], [tLink]] = await Promise.all([
+    const [[proj], activeTypes, [tLink]] = await Promise.all([
       db
         .select({ id: projects.id })
         .from(projects)
@@ -237,12 +263,8 @@ export async function POST(request: Request) {
         .select({ id: backlinkTypes.id })
         .from(backlinkTypes)
         .where(
-          and(
-            eq(backlinkTypes.id, payload.backlinkTypeId),
-            eq(backlinkTypes.isActive, true)
-          )
-        )
-        .limit(1),
+          and(inArray(backlinkTypes.id, typeIds), eq(backlinkTypes.isActive, true))
+        ),
       db
         .select({ id: targetLinks.id })
         .from(targetLinks)
@@ -256,9 +278,9 @@ export async function POST(request: Request) {
         .limit(1),
     ]);
 
-    if (!proj || !bType || !tLink) {
+    if (!proj || activeTypes.length !== typeIds.length || !tLink) {
       return NextResponse.json(
-        { error: "Invalid project, backlink type, or target link" },
+        { error: "Invalid project, backlink type(s), or target link" },
         { status: 400 }
       );
     }
@@ -292,6 +314,7 @@ export async function POST(request: Request) {
 
     const candidates = Array.from(candidateMap.values());
     let insertedCount = 0;
+    const insertedIds: number[] = [];
     for (let i = 0; i < candidates.length; i += CHUNK_SIZE) {
       const slice = candidates.slice(i, i + CHUNK_SIZE);
       const inserted = await db
@@ -300,7 +323,7 @@ export async function POST(request: Request) {
           slice.map((c) => ({
             projectId: payload.projectId,
             employeeId: auth.user.id,
-            backlinkTypeId: payload.backlinkTypeId,
+            backlinkTypeId: primaryTypeId,
             targetLinkId: payload.targetLinkId,
             publishedUrl: c.publishedUrl,
             publishedUrlHash: c.hash,
@@ -313,11 +336,27 @@ export async function POST(request: Request) {
         .onConflictDoNothing({ target: backlinks.publishedUrlHash })
         .returning({ id: backlinks.id });
       insertedCount += inserted.length;
+      for (const row of inserted) insertedIds.push(row.id);
+    }
+
+    if (insertedIds.length > 0) {
+      const joinRows: Array<{ backlinkId: number; backlinkTypeId: number }> = [];
+      for (const bid of insertedIds) {
+        for (const tid of typeIds) {
+          joinRows.push({ backlinkId: bid, backlinkTypeId: tid });
+        }
+      }
+      for (let i = 0; i < joinRows.length; i += CHUNK_SIZE) {
+        await db
+          .insert(backlinkLinkTypes)
+          .values(joinRows.slice(i, i + CHUNK_SIZE))
+          .onConflictDoNothing();
+      }
     }
 
     const uniqueDomains = Array.from(new Set(candidates.map((c) => c.domain))).slice(0, 10);
     for (const d of uniqueDomains) {
-      void enrichDomainMetadata(d, payload.backlinkTypeId).catch(() => {});
+      void enrichDomainMetadata(d, typeIds).catch(() => {});
     }
 
     const validCount = candidates.length + duplicateInPayload;
@@ -333,7 +372,7 @@ export async function POST(request: Request) {
   }
 
   // mode === "backlinks_structured"
-  // Format: project_domain | type | target_url | published_url | date(optional)
+  // Format: project_domain | type1, type2 | target_url | published_url | date(optional)
   const [allProjects, allTypes] = await Promise.all([
     db
       .select({ id: projects.id, domain: projects.domain, name: projects.name })
@@ -359,7 +398,7 @@ export async function POST(request: Request) {
   const today = getTodayDateString();
   interface ParsedStructuredRow {
     projectId: number;
-    backlinkTypeId: number;
+    typeIds: number[];
     targetNormalized: string;
     targetHash: string;
     publishedUrl: string;
@@ -382,12 +421,12 @@ export async function POST(request: Request) {
         line: l.lineNumber,
         raw: l.text,
         reason:
-          "Expected format: project_domain | type | target_url | published_url | date(optional)",
+          "Expected format: project_domain | type(s) | target_url | published_url | date(optional)",
       });
       continue;
     }
 
-    const [rawProj, rawType, rawTarget, rawPublished, rawDate] = parts;
+    const [rawProj, rawTypes, rawTarget, rawPublished, rawDate] = parts;
 
     let projDomainKey = rawProj.toLowerCase();
     try {
@@ -407,12 +446,25 @@ export async function POST(request: Request) {
       continue;
     }
 
-    const backlinkTypeId = typeByName.get(rawType.toLowerCase());
-    if (!backlinkTypeId) {
+    const typeNames = rawTypes
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const resolvedTypeIds: number[] = [];
+    let unknownType: string | null = null;
+    for (const tn of typeNames) {
+      const tid = typeByName.get(tn.toLowerCase());
+      if (!tid) {
+        unknownType = tn;
+        break;
+      }
+      resolvedTypeIds.push(tid);
+    }
+    if (unknownType || resolvedTypeIds.length === 0) {
       errors.push({
         line: l.lineNumber,
         raw: l.text,
-        reason: `Unknown backlink type: ${rawType}`,
+        reason: `Unknown backlink type: ${unknownType || rawTypes}`,
       });
       continue;
     }
@@ -476,7 +528,7 @@ export async function POST(request: Request) {
 
     parsedMap.set(pubNorm.hash, {
       projectId,
-      backlinkTypeId,
+      typeIds: Array.from(new Set(resolvedTypeIds)),
       targetNormalized: targetNorm.normalizedUrl,
       targetHash: targetNorm.hash,
       publishedUrl: pubNorm.normalizedUrl,
@@ -507,7 +559,6 @@ export async function POST(request: Request) {
       });
   }
 
-  // Resolve targetLinkId map for affected projects
   const affectedProjectIds = Array.from(
     new Set(neededTargets.map((t) => t.projectId))
   );
@@ -533,7 +584,8 @@ export async function POST(request: Request) {
       return {
         projectId: r.projectId,
         employeeId: auth.user.id,
-        backlinkTypeId: r.backlinkTypeId,
+        backlinkTypeId: r.typeIds[0],
+        typeIds: r.typeIds,
         targetLinkId,
         publishedUrl: r.publishedUrl,
         publishedUrlHash: r.publishedHash,
@@ -546,24 +598,50 @@ export async function POST(request: Request) {
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
   let insertedCount = 0;
+  const joinRowsToInsert: Array<{ backlinkId: number; backlinkTypeId: number }> = [];
+  const typeIdsByHash = new Map<string, number[]>();
+  for (const r of readyRows) {
+    typeIdsByHash.set(r.publishedUrlHash, r.typeIds);
+  }
+
   for (let i = 0; i < readyRows.length; i += CHUNK_SIZE) {
     const slice = readyRows.slice(i, i + CHUNK_SIZE);
     const inserted = await db
       .insert(backlinks)
-      .values(slice)
+      .values(
+        slice.map(({ typeIds: _ignored, ...dbRow }) => dbRow)
+      )
       .onConflictDoNothing({ target: backlinks.publishedUrlHash })
-      .returning({ id: backlinks.id });
+      .returning({
+        id: backlinks.id,
+        publishedUrlHash: backlinks.publishedUrlHash,
+      });
     insertedCount += inserted.length;
-  }
-
-  const seenDomainType = new Map<string, number>();
-  for (const r of readyRows) {
-    if (!seenDomainType.has(r.backlinkDomain)) {
-      seenDomainType.set(r.backlinkDomain, r.backlinkTypeId);
+    for (const ins of inserted) {
+      const tids = typeIdsByHash.get(ins.publishedUrlHash) ?? [];
+      for (const tid of tids) {
+        joinRowsToInsert.push({ backlinkId: ins.id, backlinkTypeId: tid });
+      }
     }
   }
-  for (const [d, tId] of Array.from(seenDomainType.entries()).slice(0, 10)) {
-    void enrichDomainMetadata(d, tId).catch(() => {});
+
+  for (let i = 0; i < joinRowsToInsert.length; i += CHUNK_SIZE) {
+    await db
+      .insert(backlinkLinkTypes)
+      .values(joinRowsToInsert.slice(i, i + CHUNK_SIZE))
+      .onConflictDoNothing();
+  }
+
+  const seenDomainTypes = new Map<string, number[]>();
+  for (const r of readyRows) {
+    const prev = seenDomainTypes.get(r.backlinkDomain) ?? [];
+    seenDomainTypes.set(
+      r.backlinkDomain,
+      Array.from(new Set([...prev, ...r.typeIds]))
+    );
+  }
+  for (const [d, tids] of Array.from(seenDomainTypes.entries()).slice(0, 10)) {
+    void enrichDomainMetadata(d, tids).catch(() => {});
   }
 
   const validCount = readyRows.length + duplicateInPayload;

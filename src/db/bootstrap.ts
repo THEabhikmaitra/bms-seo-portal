@@ -108,6 +108,28 @@ CREATE TABLE IF NOT EXISTS domain_metadata (
 ALTER TABLE domain_metadata ADD COLUMN IF NOT EXISTS backlink_type_id INTEGER REFERENCES backlink_types(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_domain_metadata_type ON domain_metadata (backlink_type_id);
 
+CREATE TABLE IF NOT EXISTS domain_backlink_types (
+  domain VARCHAR(255) NOT NULL REFERENCES domain_metadata(domain) ON DELETE CASCADE,
+  backlink_type_id INTEGER NOT NULL REFERENCES backlink_types(id) ON DELETE CASCADE,
+  PRIMARY KEY (domain, backlink_type_id)
+);
+CREATE INDEX IF NOT EXISTS idx_domain_backlink_types_type ON domain_backlink_types (backlink_type_id, domain);
+
+CREATE TABLE IF NOT EXISTS backlink_link_types (
+  backlink_id BIGINT NOT NULL REFERENCES backlinks(id) ON DELETE CASCADE,
+  backlink_type_id INTEGER NOT NULL REFERENCES backlink_types(id) ON DELETE CASCADE,
+  PRIMARY KEY (backlink_id, backlink_type_id)
+);
+CREATE INDEX IF NOT EXISTS idx_backlink_link_types_type ON backlink_link_types (backlink_type_id, backlink_id);
+
+INSERT INTO domain_backlink_types (domain, backlink_type_id)
+SELECT domain, backlink_type_id FROM domain_metadata WHERE backlink_type_id IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+INSERT INTO backlink_link_types (backlink_id, backlink_type_id)
+SELECT id, backlink_type_id FROM backlinks
+ON CONFLICT DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS project_assignments (
   id SERIAL PRIMARY KEY,
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

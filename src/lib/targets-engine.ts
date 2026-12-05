@@ -114,7 +114,13 @@ export async function computeTargetProgress(
     actualConds.push(eq(backlinks.projectId, scope.projectId));
   }
   if (scope.backlinkTypeId) {
-    actualConds.push(eq(backlinks.backlinkTypeId, scope.backlinkTypeId));
+    const typeId = scope.backlinkTypeId;
+    actualConds.push(
+      or(
+        eq(backlinks.backlinkTypeId, typeId),
+        sql`EXISTS (SELECT 1 FROM backlink_link_types blt WHERE blt.backlink_id = ${backlinks.id} AND blt.backlink_type_id = ${typeId})`
+      )!
+    );
   }
   if (scope.domain) {
     actualConds.push(eq(backlinks.backlinkDomain, scope.domain.toLowerCase()));

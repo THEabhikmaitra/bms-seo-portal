@@ -1,6 +1,7 @@
-import { and, eq, gte, ilike, lte, or, sql, SQL } from "drizzle-orm";
+import { and, eq, gte, ilike, inArray, lte, or, sql, SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  backlinkLinkTypes,
   backlinkTypes,
   backlinks,
   domainMetadata,
@@ -63,7 +64,13 @@ export function buildBacklinkConditions(
     nonDateConditions.push(eq(backlinks.projectId, filters.projectId));
   }
   if (filters.backlinkTypeId && filters.backlinkTypeId > 0) {
-    nonDateConditions.push(eq(backlinks.backlinkTypeId, filters.backlinkTypeId));
+    const typeId = filters.backlinkTypeId;
+    nonDateConditions.push(
+      or(
+        eq(backlinks.backlinkTypeId, typeId),
+        sql`EXISTS (SELECT 1 FROM backlink_link_types blt WHERE blt.backlink_id = ${backlinks.id} AND blt.backlink_type_id = ${typeId})`
+      )!
+    );
   }
   if (filters.targetLinkId && filters.targetLinkId > 0) {
     nonDateConditions.push(eq(backlinks.targetLinkId, filters.targetLinkId));
@@ -327,8 +334,48 @@ export async function queryBacklinksPage(params: {
       ? { date: lastRow.publishDate, id: lastRow.id }
       : null;
 
+  // Batch-load all attached backlink types for the page rows
+  const rowIds = rows.map((r) => r.id);
+  const typesMap = new Map<
+    number,
+    Array<{ id: number; name: string; color: string }>
+  >();
+
+  if (rowIds.length > 0) {
+    const linkTypeRows = await db
+      .select({
+        backlinkId: backlinkLinkTypes.backlinkId,
+        id: backlinkTypes.id,
+        name: backlinkTypes.name,
+        color: backlinkTypes.color,
+      })
+      .from(backlinkLinkTypes)
+      .innerJoin(
+        backlinkTypes,
+        eq(backlinkLinkTypes.backlinkTypeId, backlinkTypes.id)
+      )
+      .where(inArray(backlinkLinkTypes.backlinkId, rowIds));
+
+    for (const lt of linkTypeRows) {
+      const list = typesMap.get(lt.backlinkId) ?? [];
+      list.push({ id: lt.id, name: lt.name, color: lt.color });
+      typesMap.set(lt.backlinkId, list);
+    }
+  }
+
+  const enrichedRows = rows.map((r) => ({
+    ...r,
+    types: typesMap.get(r.id) ?? [
+      {
+        id: r.backlinkTypeId,
+        name: r.backlinkTypeName,
+        color: r.backlinkTypeColor,
+      },
+    ],
+  }));
+
   return {
-    rows,
+    rows: enrichedRows,
     pagination: {
       page,
       pageSize,

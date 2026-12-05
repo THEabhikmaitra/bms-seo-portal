@@ -14,6 +14,7 @@ import {
   jsonb,
   index,
   uniqueIndex,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 
 export const userRoleEnum = pgEnum("user_role", ["admin", "employee"]);
@@ -135,6 +136,38 @@ export const domainMetadata = pgTable("domain_metadata", {
   faviconData: text("favicon_data"),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const domainBacklinkTypes = pgTable(
+  "domain_backlink_types",
+  {
+    domain: varchar("domain", { length: 255 })
+      .notNull()
+      .references(() => domainMetadata.domain, { onDelete: "cascade" }),
+    backlinkTypeId: integer("backlink_type_id")
+      .notNull()
+      .references(() => backlinkTypes.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.domain, table.backlinkTypeId] }),
+    index("idx_domain_backlink_types_type").on(table.backlinkTypeId, table.domain),
+  ]
+);
+
+export const backlinkLinkTypes = pgTable(
+  "backlink_link_types",
+  {
+    backlinkId: bigint("backlink_id", { mode: "number" })
+      .notNull()
+      .references(() => backlinks.id, { onDelete: "cascade" }),
+    backlinkTypeId: integer("backlink_type_id")
+      .notNull()
+      .references(() => backlinkTypes.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.backlinkId, table.backlinkTypeId] }),
+    index("idx_backlink_link_types_type").on(table.backlinkTypeId, table.backlinkId),
+  ]
+);
 
 export const projectAssignments = pgTable(
   "project_assignments",

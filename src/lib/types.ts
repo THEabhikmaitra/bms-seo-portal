@@ -67,6 +67,7 @@ export interface BacklinkRow {
   backlinkTypeId: number;
   backlinkTypeName: string;
   backlinkTypeColor: string;
+  types?: Array<{ id: number; name: string; color: string }>;
   targetLinkId: number;
   targetUrl: string;
   publishedUrl: string;

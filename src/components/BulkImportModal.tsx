@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { MetaPayload } from "@/lib/types";
 import { ModalDialog } from "./ModalDialog";
+import { MultiTypePicker } from "./MultiTypePicker";
 
 interface BulkImportModalProps {
   open: boolean;
@@ -43,8 +44,8 @@ export function BulkImportModal({
 }: BulkImportModalProps) {
   const [mode, setMode] = useState<BulkMode>("backlinks_single_project");
   const [projectId, setProjectId] = useState<number>(meta.projects[0]?.id ?? 0);
-  const [backlinkTypeId, setBacklinkTypeId] = useState<number>(
-    meta.backlinkTypes[0]?.id ?? 0
+  const [backlinkTypeIds, setBacklinkTypeIds] = useState<number[]>(
+    meta.backlinkTypes[0]?.id ? [meta.backlinkTypes[0].id] : []
   );
   const [targetLinkId, setTargetLinkId] = useState<number>(0);
   const [publishDate, setPublishDate] = useState<string>(meta.today);
@@ -59,7 +60,12 @@ export function BulkImportModal({
   );
 
   const effectiveProjectId = projectId || meta.projects[0]?.id || 0;
-  const effectiveTypeId = backlinkTypeId || meta.backlinkTypes[0]?.id || 0;
+  const effectiveTypeIds =
+    backlinkTypeIds.length > 0
+      ? backlinkTypeIds
+      : meta.backlinkTypes[0]?.id
+      ? [meta.backlinkTypes[0].id]
+      : [];
   const effectiveTargetId =
     targetLinkId && filteredTargets.some((t) => t.id === targetLinkId)
       ? targetLinkId
@@ -84,7 +90,7 @@ export function BulkImportModal({
       body = {
         mode,
         projectId: effectiveProjectId,
-        backlinkTypeId: effectiveTypeId,
+        backlinkTypeIds: effectiveTypeIds,
         targetLinkId: effectiveTargetId,
         publishDate,
         rawText,
@@ -210,19 +216,13 @@ export function BulkImportModal({
               <>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Backlink Type
+                    Backlink Types (Multi-Select)
                   </label>
-                  <select
-                    value={effectiveTypeId}
-                    onChange={(e) => setBacklinkTypeId(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                  >
-                    {meta.backlinkTypes.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
+                  <MultiTypePicker
+                    types={meta.backlinkTypes}
+                    selectedIds={effectiveTypeIds}
+                    onChange={setBacklinkTypeIds}
+                  />
                 </div>
 
                 <div>
@@ -264,11 +264,11 @@ export function BulkImportModal({
             {mode === "backlinks_single_project" &&
               "Paste Published URLs (1 per line):"}
             {mode === "backlinks_structured" &&
-              "Format per line: project_domain | type | target_url | published_url | date(optional YYYY-MM-DD)"}
+              "Format per line: project_domain | type1, type2 | target_url | published_url | date(optional YYYY-MM-DD)"}
             {mode === "projects" &&
               "Format per line: domain  OR  Project Name | domain.com"}
             {mode === "target_links" &&
-              "Format per line: https://target.com/page  OR  https://target.com/page | Label"}
+              "Format per line: https://target.com/page | Label  OR  /relative-path | Label"}
           </label>
           <textarea
             rows={8}

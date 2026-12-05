@@ -7,10 +7,10 @@ import {
   Link2,
   Loader2,
   Plus,
-  Tag,
   Target,
 } from "lucide-react";
 import type { MetaPayload } from "@/lib/types";
+import { MultiTypePicker } from "./MultiTypePicker";
 
 interface QuickAddBarProps {
   meta: MetaPayload;
@@ -20,7 +20,7 @@ interface QuickAddBarProps {
 }
 
 const COOKIE_PROJECT = "bms_last_project";
-const COOKIE_TYPE = "bms_last_type";
+const COOKIE_TYPES = "bms_last_types";
 
 function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
@@ -48,7 +48,7 @@ export function QuickAddBar({
   variant = "standalone",
 }: QuickAddBarProps) {
   const [projectId, setProjectId] = useState<number>(0);
-  const [backlinkTypeId, setBacklinkTypeId] = useState<number>(0);
+  const [backlinkTypeIds, setBacklinkTypeIds] = useState<number[]>([]);
   const [targetLinkId, setTargetLinkId] = useState<number>(0);
   const [publishedUrl, setPublishedUrl] = useState("");
   const [publishDate, setPublishDate] = useState(meta.today);
@@ -68,16 +68,24 @@ export function QuickAddBar({
     setProjectId(match ? match.id : meta.projects[0].id);
   }, [meta.projects, projectId]);
 
-  // Restore saved Backlink Type from cookie once meta.backlinkTypes loads
+  // Restore saved Backlink Types from cookie once meta.backlinkTypes loads
   useEffect(() => {
     if (meta.backlinkTypes.length === 0) return;
-    if (backlinkTypeId && meta.backlinkTypes.some((t) => t.id === backlinkTypeId))
+    const validIds = new Set(meta.backlinkTypes.map((t) => t.id));
+    if (backlinkTypeIds.length > 0 && backlinkTypeIds.every((id) => validIds.has(id))) {
       return;
+    }
 
-    const saved = Number(readCookie(COOKIE_TYPE));
-    const match = meta.backlinkTypes.find((t) => t.id === saved);
-    setBacklinkTypeId(match ? match.id : meta.backlinkTypes[0].id);
-  }, [meta.backlinkTypes, backlinkTypeId]);
+    const rawSaved = readCookie(COOKIE_TYPES) || "";
+    const parsed = rawSaved
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && validIds.has(n));
+
+    setBacklinkTypeIds(
+      parsed.length > 0 ? parsed : [meta.backlinkTypes[0].id]
+    );
+  }, [meta.backlinkTypes, backlinkTypeIds]);
 
   const filteredTargets = useMemo(
     () => meta.targetLinks.filter((t) => t.projectId === projectId),
@@ -105,12 +113,13 @@ export function QuickAddBar({
       const host = new URL(candidate).hostname.toLowerCase().replace(/^www\./, "");
       if (!host.includes(".")) return;
       const mapped = meta.domainMappings.find((m) => m.domain === host);
-      if (
-        mapped?.backlinkTypeId &&
-        meta.backlinkTypes.some((t) => t.id === mapped.backlinkTypeId)
-      ) {
-        setBacklinkTypeId(mapped.backlinkTypeId);
-        writeCookie(COOKIE_TYPE, String(mapped.backlinkTypeId));
+      if (mapped && mapped.typeIds.length > 0) {
+        const validSet = new Set(meta.backlinkTypes.map((t) => t.id));
+        const matchingIds = mapped.typeIds.filter((id) => validSet.has(id));
+        if (matchingIds.length > 0) {
+          setBacklinkTypeIds(matchingIds);
+          writeCookie(COOKIE_TYPES, matchingIds.join(","));
+        }
       }
     } catch {
       // Ignore partial URL while typing
@@ -130,10 +139,10 @@ export function QuickAddBar({
       return;
     }
 
-    if (!projectId || !backlinkTypeId || !targetLinkId) {
+    if (!projectId || backlinkTypeIds.length === 0 || !targetLinkId) {
       setFeedback({
         type: "err",
-        text: "Select Project, Type & Target",
+        text: "Select Project, Type(s) & Target",
       });
       setTimeout(() => setFeedback(null), 3000);
       return;
@@ -146,7 +155,7 @@ export function QuickAddBar({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           projectId,
-          backlinkTypeId,
+          backlinkTypeIds,
           targetLinkId,
           publishedUrl,
           publishDate,
@@ -178,7 +187,7 @@ export function QuickAddBar({
       className="flex flex-wrap items-center gap-1 xl:flex-nowrap"
     >
       <div
-        className="relative min-w-[110px] flex-1 xl:max-w-[155px]"
+        className="relative min-w-[110px] flex-1 xl:max-w-[150px]"
         title="Project (saved in cookie)"
       >
         <FolderKanban
@@ -205,35 +214,20 @@ export function QuickAddBar({
         </select>
       </div>
 
-      <div
-        className="relative w-[112px] shrink-0"
-        title="Backlink Type (saved in cookie)"
-      >
-        <Tag
-          className="pointer-events-none absolute left-2 top-1.5 h-3.5 w-3.5 text-slate-400"
-          aria-hidden="true"
-        />
-        <select
-          aria-label="Backlink Type"
-          value={backlinkTypeId}
-          onChange={(e) => {
-            const next = Number(e.target.value);
-            setBacklinkTypeId(next);
-            writeCookie(COOKIE_TYPE, String(next));
+      <div className="w-[130px] shrink-0" title="Backlink Types (multi-select, saved in cookie)">
+        <MultiTypePicker
+          compact
+          types={meta.backlinkTypes}
+          selectedIds={backlinkTypeIds}
+          onChange={(nextIds) => {
+            setBacklinkTypeIds(nextIds);
+            writeCookie(COOKIE_TYPES, nextIds.join(","));
           }}
-          required
-          className="h-7 w-full rounded-md border border-slate-300 bg-white pl-7 pr-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
-        >
-          {meta.backlinkTypes.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
+        />
       </div>
 
       <div
-        className="relative min-w-[130px] flex-1 xl:max-w-[190px]"
+        className="relative min-w-[130px] flex-1 xl:max-w-[185px]"
         title="Target Link"
       >
         <Target

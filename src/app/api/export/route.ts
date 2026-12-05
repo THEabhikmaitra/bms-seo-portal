@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import ExcelJS from "exceljs";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import { db } from "@/db";
 import {
+  backlinkLinkTypes,
   backlinkTypes,
   backlinks,
   projects,
@@ -99,6 +100,34 @@ export async function GET(request: Request) {
     .orderBy(orderSql)
     .limit(25_000);
 
+  const rowIds = rows.map((r) => r.id);
+  const typeNamesMap = new Map<number, string[]>();
+  if (rowIds.length > 0) {
+    const ltRows = await db
+      .select({
+        backlinkId: backlinkLinkTypes.backlinkId,
+        name: backlinkTypes.name,
+      })
+      .from(backlinkLinkTypes)
+      .innerJoin(
+        backlinkTypes,
+        eq(backlinkLinkTypes.backlinkTypeId, backlinkTypes.id)
+      )
+      .where(inArray(backlinkLinkTypes.backlinkId, rowIds));
+
+    for (const lt of ltRows) {
+      const list = typeNamesMap.get(lt.backlinkId) ?? [];
+      list.push(lt.name);
+      typeNamesMap.set(lt.backlinkId, list);
+    }
+  }
+
+  const enrichedRows = rows.map((r) => ({
+    ...r,
+    backlinkTypeName:
+      typeNamesMap.get(r.id)?.join(", ") || r.backlinkTypeName,
+  }));
+
   const stamp = getTodayDateString();
 
   if (format === "csv") {
@@ -116,7 +145,7 @@ export async function GET(request: Request) {
       "Versions",
     ].join(",");
 
-    const lines = rows.map((r) =>
+    const lines = enrichedRows.map((r) =>
       [
         r.id,
         r.publishDate,
@@ -164,7 +193,7 @@ export async function GET(request: Request) {
 
     sheet.getRow(1).font = { bold: true };
 
-    for (const r of rows) {
+    for (const r of enrichedRows) {
       sheet.addRow({
         id: r.id,
         publishDate: r.publishDate,
@@ -195,7 +224,7 @@ export async function GET(request: Request) {
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   doc.setFont("helvetica", "bold");
   doc.setFontSize(13);
-  doc.text(`Backlink Report (${stamp}) - ${rows.length} Visible Rows`, 28, 30);
+  doc.text(`Backlink Report (${stamp}) - ${enrichedRows.length} Visible Rows`, 28, 30);
 
   autoTable(doc, {
     startY: 44,
@@ -223,7 +252,7 @@ export async function GET(request: Request) {
         "HTTP",
       ],
     ],
-    body: rows.slice(0, 5000).map((r) => [
+    body: enrichedRows.slice(0, 5000).map((r) => [
       r.publishDate,
       r.projectName,
       r.backlinkTypeName,

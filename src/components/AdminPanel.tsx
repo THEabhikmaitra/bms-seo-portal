@@ -33,6 +33,7 @@ import {
   type TargetProgressSummary,
 } from "@/lib/types";
 import { ModalDialog } from "./ModalDialog";
+import { MultiTypePicker } from "./MultiTypePicker";
 import { TargetsProgressBar } from "./TargetsProgressBar";
 
 interface AdminUserRow {
@@ -95,6 +96,7 @@ interface DomainMapRow {
   backlinkTypeId: number | null;
   backlinkTypeName: string | null;
   backlinkTypeColor: string | null;
+  types?: Array<{ id: number; name: string; color: string }>;
   siteName: string | null;
   faviconData: string | null;
 }
@@ -191,13 +193,17 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [typeName, setTypeName] = useState("");
   const [typeColor, setTypeColor] = useState("blue");
   const [tlProjectId, setTlProjectId] = useState<number>(0);
+  const [tlBulkMode, setTlBulkMode] = useState(false);
+  const [tlBulkText, setTlBulkText] = useState("");
   const [tlUrl, setTlUrl] = useState("");
   const [tlLabel, setTlLabel] = useState("");
   const [tlAllowExternal, setTlAllowExternal] = useState(false);
 
   const [domainMaps, setDomainMaps] = useState<DomainMapRow[]>([]);
+  const [dmBulkMode, setDmBulkMode] = useState(false);
+  const [dmBulkText, setDmBulkText] = useState("");
   const [dmDomain, setDmDomain] = useState("");
-  const [dmTypeId, setDmTypeId] = useState<string>("");
+  const [dmTypeIds, setDmTypeIds] = useState<number[]>([]);
 
   // Targets Engine
   const [targetRules, setTargetRules] = useState<TargetRuleRow[]>([]);
@@ -271,8 +277,8 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
       if (tyRes.ok) {
         const d = (await tyRes.json()) as { types: TypeRow[] };
         setTypesList(d.types);
-        if (d.types.length > 0 && !dmTypeId) {
-          setDmTypeId(String(d.types[0].id));
+        if (d.types.length > 0 && dmTypeIds.length === 0) {
+          setDmTypeIds([d.types[0].id]);
         }
       }
       if (dmRes.ok) {
@@ -510,6 +516,38 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
 
   async function handleCreateTargetLink(e: React.FormEvent) {
     e.preventDefault();
+    if (tlBulkMode) {
+      const res = await fetch("/api/backlinks/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "target_links",
+          projectId: tlProjectId,
+          allowExternal: tlAllowExternal,
+          rawText: tlBulkText,
+        }),
+      });
+      const d = (await res.json()) as {
+        error?: string;
+        insertedCount?: number;
+        duplicateSkippedCount?: number;
+        errorCount?: number;
+      };
+      if (!res.ok) {
+        showBanner("err", d.error || "Bulk target links failed");
+        return;
+      }
+      setTlBulkText("");
+      showBanner(
+        "ok",
+        `Target links: ${d.insertedCount ?? 0} added, ${
+          d.duplicateSkippedCount ?? 0
+        } dup, ${d.errorCount ?? 0} err`
+      );
+      void loadAll();
+      return;
+    }
+
     const res = await fetch("/api/admin/target-links", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -536,18 +574,37 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     const res = await fetch("/api/admin/domains", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        domain: dmDomain,
-        backlinkTypeId: dmTypeId ? Number(dmTypeId) : null,
-      }),
+      body: JSON.stringify(
+        dmBulkMode
+          ? {
+              rawText: dmBulkText,
+              backlinkTypeIds: dmTypeIds,
+            }
+          : {
+              domain: dmDomain,
+              backlinkTypeIds: dmTypeIds,
+            }
+      ),
     });
-    const d = (await res.json()) as { error?: string };
+    const d = (await res.json()) as {
+      error?: string;
+      savedCount?: number;
+      errorCount?: number;
+    };
     if (!res.ok) {
       showBanner("err", d.error || "Failed to map domain");
       return;
     }
-    setDmDomain("");
-    showBanner("ok", "Backlink domain connected to type");
+    if (dmBulkMode) {
+      setDmBulkText("");
+      showBanner(
+        "ok",
+        `Domains: ${d.savedCount ?? 0} mapped, ${d.errorCount ?? 0} err`
+      );
+    } else {
+      setDmDomain("");
+      showBanner("ok", "Backlink domain connected to type(s)");
+    }
     void loadAll();
   }
 
@@ -1872,17 +1929,35 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
 
             {/* Target Links (connected with Project link) */}
             <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-              <h2 className="flex items-center justify-between text-xs font-bold uppercase text-slate-700">
-                <span className="inline-flex items-center gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
                   <Link2 className="h-4 w-4 text-violet-600" />
                   Target Links ({targetLinksList.filter((tl) => !tlProjectId || tl.projectId === tlProjectId).length})
-                </span>
-                {projectsList.find((p) => p.id === tlProjectId)?.domain && (
-                  <span className="font-mono text-[10px] font-normal text-violet-700">
-                    https://{projectsList.find((p) => p.id === tlProjectId)?.domain}
-                  </span>
-                )}
-              </h2>
+                </h2>
+                <div className="flex items-center gap-1.5">
+                  {projectsList.find((p) => p.id === tlProjectId)?.domain && (
+                    <span className="font-mono text-[10px] text-violet-700">
+                      {projectsList.find((p) => p.id === tlProjectId)?.domain}
+                    </span>
+                  )}
+                  <div className="inline-flex rounded border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setTlBulkMode(false)}
+                      className={`rounded px-1.5 py-0.5 ${!tlBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
+                    >
+                      Single
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTlBulkMode(true)}
+                      className={`rounded px-1.5 py-0.5 ${tlBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
+                    >
+                      Bulk
+                    </button>
+                  </div>
+                </div>
+              </div>
               <form onSubmit={handleCreateTargetLink} className="space-y-2">
                 <select
                   value={tlProjectId}
@@ -1895,35 +1970,59 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     </option>
                   ))}
                 </select>
-                <input
-                  required
-                  value={tlUrl}
-                  onChange={(e) => setTlUrl(e.target.value)}
-                  placeholder={`/page or https://${projectsList.find((p) => p.id === tlProjectId)?.domain ?? "domain.com"}/page`}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={tlAllowExternal}
-                    onChange={(e) => setTlAllowExternal(e.target.checked)}
+                {tlBulkMode ? (
+                  <textarea
+                    required
+                    rows={4}
+                    value={tlBulkText}
+                    onChange={(e) => setTlBulkText(e.target.value)}
+                    spellCheck={false}
+                    placeholder={`/pricing | Pricing\nhttps://${projectsList.find((p) => p.id === tlProjectId)?.domain ?? "domain.com"}/blog`}
+                    className="w-full rounded-lg border border-slate-300 p-2 font-mono text-xs"
                   />
-                  Allow external domain
-                </label>
-                <div className="flex gap-1.5">
+                ) : (
                   <input
-                    value={tlLabel}
-                    onChange={(e) => setTlLabel(e.target.value)}
-                    placeholder="Optional label"
-                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    required
+                    value={tlUrl}
+                    onChange={(e) => setTlUrl(e.target.value)}
+                    placeholder={`/page or https://${projectsList.find((p) => p.id === tlProjectId)?.domain ?? "domain.com"}/page`}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   />
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                  >
-                    Add
-                  </button>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={tlAllowExternal}
+                      onChange={(e) => setTlAllowExternal(e.target.checked)}
+                    />
+                    Allow external domain
+                  </label>
+                  {tlBulkMode && (
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Bulk Add
+                    </button>
+                  )}
                 </div>
+                {!tlBulkMode && (
+                  <div className="flex gap-1.5">
+                    <input
+                      value={tlLabel}
+                      onChange={(e) => setTlLabel(e.target.value)}
+                      placeholder="Optional label"
+                      className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
               </form>
               <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
                 {targetLinksList
@@ -1960,36 +2059,65 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
 
             {/* Backlink Domains <-> Backlink Types */}
             <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
-                <Globe className="h-4 w-4 text-cyan-600" />
-                Backlink Domains ↔ Types ({domainMaps.length})
-              </h2>
-              <form onSubmit={handleSaveDomainMap} className="flex gap-1.5">
-                <input
-                  required
-                  value={dmDomain}
-                  onChange={(e) => setDmDomain(e.target.value)}
-                  placeholder="medium.com"
-                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                />
-                <select
-                  value={dmTypeId}
-                  onChange={(e) => setDmTypeId(e.target.value)}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                >
-                  <option value="">Unassigned</option>
-                  {typesList.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-                >
-                  Map
-                </button>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                  <Globe className="h-4 w-4 text-cyan-600" />
+                  Backlink Domains ↔ Types ({domainMaps.length})
+                </h2>
+                <div className="inline-flex rounded border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setDmBulkMode(false)}
+                    className={`rounded px-1.5 py-0.5 ${!dmBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
+                  >
+                    Single
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDmBulkMode(true)}
+                    className={`rounded px-1.5 py-0.5 ${dmBulkMode ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"}`}
+                  >
+                    Bulk
+                  </button>
+                </div>
+              </div>
+              <form onSubmit={handleSaveDomainMap} className="space-y-2">
+                {dmBulkMode ? (
+                  <textarea
+                    required
+                    rows={4}
+                    value={dmBulkText}
+                    onChange={(e) => setDmBulkText(e.target.value)}
+                    spellCheck={false}
+                    placeholder={"medium.com\nquora.com | Q&A, Forum\nreddit.com | Social Bookmark, Profile"}
+                    className="w-full rounded-lg border border-slate-300 p-2 font-mono text-xs"
+                  />
+                ) : (
+                  <input
+                    required
+                    value={dmDomain}
+                    onChange={(e) => setDmDomain(e.target.value)}
+                    placeholder="medium.com"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                )}
+                <div className="flex items-center gap-1.5">
+                  <div className="flex-1">
+                    <MultiTypePicker
+                      allowEmpty
+                      placeholder="Select default type(s)..."
+                      types={typesList}
+                      selectedIds={dmTypeIds}
+                      onChange={setDmTypeIds}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    {dmBulkMode ? "Bulk Map" : "Map"}
+                  </button>
+                </div>
               </form>
               <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
                 {domainMaps.map((dm) => (
@@ -2021,32 +2149,26 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                       </div>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <select
-                        aria-label={`Backlink type for ${dm.domain}`}
-                        value={dm.backlinkTypeId ?? ""}
-                        onChange={async (e) => {
-                          const nextVal = e.target.value
-                            ? Number(e.target.value)
-                            : null;
-                          await fetch("/api/admin/domains", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                              domain: dm.domain,
-                              backlinkTypeId: nextVal,
-                            }),
-                          });
-                          void loadAll();
-                        }}
-                        className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[11px]"
-                      >
-                        <option value="">None</option>
-                        {typesList.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="w-36">
+                        <MultiTypePicker
+                          compact
+                          allowEmpty
+                          placeholder="None"
+                          types={typesList}
+                          selectedIds={(dm.types ?? []).map((t) => t.id)}
+                          onChange={async (nextIds) => {
+                            await fetch("/api/admin/domains", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                domain: dm.domain,
+                                backlinkTypeIds: nextIds,
+                              }),
+                            });
+                            void loadAll();
+                          }}
+                        />
+                      </div>
                       <button
                         type="button"
                         onClick={async () => {

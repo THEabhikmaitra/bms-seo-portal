@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
+  backlinkLinkTypes,
   backlinkTypes,
   backlinkVersions,
   backlinks,
@@ -11,11 +12,13 @@ import {
 } from "@/db/schema";
 import { requireAdmin, requireAuth } from "@/lib/auth";
 import { getTodayDateString, isTodayOrFuture, parseDateParts } from "@/lib/dates";
+import { enrichDomainMetadata } from "@/lib/site-meta";
 import { normalizeAndHashUrl } from "@/lib/url";
 
 const updateSchema = z.object({
   projectId: z.number().int().positive().optional(),
   backlinkTypeId: z.number().int().positive().optional(),
+  backlinkTypeIds: z.array(z.number().int().positive()).min(1).optional(),
   targetLinkId: z.number().int().positive().optional(),
   publishedUrl: z.string().trim().min(4).max(2048).optional(),
   publishDate: z.string().trim().optional(),
@@ -85,9 +88,34 @@ export async function PATCH(
     );
   }
 
+  const existingJoinTypes = await db
+    .select({
+      id: backlinkTypes.id,
+      name: backlinkTypes.name,
+    })
+    .from(backlinkLinkTypes)
+    .innerJoin(backlinkTypes, eq(backlinkLinkTypes.backlinkTypeId, backlinkTypes.id))
+    .where(eq(backlinkLinkTypes.backlinkId, id));
+
+  const oldTypeIds =
+    existingJoinTypes.length > 0
+      ? existingJoinTypes.map((t) => t.id)
+      : [existing.backlinkTypeId];
+  const oldTypeLabel =
+    existingJoinTypes.length > 0
+      ? existingJoinTypes.map((t) => t.name).sort().join(", ")
+      : existing.backlinkTypeName;
+
   const input = parsed.data;
   const nextProjectId = input.projectId ?? existing.projectId;
-  const nextTypeId = input.backlinkTypeId ?? existing.backlinkTypeId;
+  const nextTypeIds =
+    input.backlinkTypeIds && input.backlinkTypeIds.length > 0
+      ? Array.from(new Set(input.backlinkTypeIds))
+      : input.backlinkTypeId
+      ? [input.backlinkTypeId]
+      : oldTypeIds;
+  const nextPrimaryTypeId = nextTypeIds[0];
+
   const nextTargetId = input.targetLinkId ?? existing.targetLinkId;
   const nextVisible = input.isVisibleInReport ?? existing.isVisibleInReport;
   const nextPublishDate = input.publishDate ?? existing.publishDate;
@@ -96,7 +124,6 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid publishDate format" }, { status: 400 });
   }
 
-  // Block backdating when employee changes publishDate
   if (
     auth.user.role === "employee" &&
     nextPublishDate !== existing.publishDate &&
@@ -131,7 +158,7 @@ export async function PATCH(
     }
   }
 
-  const [[proj], [bType], [tLink]] = await Promise.all([
+  const [[proj], nextTypesRows, [tLink]] = await Promise.all([
     db
       .select({ id: projects.id, name: projects.name })
       .from(projects)
@@ -140,8 +167,7 @@ export async function PATCH(
     db
       .select({ id: backlinkTypes.id, name: backlinkTypes.name })
       .from(backlinkTypes)
-      .where(eq(backlinkTypes.id, nextTypeId))
-      .limit(1),
+      .where(inArray(backlinkTypes.id, nextTypeIds)),
     db
       .select({ id: targetLinks.id, url: targetLinks.url, projectId: targetLinks.projectId })
       .from(targetLinks)
@@ -151,16 +177,18 @@ export async function PATCH(
       .limit(1),
   ]);
 
-  if (!proj || !bType || !tLink) {
+  if (!proj || nextTypesRows.length !== nextTypeIds.length || !tLink) {
     return NextResponse.json(
-      { error: "Invalid project, backlink type, or target link for project" },
+      { error: "Invalid project, backlink type(s), or target link for project" },
       { status: 400 }
     );
   }
 
+  const nextTypeLabel = nextTypesRows.map((t) => t.name).sort().join(", ");
+
   const oldSnapshot: Record<string, unknown> = {
     project: existing.projectName,
-    backlinkType: existing.backlinkTypeName,
+    backlinkType: oldTypeLabel,
     targetUrl: existing.targetUrl,
     publishedUrl: existing.publishedUrl,
     backlinkDomain: existing.backlinkDomain,
@@ -170,7 +198,7 @@ export async function PATCH(
 
   const newSnapshot: Record<string, unknown> = {
     project: proj.name,
-    backlinkType: bType.name,
+    backlinkType: nextTypeLabel,
     targetUrl: tLink.url,
     publishedUrl: nextPublishedUrl,
     backlinkDomain: nextDomain,
@@ -202,7 +230,7 @@ export async function PATCH(
         .update(backlinks)
         .set({
           projectId: nextProjectId,
-          backlinkTypeId: nextTypeId,
+          backlinkTypeId: nextPrimaryTypeId,
           targetLinkId: nextTargetId,
           publishedUrl: nextPublishedUrl,
           publishedUrlHash: nextPublishedUrlHash,
@@ -218,8 +246,24 @@ export async function PATCH(
         .where(eq(backlinks.id, existing.id))
         .returning();
 
+      await tx
+        .delete(backlinkLinkTypes)
+        .where(eq(backlinkLinkTypes.backlinkId, existing.id));
+
+      await tx
+        .insert(backlinkLinkTypes)
+        .values(
+          nextTypeIds.map((tid) => ({
+            backlinkId: existing.id,
+            backlinkTypeId: tid,
+          }))
+        )
+        .onConflictDoNothing();
+
       return res;
     });
+
+    void enrichDomainMetadata(nextDomain, nextTypeIds).catch(() => {});
 
     return NextResponse.json({ backlink: updated });
   } catch (err: unknown) {

@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Loader2, Save } from "lucide-react";
 import type { BacklinkRow, MetaPayload, SessionUser } from "@/lib/types";
 import { ModalDialog } from "./ModalDialog";
+import { MultiTypePicker } from "./MultiTypePicker";
 
 interface EditBacklinkModalProps {
   row: BacklinkRow | null;
@@ -21,7 +22,9 @@ export function EditBacklinkModal({
   onSaved,
 }: EditBacklinkModalProps) {
   const [projectId, setProjectId] = useState(row?.projectId ?? 0);
-  const [backlinkTypeId, setBacklinkTypeId] = useState(row?.backlinkTypeId ?? 0);
+  const [backlinkTypeIds, setBacklinkTypeIds] = useState<number[]>(
+    row?.types?.map((t) => t.id) ?? (row ? [row.backlinkTypeId] : [])
+  );
   const [targetLinkId, setTargetLinkId] = useState(row?.targetLinkId ?? 0);
   const [publishedUrl, setPublishedUrl] = useState(row?.publishedUrl ?? "");
   const [publishDate, setPublishDate] = useState(row?.publishDate ?? meta.today);
@@ -31,11 +34,14 @@ export function EditBacklinkModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Sync state when `row` changes
   React.useEffect(() => {
     if (!row) return;
     setProjectId(row.projectId);
-    setBacklinkTypeId(row.backlinkTypeId);
+    setBacklinkTypeIds(
+      row.types && row.types.length > 0
+        ? row.types.map((t) => t.id)
+        : [row.backlinkTypeId]
+    );
     setTargetLinkId(row.targetLinkId);
     setPublishedUrl(row.publishedUrl);
     setPublishDate(row.publishDate);
@@ -78,7 +84,7 @@ export function EditBacklinkModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           projectId,
-          backlinkTypeId,
+          backlinkTypeIds,
           targetLinkId,
           publishedUrl,
           publishDate,
@@ -134,19 +140,13 @@ export function EditBacklinkModal({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-700">
-                Backlink Type
+                Backlink Types (Multi-Select)
               </label>
-              <select
-                value={backlinkTypeId}
-                onChange={(e) => setBacklinkTypeId(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-              >
-                {meta.backlinkTypes.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <MultiTypePicker
+                types={meta.backlinkTypes}
+                selectedIds={backlinkTypeIds}
+                onChange={setBacklinkTypeIds}
+              />
             </div>
 
             <div>
