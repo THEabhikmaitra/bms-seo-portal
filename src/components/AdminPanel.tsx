@@ -11,6 +11,7 @@ import {
   FolderKanban,
   Globe,
   KeyRound,
+  Layers,
   Link2,
   Loader2,
   Lock,
@@ -28,10 +29,16 @@ import {
 } from "lucide-react";
 import {
   getPillClass,
+  type MetaPayload,
   PILL_COLOR_OPTIONS,
   type SessionUser,
   type TargetProgressSummary,
 } from "@/lib/types";
+import {
+  AdminBacklinksTableTab,
+  type BacklinksTableFilterSeed,
+} from "./AdminBacklinksTableTab";
+import { AdminProjectsTableTab } from "./AdminProjectsTableTab";
 import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
 import { TargetsProgressBar } from "./TargetsProgressBar";
@@ -154,12 +161,22 @@ interface AdminPanelProps {
 
 export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [tab, setTab] = useState<
-    "users" | "gps" | "targets" | "master" | "security"
-  >("users");
+    | "backlinks"
+    | "projects"
+    | "users"
+    | "gps"
+    | "targets"
+    | "master"
+    | "security"
+  >("backlinks");
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
+  const [metaData, setMetaData] = useState<MetaPayload | null>(null);
+  const [backlinksFilterSeed, setBacklinksFilterSeed] =
+    useState<BacklinksTableFilterSeed | null>(null);
+  const [projectsInitialId, setProjectsInitialId] = useState<string>("");
 
   // Users
   const [usersList, setUsersList] = useState<AdminUserRow[]>([]);
@@ -251,7 +268,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [uRes, pRes, tyRes, tlRes, trRes, logRes, secRes, dmRes] =
+      const [uRes, pRes, tyRes, tlRes, trRes, logRes, secRes, dmRes, metaRes] =
         await Promise.all([
           fetch("/api/admin/users"),
           fetch("/api/admin/projects"),
@@ -261,7 +278,12 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           fetch(`/api/admin/login-logs?status=${logStatusFilter}&limit=150`),
           fetch("/api/admin/security"),
           fetch("/api/admin/domains"),
+          fetch("/api/meta"),
         ]);
+
+      if (metaRes.ok) {
+        setMetaData((await metaRes.json()) as MetaPayload);
+      }
 
       if (uRes.ok) {
         const d = (await uRes.json()) as { users: AdminUserRow[] };
@@ -822,6 +844,30 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
         <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
           <button
             type="button"
+            onClick={() => setTab("backlinks")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "backlinks"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Backlink Table
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("projects")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "projects"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <FolderKanban className="h-3.5 w-3.5" />
+            Project Table
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("users")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
               tab === "users"
@@ -884,6 +930,47 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
             <Loader2 className="ml-2 h-4 w-4 animate-spin text-slate-400" />
           )}
         </div>
+
+        {/* TAB: BACKLINK TABLE (E2E ANALYTICS + ALL LINKS) */}
+        {(tab === "backlinks" || tab === "projects") && !metaData && (
+          <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white py-12 text-xs text-slate-500">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            Loading workspace metadata...
+          </div>
+        )}
+        {tab === "backlinks" && metaData && (
+          <AdminBacklinksTableTab
+            currentUser={currentUser}
+            meta={metaData}
+            initialFilter={backlinksFilterSeed}
+            onRefreshAll={() => void loadAll()}
+            onJumpToProject={(projId) => {
+              setProjectsInitialId(String(projId));
+              setTab("projects");
+            }}
+            onNotify={(msg, isErr) => showBanner(isErr ? "err" : "ok", msg)}
+          />
+        )}
+
+        {/* TAB: PROJECT TABLE (EXPANDABLE HIERARCHY & BULK E2E) */}
+        {tab === "projects" && metaData && (
+          <AdminProjectsTableTab
+            currentUser={currentUser}
+            meta={metaData}
+            usersList={usersList}
+            initialProjectId={projectsInitialId}
+            onRefreshAll={() => void loadAll()}
+            onOpenTransfer={(projId) => {
+              const found = projectsList.find((p) => p.id === projId);
+              if (found) openTransferModal(found);
+            }}
+            onJumpToBacklinks={(filter) => {
+              setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
+              setTab("backlinks");
+            }}
+            onNotify={(msg, isErr) => showBanner(isErr ? "err" : "ok", msg)}
+          />
+        )}
 
         {/* TAB 1: USERS */}
         {tab === "users" && (
