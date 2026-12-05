@@ -111,12 +111,45 @@ export const projects = pgTable(
     id: serial("id").primaryKey(),
     name: varchar("name", { length: 160 }).notNull(),
     domain: varchar("domain", { length: 255 }).notNull().unique(),
+    siteName: varchar("site_name", { length: 160 }),
+    faviconUrl: text("favicon_url"),
+    faviconData: text("favicon_data"),
+    metaFetchedAt: timestamp("meta_fetched_at", { withTimezone: true }),
     isActive: boolean("is_active").notNull().default(true),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("idx_projects_active_name").on(table.isActive, table.name),
+  ]
+);
+
+export const domainMetadata = pgTable("domain_metadata", {
+  domain: varchar("domain", { length: 255 }).primaryKey(),
+  siteName: varchar("site_name", { length: 160 }),
+  faviconUrl: text("favicon_url"),
+  faviconData: text("favicon_data"),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const projectAssignments = pgTable(
+  "project_assignments",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    assignedBy: integer("assigned_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("uq_project_assignments_proj_user").on(table.projectId, table.userId),
+    index("idx_project_assignments_user").on(table.userId),
   ]
 );
 

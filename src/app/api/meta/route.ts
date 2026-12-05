@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   backlinkTypes,
   backlinks,
+  projectAssignments,
   projects,
   targetLinks,
   users,
@@ -18,18 +19,31 @@ export async function GET() {
 
   ensureHttpWorkerStarted();
 
-  const [projectRows, typeRows, targetRows, employeeRows, domainRows] =
+  const [allActiveProjects, assignedCounts, myAssignments, typeRows, employeeRows, domainRows] =
     await Promise.all([
       db
         .select({
           id: projects.id,
           name: projects.name,
           domain: projects.domain,
+          siteName: projects.siteName,
+          faviconData: projects.faviconData,
           isActive: projects.isActive,
         })
         .from(projects)
         .where(eq(projects.isActive, true))
         .orderBy(asc(projects.name)),
+      db
+        .select({
+          projectId: projectAssignments.projectId,
+          cnt: sql<number>`COUNT(*)::int`,
+        })
+        .from(projectAssignments)
+        .groupBy(projectAssignments.projectId),
+      db
+        .select({ projectId: projectAssignments.projectId })
+        .from(projectAssignments)
+        .where(eq(projectAssignments.userId, auth.user.id)),
       db
         .select({
           id: backlinkTypes.id,
@@ -40,16 +54,6 @@ export async function GET() {
         .from(backlinkTypes)
         .where(eq(backlinkTypes.isActive, true))
         .orderBy(asc(backlinkTypes.name)),
-      db
-        .select({
-          id: targetLinks.id,
-          projectId: targetLinks.projectId,
-          url: targetLinks.url,
-          label: targetLinks.label,
-        })
-        .from(targetLinks)
-        .where(eq(targetLinks.isActive, true))
-        .orderBy(asc(targetLinks.url)),
       auth.user.role === "admin"
         ? db
             .select({
@@ -82,9 +86,43 @@ export async function GET() {
         .limit(500),
     ]);
 
+  const hasAssignmentsSet = new Set<number>();
+  for (const r of assignedCounts) {
+    if (r.cnt > 0) hasAssignmentsSet.add(r.projectId);
+  }
+  const myAssignedSet = new Set<number>(myAssignments.map((a) => a.projectId));
+
+  // Employees see projects assigned to them OR unassigned open projects; Admins see all
+  const visibleProjects =
+    auth.user.role === "admin"
+      ? allActiveProjects
+      : allActiveProjects.filter(
+          (p) => !hasAssignmentsSet.has(p.id) || myAssignedSet.has(p.id)
+        );
+
+  const visibleProjectIds = visibleProjects.map((p) => p.id);
+  const targetRows =
+    visibleProjectIds.length > 0
+      ? await db
+          .select({
+            id: targetLinks.id,
+            projectId: targetLinks.projectId,
+            url: targetLinks.url,
+            label: targetLinks.label,
+          })
+          .from(targetLinks)
+          .where(
+            and(
+              eq(targetLinks.isActive, true),
+              inArray(targetLinks.projectId, visibleProjectIds)
+            )
+          )
+          .orderBy(asc(targetLinks.url))
+      : [];
+
   return NextResponse.json({
     today: getTodayDateString(),
-    projects: projectRows,
+    projects: visibleProjects,
     backlinkTypes: typeRows,
     targetLinks: targetRows,
     employees: employeeRows,

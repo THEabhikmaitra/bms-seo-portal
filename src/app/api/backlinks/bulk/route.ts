@@ -9,6 +9,7 @@ import {
   normalizeAndHashUrl,
   normalizeProjectDomain,
 } from "@/lib/url";
+import { enrichDomainMetadata, enrichProjectMetadata } from "@/lib/site-meta";
 
 const bulkSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -113,8 +114,11 @@ export async function POST(request: Request) {
           }))
         )
         .onConflictDoNothing({ target: projects.domain })
-        .returning({ id: projects.id });
+        .returning({ id: projects.id, domain: projects.domain });
       insertedCount += inserted.length;
+      for (const p of inserted.slice(0, 20)) {
+        void enrichProjectMetadata(p.id, p.domain).catch(() => {});
+      }
     }
 
     const validCount = candidates.length + duplicateInPayload;
@@ -308,6 +312,11 @@ export async function POST(request: Request) {
         .onConflictDoNothing({ target: backlinks.publishedUrlHash })
         .returning({ id: backlinks.id });
       insertedCount += inserted.length;
+    }
+
+    const uniqueDomains = Array.from(new Set(candidates.map((c) => c.domain))).slice(0, 10);
+    for (const d of uniqueDomains) {
+      void enrichDomainMetadata(d).catch(() => {});
     }
 
     const validCount = candidates.length + duplicateInPayload;
@@ -544,6 +553,13 @@ export async function POST(request: Request) {
       .onConflictDoNothing({ target: backlinks.publishedUrlHash })
       .returning({ id: backlinks.id });
     insertedCount += inserted.length;
+  }
+
+  const uniqueDomains = Array.from(
+    new Set(readyRows.map((r) => r.backlinkDomain))
+  ).slice(0, 10);
+  for (const d of uniqueDomains) {
+    void enrichDomainMetadata(d).catch(() => {});
   }
 
   const validCount = readyRows.length + duplicateInPayload;

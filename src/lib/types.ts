@@ -10,6 +10,8 @@ export interface ProjectItem {
   id: number;
   name: string;
   domain: string;
+  siteName?: string | null;
+  faviconData?: string | null;
   isActive: boolean;
 }
 
@@ -49,6 +51,7 @@ export interface BacklinkRow {
   projectId: number;
   projectName: string;
   projectDomain: string;
+  projectFaviconData?: string | null;
   employeeId: number;
   employeeName: string;
   employeeUsername: string;
@@ -59,6 +62,8 @@ export interface BacklinkRow {
   targetUrl: string;
   publishedUrl: string;
   backlinkDomain: string;
+  domainFaviconData?: string | null;
+  domainSiteName?: string | null;
   publishDate: string;
   isVisibleInReport: boolean;
   httpStatus: number | null;

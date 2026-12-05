@@ -15,6 +15,7 @@ import {
   checkAndPersistSingleBacklink,
   ensureHttpWorkerStarted,
 } from "@/lib/http-checker";
+import { enrichDomainMetadata } from "@/lib/site-meta";
 import { normalizeAndHashUrl } from "@/lib/url";
 
 const createBacklinkSchema = z.object({
@@ -194,8 +195,9 @@ export async function POST(request: Request) {
   }
 
   const row = inserted[0];
-  // Fire non-blocking HTTP status check in background
+  // Fire non-blocking HTTP status check + domain favicon/title fetch in background
   void checkAndPersistSingleBacklink(row.id).catch(() => {});
+  void enrichDomainMetadata(normalized.domain).catch(() => {});
 
   return NextResponse.json({ backlink: row }, { status: 201 });
 }

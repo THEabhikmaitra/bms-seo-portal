@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Camera,
   Clock,
@@ -9,6 +10,7 @@ import {
   LogOut,
   Save,
   Trash2,
+  Trophy,
   User,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
@@ -210,26 +212,36 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 border-t border-slate-100 pt-2">
-              <button
-                type="button"
-                onClick={openEditModal}
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-2">
+              <Link
+                href="/ranking"
+                onClick={() => setMenuOpen(false)}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
               >
-                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                Edit
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  void onLogout();
-                }}
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                Logout
-              </button>
+                <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                Ranking
+              </Link>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={openEditModal}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void onLogout();
+                  }}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  Logout
+                </button>
+              </div>
             </div>
           </div>
         </div>

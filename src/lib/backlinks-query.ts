@@ -1,6 +1,13 @@
 import { and, eq, gte, ilike, lte, or, sql, SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { backlinkTypes, backlinks, projects, targetLinks, users } from "@/db/schema";
+import {
+  backlinkTypes,
+  backlinks,
+  domainMetadata,
+  projects,
+  targetLinks,
+  users,
+} from "@/db/schema";
 import { resolveDatePresetRange } from "./dates";
 import { SessionUser } from "./auth";
 
@@ -246,6 +253,7 @@ export async function queryBacklinksPage(params: {
       projectId: backlinks.projectId,
       projectName: projects.name,
       projectDomain: projects.domain,
+      projectFaviconData: projects.faviconData,
       employeeId: backlinks.employeeId,
       employeeName: users.displayName,
       employeeUsername: users.username,
@@ -256,6 +264,8 @@ export async function queryBacklinksPage(params: {
       targetUrl: targetLinks.url,
       publishedUrl: backlinks.publishedUrl,
       backlinkDomain: backlinks.backlinkDomain,
+      domainFaviconData: domainMetadata.faviconData,
+      domainSiteName: domainMetadata.siteName,
       publishDate: backlinks.publishDate,
       isVisibleInReport: backlinks.isVisibleInReport,
       httpStatus: backlinks.httpStatus,
@@ -270,6 +280,7 @@ export async function queryBacklinksPage(params: {
     .innerJoin(users, eq(backlinks.employeeId, users.id))
     .innerJoin(backlinkTypes, eq(backlinks.backlinkTypeId, backlinkTypes.id))
     .innerJoin(targetLinks, eq(backlinks.targetLinkId, targetLinks.id))
+    .leftJoin(domainMetadata, eq(backlinks.backlinkDomain, domainMetadata.domain))
     .where(rowWhere)
     .orderBy(orderBySql)
     .limit(pageSize)

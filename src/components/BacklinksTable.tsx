@@ -214,10 +214,21 @@ export function BacklinksTable({
                   </td>
 
                   <td
-                    className="max-w-[130px] truncate px-2.5 py-1.5 font-medium text-slate-900"
+                    className="max-w-[140px] px-2.5 py-1.5 font-medium text-slate-900"
                     title={`${r.projectName} (${r.projectDomain})`}
                   >
-                    {r.projectName}
+                    <div className="flex items-center gap-1.5">
+                      {r.projectFaviconData && (
+                        <img
+                          src={r.projectFaviconData}
+                          alt=""
+                          width={14}
+                          height={14}
+                          className="h-3.5 w-3.5 shrink-0 rounded-xs object-contain"
+                        />
+                      )}
+                      <span className="truncate">{r.projectName}</span>
+                    </div>
                   </td>
 
                   <td className="whitespace-nowrap px-2.5 py-1.5">
@@ -256,7 +267,19 @@ export function BacklinksTable({
                   </td>
 
                   <td className="whitespace-nowrap px-2.5 py-1.5">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700">
+                    <span
+                      title={r.domainSiteName || r.backlinkDomain}
+                      className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                    >
+                      {r.domainFaviconData && (
+                        <img
+                          src={r.domainFaviconData}
+                          alt=""
+                          width={12}
+                          height={12}
+                          className="h-3 w-3 shrink-0 rounded-xs object-contain"
+                        />
+                      )}
                       {r.backlinkDomain}
                     </span>
                   </td>

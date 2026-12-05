@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { normalizeProjectDomain } from "@/lib/url";
+import { enrichProjectMetadata } from "@/lib/site-meta";
 
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(160).optional(),
@@ -59,6 +60,9 @@ export async function PATCH(
 
     if (!updated) {
       return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+    if (updates.domain) {
+      void enrichProjectMetadata(updated.id, updated.domain).catch(() => {});
     }
     return NextResponse.json({ project: updated });
   } catch (err: unknown) {

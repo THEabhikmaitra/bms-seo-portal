@@ -83,11 +83,37 @@ CREATE TABLE IF NOT EXISTS projects (
   id SERIAL PRIMARY KEY,
   name VARCHAR(160) NOT NULL,
   domain VARCHAR(255) NOT NULL UNIQUE,
+  site_name VARCHAR(160),
+  favicon_url TEXT,
+  favicon_data TEXT,
+  meta_fetched_at TIMESTAMPTZ,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS site_name VARCHAR(160);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS favicon_url TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS favicon_data TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS meta_fetched_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_projects_active_name ON projects (is_active, name);
+
+CREATE TABLE IF NOT EXISTS domain_metadata (
+  domain VARCHAR(255) PRIMARY KEY,
+  site_name VARCHAR(160),
+  favicon_url TEXT,
+  favicon_data TEXT,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS project_assignments (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_assignments_proj_user ON project_assignments (project_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_project_assignments_user ON project_assignments (user_id);
 
 CREATE TABLE IF NOT EXISTS backlink_types (
   id SERIAL PRIMARY KEY,

@@ -4,10 +4,12 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowLeftRight,
   CheckCircle2,
   Copy,
   Download,
   FolderKanban,
+  Globe,
   KeyRound,
   Link2,
   Loader2,
@@ -64,7 +66,11 @@ interface ProjectRow {
   id: number;
   name: string;
   domain: string;
+  siteName: string | null;
+  faviconData: string | null;
   isActive: boolean;
+  assignedUsers: Array<{ id: number; username: string; displayName: string }>;
+  backlinksCount: number;
 }
 
 interface TypeRow {
@@ -166,6 +172,12 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
 
   const [projName, setProjName] = useState("");
   const [projDomain, setProjDomain] = useState("");
+  const [transferProject, setTransferProject] = useState<ProjectRow | null>(null);
+  const [transferUserIds, setTransferUserIds] = useState<number[]>([]);
+  const [moveBacklinks, setMoveBacklinks] = useState(false);
+  const [moveFromUserId, setMoveFromUserId] = useState<string>("all");
+  const [moveToUserId, setMoveToUserId] = useState<string>("");
+  const [refreshingProjId, setRefreshingProjId] = useState<number | null>(null);
   const [typeName, setTypeName] = useState("");
   const [typeColor, setTypeColor] = useState("blue");
   const [tlProjectId, setTlProjectId] = useState<number>(0);
@@ -388,7 +400,10 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     const res = await fetch("/api/admin/projects", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: projName, domain: projDomain }),
+      body: JSON.stringify({
+        name: projName.trim() || undefined,
+        domain: projDomain,
+      }),
     });
     const d = (await res.json()) as { error?: string };
     if (!res.ok) {
@@ -397,7 +412,59 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     }
     setProjName("");
     setProjDomain("");
-    showBanner("ok", "Project added");
+    showBanner("ok", "Project added (metadata pulled)");
+    void loadAll();
+  }
+
+  function openTransferModal(p: ProjectRow) {
+    setTransferProject(p);
+    setTransferUserIds(p.assignedUsers.map((u) => u.id));
+    setMoveBacklinks(false);
+    setMoveFromUserId("all");
+    setMoveToUserId(
+      p.assignedUsers[0]?.id
+        ? String(p.assignedUsers[0].id)
+        : usersList[0]?.id
+        ? String(usersList[0].id)
+        : ""
+    );
+  }
+
+  async function handleSaveTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!transferProject) return;
+    const res = await fetch(`/api/admin/projects/${transferProject.id}/transfer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        assignedUserIds: transferUserIds,
+        transferBacklinksFromUserId: moveBacklinks
+          ? moveFromUserId === "all"
+            ? "all"
+            : Number(moveFromUserId)
+          : null,
+        transferBacklinksToUserId:
+          moveBacklinks && moveToUserId ? Number(moveToUserId) : null,
+      }),
+    });
+    const d = (await res.json()) as {
+      error?: string;
+      assignedCount?: number;
+      transferredBacklinksCount?: number;
+    };
+    if (!res.ok) {
+      showBanner("err", d.error || "Transfer failed");
+      return;
+    }
+    setTransferProject(null);
+    showBanner(
+      "ok",
+      `Assigned to ${d.assignedCount ?? 0} user(s)${
+        d.transferredBacklinksCount
+          ? ` · Moved ${d.transferredBacklinksCount} backlinks`
+          : ""
+      }`
+    );
     void loadAll();
   }
 
@@ -1571,10 +1638,9 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               </h2>
               <form onSubmit={handleCreateProject} className="space-y-2">
                 <input
-                  required
                   value={projName}
                   onChange={(e) => setProjName(e.target.value)}
-                  placeholder="Project Name"
+                  placeholder="Project Name (auto-pulls site title if blank)"
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
                 <div className="flex gap-1.5">
@@ -1597,28 +1663,98 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                 {projectsList.map((p) => (
                   <li
                     key={p.id}
-                    className="flex items-center justify-between gap-2 py-1.5"
+                    className="flex items-center justify-between gap-2 py-2"
                   >
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">{p.name}</div>
-                      <div className="truncate font-mono text-[11px] text-slate-400">
-                        {p.domain}
+                    <div className="flex min-w-0 items-center gap-2">
+                      {p.faviconData ? (
+                        <img
+                          src={p.faviconData}
+                          alt=""
+                          width={16}
+                          height={16}
+                          className="h-4 w-4 shrink-0 rounded-xs object-contain"
+                        />
+                      ) : (
+                        <Globe className="h-4 w-4 shrink-0 text-slate-400" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="truncate font-medium">
+                          {p.name}{" "}
+                          <span className="text-[10px] text-slate-400">
+                            ({p.backlinksCount})
+                          </span>
+                        </div>
+                        <div className="truncate font-mono text-[10px] text-slate-400">
+                          {p.domain}
+                          {p.siteName && p.siteName !== p.name
+                            ? ` · ${p.siteName}`
+                            : ""}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap gap-1">
+                          {p.assignedUsers.length === 0 ? (
+                            <span className="rounded bg-slate-100 px-1 py-0.5 text-[9px] text-slate-500">
+                              All Users
+                            </span>
+                          ) : (
+                            p.assignedUsers.map((u) => (
+                              <span
+                                key={u.id}
+                                className="rounded bg-indigo-50 px-1 py-0.5 font-mono text-[9px] font-semibold text-indigo-700"
+                              >
+                                @{u.username}
+                              </span>
+                            ))
+                          )}
+                        </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!window.confirm(`Hard delete project ${p.name}?`))
-                          return;
-                        await fetch(`/api/admin/projects/${p.id}`, {
-                          method: "DELETE",
-                        });
-                        void loadAll();
-                      }}
-                      className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={refreshingProjId === p.id}
+                        title="Refresh favicon & site name"
+                        onClick={async () => {
+                          setRefreshingProjId(p.id);
+                          try {
+                            await fetch(`/api/admin/projects/${p.id}/refresh-meta`, {
+                              method: "POST",
+                            });
+                            void loadAll();
+                          } finally {
+                            setRefreshingProjId(null);
+                          }
+                        }}
+                        className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${
+                            refreshingProjId === p.id ? "animate-spin" : ""
+                          }`}
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        title="Assign / Transfer Project to 1 or multiple users"
+                        onClick={() => openTransferModal(p)}
+                        className="rounded border border-indigo-200 bg-indigo-50 p-1 text-indigo-700 hover:bg-indigo-100"
+                      >
+                        <ArrowLeftRight className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Hard delete project ${p.name}?`))
+                            return;
+                          await fetch(`/api/admin/projects/${p.id}`, {
+                            method: "DELETE",
+                          });
+                          void loadAll();
+                        }}
+                        className="rounded border border-rose-200 bg-rose-50 p-1 text-rose-700 hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -1763,6 +1899,122 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </div>
         )}
       </main>
+
+      {/* Transfer / Assign Project Modal */}
+      <ModalDialog
+        open={Boolean(transferProject)}
+        onClose={() => setTransferProject(null)}
+        title={`Assign / Transfer — ${transferProject?.name ?? ""}`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveTransfer} className="space-y-4 text-xs">
+          <div>
+            <div className="mb-1.5 font-semibold text-slate-700">
+              Assigned Users (select 1 or multiple; none = open to all)
+            </div>
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
+              {usersList.map((u) => {
+                const checked = transferUserIds.includes(u.id);
+                return (
+                  <label
+                    key={u.id}
+                    className="flex cursor-pointer items-center justify-between rounded px-2 py-1 hover:bg-slate-50"
+                  >
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setTransferUserIds((prev) =>
+                            e.target.checked
+                              ? [...prev, u.id]
+                              : prev.filter((id) => id !== u.id)
+                          );
+                        }}
+                      />
+                      <span className="font-medium text-slate-800">
+                        {u.displayName}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        @{u.username}
+                      </span>
+                    </span>
+                    <span className="text-[10px] uppercase text-slate-400">
+                      {u.role}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <label className="flex items-center gap-2 font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={moveBacklinks}
+                onChange={(e) => setMoveBacklinks(e.target.checked)}
+              />
+              Also transfer existing backlinks ({transferProject?.backlinksCount ?? 0} total)
+            </label>
+
+            {moveBacklinks && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-600">
+                    From User
+                  </label>
+                  <select
+                    value={moveFromUserId}
+                    onChange={(e) => setMoveFromUserId(e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  >
+                    <option value="all">All Users</option>
+                    {usersList.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.displayName} (@{u.username})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-600">
+                    To User
+                  </label>
+                  <select
+                    required
+                    value={moveToUserId}
+                    onChange={(e) => setMoveToUserId(e.target.value)}
+                    className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                  >
+                    {usersList.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.displayName} (@{u.username})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setTransferProject(null)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Apply Assignment / Transfer
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
 
       {/* Reset Password Modal */}
       <ModalDialog
