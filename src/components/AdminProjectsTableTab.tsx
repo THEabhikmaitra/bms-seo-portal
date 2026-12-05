@@ -407,9 +407,9 @@ export function AdminProjectsTableTab({
   );
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-1.5">
       {/* Unified Inline Toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-xs">
+      <div className="m-0 flex flex-wrap items-center gap-1 p-0">
         <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">
           {totals.totalProjects} Projects &middot; {totals.totalLinks} Links
         </span>

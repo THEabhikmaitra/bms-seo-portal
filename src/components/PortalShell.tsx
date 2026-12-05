@@ -510,10 +510,10 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1600px] space-y-2 p-2 sm:p-3">
+      <main className="mx-auto max-w-[1600px] space-y-1 p-1">
         {/* Single-Line Inline Filter + Sort + Count + Download Bar */}
-        <search>
-          <section className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs">
+        <search className="m-0 p-0">
+          <section className="m-0 space-y-1 p-0">
             <div className="flex flex-wrap items-center gap-1 xl:flex-nowrap">
               {/* Live Counts & Compare */}
               <span

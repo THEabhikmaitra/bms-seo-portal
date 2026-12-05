@@ -459,9 +459,9 @@ export function AdminBacklinksTableTab({
   );
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-1.5">
       {/* Unified Inline Toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-xs">
+      <div className="m-0 flex flex-wrap items-center gap-1 p-0">
         {/* Sub-view Switcher */}
         <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
           <button

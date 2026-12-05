@@ -293,7 +293,7 @@ export function AdminMonthlyReportsTab({
       )}
 
       {/* Filter & Bulk Export Bar */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-xs">
+      <div className="m-0 flex flex-wrap items-center gap-1 p-0">
         <input
           type="month"
           value={month}
