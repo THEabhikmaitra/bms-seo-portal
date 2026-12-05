@@ -13,6 +13,7 @@ import {
   targetLinks,
 } from "@/db/schema";
 import { getMonthBounds, getTodayDateString } from "@/lib/dates";
+import { toDomainIconSrc, toProjectIconSrc } from "@/lib/icon-url";
 
 function escapeCsvCell(val: string | number | null | undefined): string {
   let s = val === null || val === undefined ? "" : String(val);
@@ -149,7 +150,7 @@ export async function GET(
     targetUrl: r.targetUrl,
     publishedUrl: r.publishedUrl,
     backlinkDomain: r.backlinkDomain,
-    domainFaviconData: r.domainFaviconData,
+    domainFaviconData: toDomainIconSrc(r.backlinkDomain, r.domainFaviconData),
     types: typesMap.get(r.id) ?? [
       {
         id: r.backlinkTypeId,
@@ -300,7 +301,7 @@ export async function GET(
       name: project.name,
       domain: project.domain,
       siteName: project.siteName,
-      faviconData: project.faviconData,
+      faviconData: toProjectIconSrc(project.id, project.faviconData),
     },
     activeMonth,
     availableMonths: availMonthsRows,

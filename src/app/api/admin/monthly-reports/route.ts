@@ -14,6 +14,7 @@ import {
   getTodayDateString,
 } from "@/lib/dates";
 import { runHttpStatusBatch } from "@/lib/http-checker";
+import { toProjectIconSrc } from "@/lib/icon-url";
 
 function parseMonthOrCurrent(raw: string | null): {
   monthStr: string;
@@ -128,6 +129,7 @@ export async function GET(request: Request) {
 
     return {
       ...p,
+      faviconData: toProjectIconSrc(p.id, p.faviconData),
       month: monthStr,
       totalLinks,
       visibleLinks,

@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { resolveDatePresetRange } from "@/lib/dates";
+import { toDomainIconSrc, toProjectIconSrc } from "@/lib/icon-url";
 
 function parseIntOrNull(val: string | null): number | null {
   if (!val) return null;
@@ -223,7 +224,7 @@ export async function GET(request: Request) {
     const list = domainsByProj.get(da.projectId) ?? [];
     list.push({
       domain: da.domain,
-      faviconData: da.faviconData,
+      faviconData: toDomainIconSrc(da.domain, da.faviconData),
       siteName: da.siteName,
       linksCount: da.linksCount,
       liveCount: da.liveCount,
@@ -253,7 +254,7 @@ export async function GET(request: Request) {
       name: p.name,
       domain: p.domain,
       siteName: p.siteName,
-      faviconData: p.faviconData,
+      faviconData: toProjectIconSrc(p.id, p.faviconData),
       isActive: p.isActive,
       createdAt: p.createdAt,
       targetLinks: targetsByProj.get(p.id) ?? [],

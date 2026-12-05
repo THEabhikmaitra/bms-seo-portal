@@ -15,6 +15,7 @@ import {
   BacklinkFilterParams,
   buildBacklinkConditions,
 } from "@/lib/backlinks-query";
+import { toDomainIconSrc } from "@/lib/icon-url";
 
 function parseIntOrNull(val: string | null): number | null {
   if (!val) return null;
@@ -209,7 +210,7 @@ export async function GET(request: Request) {
     );
     return {
       domain: d.domain,
-      faviconData: d.faviconData,
+      faviconData: toDomainIconSrc(d.domain, d.faviconData),
       siteName: d.siteName,
       linksCount: d.linksCount,
       liveCount: d.liveCount,

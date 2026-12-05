@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -15,8 +16,9 @@ import {
 import { requireAuth } from "@/lib/auth";
 import { getTodayDateString } from "@/lib/dates";
 import { ensureHttpWorkerStarted } from "@/lib/http-checker";
+import { toDomainIconSrc, toProjectIconSrc } from "@/lib/icon-url";
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
 
@@ -41,6 +43,7 @@ export async function GET() {
         domain: projects.domain,
         siteName: projects.siteName,
         faviconData: projects.faviconData,
+        metaFetchedAt: projects.metaFetchedAt,
         isActive: projects.isActive,
       })
       .from(projects)
@@ -209,7 +212,7 @@ export async function GET() {
     const e = ensureEntry(dm.domain);
     e.backlinkTypeId = dm.backlinkTypeId;
     e.siteName = dm.siteName;
-    e.faviconData = dm.faviconData;
+    e.faviconData = toDomainIconSrc(dm.domain, dm.faviconData);
     if (dm.backlinkTypeId && !e.typeIds.includes(dm.backlinkTypeId)) {
       e.typeIds.push(dm.backlinkTypeId);
     }
@@ -238,14 +241,43 @@ export async function GET() {
     ])
   ).sort();
 
-  return NextResponse.json({
+  const projectsPayload = visibleProjects.map((p) => ({
+    id: p.id,
+    name: p.name,
+    domain: p.domain,
+    siteName: p.siteName,
+    faviconData: toProjectIconSrc(p.id, p.faviconData, p.metaFetchedAt),
+    isActive: p.isActive,
+  }));
+
+  const payloadJson = JSON.stringify({
     today: getTodayDateString(),
-    projects: visibleProjects,
+    projects: projectsPayload,
     backlinkTypes: typeRows,
     targetLinks: targetRows,
     employees: employeeRows,
     domains: allDomains,
     domainMappings: Array.from(domainTypeMap.values()),
     alertsCount: alertsCountRows[0]?.cnt ?? 0,
+  });
+
+  const etag = `"${crypto.createHash("sha1").update(payloadJson).digest("hex")}"`;
+  if (request.headers.get("if-none-match") === etag) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        "Cache-Control": "private, no-cache",
+      },
+    });
+  }
+
+  return new NextResponse(payloadJson, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      ETag: etag,
+      "Cache-Control": "private, no-cache",
+    },
   });
 }

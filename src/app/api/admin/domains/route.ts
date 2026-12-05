@@ -9,6 +9,7 @@ import {
 } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { enrichDomainMetadata } from "@/lib/site-meta";
+import { toDomainIconSrc } from "@/lib/icon-url";
 import { normalizeProjectDomain } from "@/lib/url";
 
 const upsertDomainSchema = z.object({
@@ -67,6 +68,7 @@ export async function GET() {
   return NextResponse.json({
     domains: domainRows.map((d) => ({
       ...d,
+      faviconData: toDomainIconSrc(d.domain, d.faviconData),
       types:
         typesMap.get(d.domain) ??
         (d.backlinkTypeId && d.backlinkTypeName

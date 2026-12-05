@@ -10,6 +10,7 @@ import {
   users,
 } from "@/db/schema";
 import { resolveDatePresetRange } from "./dates";
+import { toDomainIconSrc, toProjectIconSrc } from "./icon-url";
 import { SessionUser } from "./auth";
 
 export interface BacklinkFilterParams {
@@ -397,6 +398,8 @@ export async function queryBacklinksPage(params: {
 
   const enrichedRows = rows.map((r) => ({
     ...r,
+    projectFaviconData: toProjectIconSrc(r.projectId, r.projectFaviconData),
+    domainFaviconData: toDomainIconSrc(r.backlinkDomain, r.domainFaviconData),
     types: typesMap.get(r.id) ?? [
       {
         id: r.backlinkTypeId,

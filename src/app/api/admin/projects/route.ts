@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { fetchSiteMetadata } from "@/lib/site-meta";
+import { toProjectIconSrc } from "@/lib/icon-url";
 import { normalizeProjectDomain } from "@/lib/url";
 
 const createProjectSchema = z.object({
@@ -73,6 +74,7 @@ export async function GET() {
   return NextResponse.json({
     projects: projectRows.map((p) => ({
       ...p,
+      faviconData: toProjectIconSrc(p.id, p.faviconData, p.metaFetchedAt),
       assignedUsers: assignMap.get(p.id) ?? [],
       backlinksCount: countMap.get(p.id) ?? 0,
     })),
