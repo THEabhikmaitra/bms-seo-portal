@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowUpDown,
   CalendarDays,
   Download,
   FilterX,
@@ -383,52 +384,55 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      {/* Compact Header */}
+      {/* Slim 40px Icon-First Header */}
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white">
-              <Link2 className="h-4 w-4" aria-hidden="true" />
+        <div className="mx-auto flex h-10 max-w-[1440px] items-center justify-between gap-2 px-3">
+          <div className="flex items-center gap-2">
+            <div className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-900 text-white">
+              <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
             </div>
-            <div>
-              <h1 className="text-sm font-bold leading-tight text-slate-900">
-                BMS SEO Portal
-              </h1>
-              <p className="text-[11px] text-slate-500">
-                {user.displayName} (@{user.username}) ·{" "}
-                <span className="font-semibold uppercase">{user.role}</span>
-              </p>
-            </div>
+            <h1 className="text-xs font-bold tracking-tight text-slate-900">
+              BMS
+            </h1>
+            <span
+              title={`${user.displayName} (${user.role})`}
+              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                user.role === "admin"
+                  ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                  : "border-slate-200 bg-slate-100 text-slate-600"
+              }`}
+            >
+              @{user.username}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* View Switch */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+          <div className="flex items-center gap-1">
+            <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode("table")}
-                title="Data Table View"
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${
+                title="Table View"
+                aria-label="Table View"
+                className={`inline-flex h-6 w-7 items-center justify-center rounded ${
                   viewMode === "table"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-500 hover:text-slate-900"
                 }`}
               >
                 <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Table
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode("calendar")}
-                title="Monthly Calendar vs Targets"
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium ${
+                title="Calendar View"
+                aria-label="Calendar View"
+                className={`inline-flex h-6 w-7 items-center justify-center rounded ${
                   viewMode === "calendar"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-500 hover:text-slate-900"
                 }`}
               >
                 <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                Calendar
               </button>
             </div>
 
@@ -436,72 +440,78 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
               <Link
                 href="/admin"
                 title="Admin E2E Panel"
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                aria-label="Admin E2E Panel"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                Admin
               </Link>
             )}
 
             <button
               type="button"
               onClick={handleLogout}
-              title="Sign Out"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              title="Logout"
+              aria-label="Logout"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              Logout
             </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] space-y-3 p-3 sm:p-5">
-        {/* Working-Day Targets Strip */}
+      <main className="mx-auto max-w-[1440px] space-y-2 p-2 sm:p-3">
+        {/* Micro Target Ribbon */}
         <TargetsProgressBar summary={targetSummary} />
 
-        {/* Single Add + Bulk Trigger */}
+        {/* Single-Line Quick Add + Bulk */}
         <QuickAddBar
           meta={meta}
           onAdded={refreshAll}
           onOpenBulk={() => setBulkOpen(true)}
         />
 
-        {/* Filters, Live Counts, Compare & Export */}
+        {/* Unified Filter + Sort + Export Bar */}
         <search>
-          <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="tabular-nums rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">
-                  Total: {totalCount}
+          <section className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span
+                  title="Total records"
+                  className="tabular-nums rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 font-semibold text-slate-700"
+                >
+                  T: {totalCount}
                 </span>
-                <span className="tabular-nums rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700">
-                  Filtered: {filteredCount}
+                <span
+                  title="Filtered records"
+                  className="tabular-nums rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-blue-700"
+                >
+                  F: {filteredCount}
                 </span>
 
                 <button
                   type="button"
                   disabled={preset === "all"}
                   onClick={() => setCompare((v) => !v)}
+                  aria-label="Compare Period"
                   title={
                     preset === "all"
-                      ? "Select a Date Preset to compare against previous period"
-                      : "Compare against previous equal period"
+                      ? "Select a Date Preset to compare vs previous period"
+                      : "Compare vs previous equal period"
                   }
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition disabled:opacity-40 ${
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded-full border transition disabled:opacity-40 ${
                     compare && preset !== "all"
                       ? "border-violet-300 bg-violet-100 text-violet-800"
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                   }`}
                 >
                   <GitCompareArrows className="h-3 w-3" aria-hidden="true" />
-                  Compare
                 </button>
 
                 {compare && comparison && preset !== "all" && (
                   <span
-                    title={`Previous (${comparison.prevStartDate} to ${comparison.prevEndDate}): ${comparison.previousCount}`}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold tabular-nums ${
+                    title={`Prev (${comparison.prevStartDate}..${comparison.prevEndDate}): ${comparison.previousCount}`}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${
                       (comparison.deltaPercent ?? 0) >= 0
                         ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                         : "border-rose-200 bg-rose-50 text-rose-700"
@@ -513,70 +523,66 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                       <TrendingDown className="h-3 w-3" aria-hidden="true" />
                     )}
                     {(comparison.deltaPercent ?? 0) > 0 ? "+" : ""}
-                    {comparison.deltaPercent}% vs prev ({comparison.previousCount})
+                    {comparison.deltaPercent}% ({comparison.previousCount})
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={resetFilters}
-                  title="Clear all filters"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
+                  title="Reset filters"
+                  aria-label="Reset filters"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-900"
                 >
                   <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
-                  Reset
                 </button>
-
-                <div className="inline-flex items-center gap-1 border-l border-slate-200 pl-2">
-                  <span className="text-[11px] font-medium text-slate-500">
-                    <Download className="inline h-3 w-3 mr-0.5" aria-hidden="true" />
-                    Visible:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => triggerExport("csv")}
-                    title="Export visible rows as CSV"
-                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
-                  >
-                    CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => triggerExport("xlsx")}
-                    title="Export visible rows as Excel (.xlsx)"
-                    className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
-                  >
-                    XLSX
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => triggerExport("pdf")}
-                    title="Export visible rows as PDF"
-                    className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
-                  >
-                    PDF
-                  </button>
-                </div>
+                <span className="mx-0.5 text-slate-300">|</span>
+                <Download className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => triggerExport("csv")}
+                  title="Export visible rows (CSV)"
+                  className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerExport("xlsx")}
+                  title="Export visible rows (Excel)"
+                  className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                >
+                  XLS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => triggerExport("pdf")}
+                  title="Export visible rows (PDF)"
+                  className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                >
+                  PDF
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
-              <div className="relative col-span-2 sm:col-span-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="relative min-w-[150px] flex-1">
                 <Search
-                  className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400"
+                  className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-slate-400"
                   aria-hidden="true"
                 />
                 <input
                   type="search"
+                  aria-label="Search URL or domain"
                   value={q}
                   onChange={(e) => {
                     setQ(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search URL / domain..."
-                  className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-2 text-xs focus:border-blue-600 focus:outline-none"
+                  placeholder="Search..."
+                  className="h-7 w-full rounded-md border border-slate-300 pl-7 pr-2 text-xs focus:border-blue-600 focus:outline-none"
                 />
               </div>
 
@@ -587,9 +593,9 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                   setProjectId(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs"
               >
-                <option value="">All Projects</option>
+                <option value="">Project</option>
                 {meta.projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -605,9 +611,9 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                     setEmployeeId(e.target.value);
                     setPage(1);
                   }}
-                  className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                  className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs"
                 >
-                  <option value="">All Employees</option>
+                  <option value="">User</option>
                   {meta.employees.map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.displayName}
@@ -623,9 +629,9 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                   setBacklinkTypeId(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs"
               >
-                <option value="">All Types</option>
+                <option value="">Type</option>
                 {meta.backlinkTypes.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
@@ -634,15 +640,15 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
               </select>
 
               <select
-                aria-label="Filter by backlink domain"
+                aria-label="Filter by domain"
                 value={domain}
                 onChange={(e) => {
                   setDomain(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                className="h-7 max-w-[130px] rounded-md border border-slate-300 bg-white px-2 text-xs"
               >
-                <option value="">All Domains</option>
+                <option value="">Domain</option>
                 {meta.domains.map((d) => (
                   <option key={d} value={d}>
                     {d}
@@ -657,14 +663,14 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                   setHttpStatusGroup(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs"
               >
-                <option value="all">HTTP: All</option>
-                <option value="2xx">HTTP: 2xx Live</option>
-                <option value="3xx">HTTP: 3xx Redirect</option>
-                <option value="4xx_5xx">HTTP: 4xx/5xx Dead</option>
-                <option value="error">HTTP: Network Error</option>
-                <option value="pending">HTTP: Pending</option>
+                <option value="all">HTTP</option>
+                <option value="2xx">2xx</option>
+                <option value="3xx">3xx</option>
+                <option value="4xx_5xx">4xx/5xx</option>
+                <option value="error">ERR</option>
+                <option value="pending">...</option>
               </select>
 
               <select
@@ -674,109 +680,137 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                   setPreset(e.target.value);
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium"
+                className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium"
               >
-                <option value="all">Date: All Time</option>
+                <option value="all">All Dates</option>
                 <option value="today">Today</option>
-                <option value="day">Day-wise</option>
-                <option value="week">Week-wise</option>
-                <option value="month">Month-wise</option>
-                <option value="last_x_days">Last X Days</option>
-                <option value="custom">Custom Range</option>
+                <option value="day">Day</option>
+                <option value="week">Week</option>
+                <option value="month">Month</option>
+                <option value="last_x_days">Last Xd</option>
+                <option value="custom">Range</option>
               </select>
+
+              <div className="inline-flex items-center gap-1 border-l border-slate-200 pl-1.5">
+                <ArrowUpDown className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                <select
+                  aria-label="Sort mode"
+                  value={sortMode}
+                  onChange={(e) => {
+                    setSortMode(e.target.value as SortMode);
+                    setPage(1);
+                  }}
+                  className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs"
+                >
+                  <option value="newest">Newest</option>
+                  <option value="oldest">Oldest</option>
+                  <option value="az">A–Z</option>
+                  <option value="za">Z–A</option>
+                  <option value="freq_desc">Freq ↓</option>
+                  <option value="freq_asc">Freq ↑</option>
+                </select>
+                <select
+                  aria-label="Sort column"
+                  value={sortCol}
+                  onChange={(e) => {
+                    setSortCol(e.target.value as SortColumn);
+                    setPage(1);
+                  }}
+                  className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs"
+                >
+                  <option value="publish_date">Date</option>
+                  <option value="project">Project</option>
+                  <option value="backlink_type">Type</option>
+                  <option value="target_link">Target</option>
+                  <option value="published_url">URL</option>
+                  <option value="backlink_domain">Domain</option>
+                  {user.role === "admin" && <option value="employee">User</option>}
+                  <option value="http_status">HTTP</option>
+                </select>
+              </div>
             </div>
 
             {/* Dynamic Date Preset Sub-Controls */}
             {preset !== "all" && preset !== "today" && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-1.5 text-xs">
                 {preset === "day" && (
-                  <label className="inline-flex items-center gap-1.5">
-                    <span className="text-slate-600">Day:</span>
-                    <input
-                      type="date"
-                      value={dayDate}
-                      onChange={(e) => {
-                        setDayDate(e.target.value);
-                        setPage(1);
-                      }}
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-                    />
-                  </label>
+                  <input
+                    type="date"
+                    aria-label="Select day"
+                    value={dayDate}
+                    onChange={(e) => {
+                      setDayDate(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-7 rounded border border-slate-300 px-2 text-xs"
+                  />
                 )}
 
                 {preset === "week" && (
-                  <label className="inline-flex items-center gap-1.5">
-                    <span className="text-slate-600">Any day in week:</span>
-                    <input
-                      type="date"
-                      value={weekDate}
-                      onChange={(e) => {
-                        setWeekDate(e.target.value);
-                        setPage(1);
-                      }}
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-                    />
-                  </label>
+                  <input
+                    type="date"
+                    aria-label="Any day in week"
+                    title="Any day in target week"
+                    value={weekDate}
+                    onChange={(e) => {
+                      setWeekDate(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-7 rounded border border-slate-300 px-2 text-xs"
+                  />
                 )}
 
                 {preset === "month" && (
-                  <label className="inline-flex items-center gap-1.5">
-                    <span className="text-slate-600">Month:</span>
-                    <input
-                      type="month"
-                      value={monthStr}
-                      onChange={(e) => {
-                        setMonthStr(e.target.value);
-                        setPage(1);
-                      }}
-                      className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-                    />
-                  </label>
+                  <input
+                    type="month"
+                    aria-label="Select month"
+                    value={monthStr}
+                    onChange={(e) => {
+                      setMonthStr(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-7 rounded border border-slate-300 px-2 text-xs"
+                  />
                 )}
 
                 {preset === "last_x_days" && (
-                  <label className="inline-flex items-center gap-1.5">
-                    <span className="text-slate-600">Last N Days:</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={365}
-                      value={lastDays}
-                      onChange={(e) => {
-                        setLastDays(e.target.value);
-                        setPage(1);
-                      }}
-                      className="w-20 rounded-md border border-slate-300 px-2 py-1 text-xs"
-                    />
-                  </label>
+                  <input
+                    type="number"
+                    aria-label="Last N days"
+                    min={1}
+                    max={365}
+                    value={lastDays}
+                    onChange={(e) => {
+                      setLastDays(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-7 w-20 rounded border border-slate-300 px-2 text-xs"
+                  />
                 )}
 
                 {preset === "custom" && (
                   <>
-                    <label className="inline-flex items-center gap-1.5">
-                      <span className="text-slate-600">From:</span>
-                      <input
-                        type="date"
-                        value={startDate}
-                        onChange={(e) => {
-                          setStartDate(e.target.value);
-                          setPage(1);
-                        }}
-                        className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-                      />
-                    </label>
-                    <label className="inline-flex items-center gap-1.5">
-                      <span className="text-slate-600">To:</span>
-                      <input
-                        type="date"
-                        value={endDate}
-                        onChange={(e) => {
-                          setEndDate(e.target.value);
-                          setPage(1);
-                        }}
-                        className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-                      />
-                    </label>
+                    <input
+                      type="date"
+                      aria-label="From date"
+                      value={startDate}
+                      onChange={(e) => {
+                        setStartDate(e.target.value);
+                        setPage(1);
+                      }}
+                      className="h-7 rounded border border-slate-300 px-2 text-xs"
+                    />
+                    <span className="text-slate-400">→</span>
+                    <input
+                      type="date"
+                      aria-label="To date"
+                      value={endDate}
+                      onChange={(e) => {
+                        setEndDate(e.target.value);
+                        setPage(1);
+                      }}
+                      className="h-7 rounded border border-slate-300 px-2 text-xs"
+                    />
                   </>
                 )}
               </div>

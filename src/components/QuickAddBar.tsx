@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Calendar,
   FileUp,
   FolderKanban,
   Link2,
@@ -70,7 +69,7 @@ export function QuickAddBar({ meta, onAdded, onOpenBulk }: QuickAddBarProps) {
     if (publishDate < meta.today) {
       setFeedback({
         type: "err",
-        text: `Backdating blocked. Choose Today (${meta.today}) or future.`,
+        text: `Backdating blocked (min ${meta.today})`,
       });
       return;
     }
@@ -78,7 +77,7 @@ export function QuickAddBar({ meta, onAdded, onOpenBulk }: QuickAddBarProps) {
     if (!projectId || !backlinkTypeId || !targetLinkId) {
       setFeedback({
         type: "err",
-        text: "Select Project, Type, and Target Link.",
+        text: "Select Project, Type & Target",
       });
       return;
     }
@@ -98,14 +97,14 @@ export function QuickAddBar({ meta, onAdded, onOpenBulk }: QuickAddBarProps) {
       });
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setFeedback({ type: "err", text: data.error || "Failed to add" });
+        setFeedback({ type: "err", text: data.error || "Failed" });
         return;
       }
 
       setPublishedUrl("");
       setFeedback({ type: "ok", text: "Added!" });
       onAdded();
-      setTimeout(() => setFeedback(null), 2500);
+      setTimeout(() => setFeedback(null), 2000);
     } catch {
       setFeedback({ type: "err", text: "Network error" });
     } finally {
@@ -114,50 +113,44 @@ export function QuickAddBar({ meta, onAdded, onOpenBulk }: QuickAddBarProps) {
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-xs">
+    <section className="rounded-lg border border-slate-200 bg-white p-1.5 shadow-2xs">
       <form
         onSubmit={handleSubmit}
         aria-label="Quick add backlink"
-        className="grid grid-cols-1 gap-2 md:grid-cols-12 md:items-end"
+        className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap"
       >
-        <div className="md:col-span-2">
-          <label
-            htmlFor="qa-project"
-            className="mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-600"
-          >
-            <FolderKanban className="h-3 w-3 text-slate-400" aria-hidden="true" />
-            Project
-          </label>
+        <div className="relative flex-1 min-w-[130px] lg:max-w-[175px]" title="Project">
+          <FolderKanban
+            className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-slate-400"
+            aria-hidden="true"
+          />
           <select
-            id="qa-project"
+            aria-label="Project"
             value={projectId}
             onChange={(e) => setProjectId(Number(e.target.value))}
             required
-            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+            className="h-8 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
           >
-            {meta.projects.length === 0 && <option value={0}>No projects</option>}
+            {meta.projects.length === 0 && <option value={0}>Project...</option>}
             {meta.projects.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} ({p.domain})
+                {p.name}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="md:col-span-2">
-          <label
-            htmlFor="qa-type"
-            className="mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-600"
-          >
-            <Tag className="h-3 w-3 text-slate-400" aria-hidden="true" />
-            Type
-          </label>
+        <div className="relative w-[130px] shrink-0" title="Backlink Type">
+          <Tag
+            className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-slate-400"
+            aria-hidden="true"
+          />
           <select
-            id="qa-type"
+            aria-label="Backlink Type"
             value={backlinkTypeId}
             onChange={(e) => setBacklinkTypeId(Number(e.target.value))}
             required
-            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+            className="h-8 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
           >
             {meta.backlinkTypes.map((t) => (
               <option key={t.id} value={t.id}>
@@ -167,23 +160,20 @@ export function QuickAddBar({ meta, onAdded, onOpenBulk }: QuickAddBarProps) {
           </select>
         </div>
 
-        <div className="md:col-span-2">
-          <label
-            htmlFor="qa-target"
-            className="mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-600"
-          >
-            <Target className="h-3 w-3 text-slate-400" aria-hidden="true" />
-            Target Link
-          </label>
+        <div className="relative flex-1 min-w-[150px] lg:max-w-[220px]" title="Target Link">
+          <Target
+            className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-slate-400"
+            aria-hidden="true"
+          />
           <select
-            id="qa-target"
+            aria-label="Target Link"
             value={targetLinkId}
             onChange={(e) => setTargetLinkId(Number(e.target.value))}
             required
-            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+            className="h-8 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
           >
             {filteredTargets.length === 0 && (
-              <option value={0}>No targets for project</option>
+              <option value={0}>Target...</option>
             )}
             {filteredTargets.map((t) => (
               <option key={t.id} value={t.id}>
@@ -193,16 +183,13 @@ export function QuickAddBar({ meta, onAdded, onOpenBulk }: QuickAddBarProps) {
           </select>
         </div>
 
-        <div className="md:col-span-3">
-          <label
-            htmlFor="qa-url"
-            className="mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-600"
-          >
-            <Link2 className="h-3 w-3 text-slate-400" aria-hidden="true" />
-            Published URL
-          </label>
+        <div className="relative flex-[2] min-w-[190px]" title="Published URL">
+          <Link2
+            className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-slate-400"
+            aria-hidden="true"
+          />
           <input
-            id="qa-url"
+            aria-label="Published URL"
             type="text"
             required
             autoCorrect="off"
@@ -210,53 +197,44 @@ export function QuickAddBar({ meta, onAdded, onOpenBulk }: QuickAddBarProps) {
             spellCheck={false}
             value={publishedUrl}
             onChange={(e) => setPublishedUrl(e.target.value)}
-            placeholder="https://site.com/your-post"
-            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+            placeholder="https://site.com/post"
+            className="h-8 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
           />
         </div>
 
-        <div className="md:col-span-1">
-          <label
-            htmlFor="qa-date"
-            className="mb-1 flex items-center gap-1 text-[11px] font-medium text-slate-600"
-          >
-            <Calendar className="h-3 w-3 text-slate-400" aria-hidden="true" />
-            Date
-          </label>
-          <input
-            id="qa-date"
-            type="date"
-            required
-            min={meta.today}
-            value={publishDate}
-            onChange={(e) => setPublishDate(e.target.value)}
-            title="Today or future dates only"
-            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
-          />
-        </div>
+        <input
+          aria-label="Publish Date"
+          type="date"
+          required
+          min={meta.today}
+          value={publishDate}
+          onChange={(e) => setPublishDate(e.target.value)}
+          title="Publish Date (Today or future)"
+          className="h-8 w-[124px] shrink-0 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+        />
 
-        <div className="flex items-center gap-1.5 md:col-span-2">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="submit"
             disabled={submitting}
             title="Add Backlink"
-            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            aria-label="Add Backlink"
+            className="inline-flex h-8 items-center justify-center gap-1 rounded-md bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
           >
             {submitting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             ) : (
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            Add
           </button>
           <button
             type="button"
             onClick={onOpenBulk}
-            title="Bulk Import (Projects, Targets, or Backlinks)"
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            title="Bulk Import (Projects, Targets, Backlinks)"
+            aria-label="Bulk Import"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
           >
             <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
-            Bulk
           </button>
         </div>
       </form>
@@ -264,7 +242,7 @@ export function QuickAddBar({ meta, onAdded, onOpenBulk }: QuickAddBarProps) {
       {feedback && (
         <div
           role="status"
-          className={`mt-2 rounded-md px-2.5 py-1 text-xs font-medium ${
+          className={`mt-1.5 rounded px-2 py-0.5 text-[11px] font-medium ${
             feedback.type === "ok"
               ? "bg-emerald-50 text-emerald-700"
               : "bg-rose-50 text-rose-700"
