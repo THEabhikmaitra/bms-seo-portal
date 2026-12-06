@@ -3,7 +3,7 @@
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql)](https://www.postgresql.org/)
-[![License: Private/Internal](https://img.shields.io/badge/Deployment-Self--Hosted%20LAN%20%2F%20HTTPS-green)](#)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 **BMS SEO Portal** is a fast, self-hosted **Off-Page SEO, Link Building CRM, and Backlink QA Management Portal** built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL 17**.
 
@@ -26,6 +26,7 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 - [Daily Operations, Backups & Maintenance](#daily-operations-backups--maintenance)
 - [Environment Variables Reference (`.env`)](#environment-variables-reference-env)
 - [Troubleshooting FAQ](#troubleshooting-faq)
+- [License & Third-Party Notices](#license--third-party-notices)
 
 ---
 
@@ -369,3 +370,10 @@ npm test            # Runs unit tests in src/lib/*.test.ts (node:test via tsx)
 npx tsc --noEmit    # Strict TypeScript check
 npm run build       # Production Next.js build
 ```
+
+---
+
+## License & Third-Party Notices
+
+- **Project License:** **MIT License** — see [`LICENSE`](./LICENSE).
+- **Third-Party Open-Source Licenses:** All 27 direct dependencies (`MIT`, `MIT-0`, `ISC`, `BSD-3-Clause`, `Apache-2.0`) and all 322 installed npm packages, plus runtime notices (`Node.js` MIT, `PostgreSQL 17` PostgreSQL License, optional `Caddy` Apache-2.0), are listed in [`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md).
