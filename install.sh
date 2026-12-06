@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Abhik Maitra (https://theabhikmaitra.com)
 set -euo pipefail
 
 echo "=== BMS SEO Portal - Linux/macOS First-Time Installer ==="

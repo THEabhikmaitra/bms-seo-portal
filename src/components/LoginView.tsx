@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { shouldAutoFocusInput } from "@/lib/clipboard";
 import {
   CheckCircle2,
   Copy,
@@ -56,6 +57,13 @@ export function LoginView({ transportMode = "http" }: LoginViewProps) {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const otpInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (challenge && shouldAutoFocusInput()) {
+      otpInputRef.current?.focus();
+    }
+  }, [challenge]);
 
   const captureGps = useCallback(() => {
     if (typeof window === "undefined" || !("geolocation" in navigator)) {
@@ -467,10 +475,10 @@ export function LoginView({ transportMode = "http" }: LoginViewProps) {
                 6-Digit Code {challenge.mode === "verify" && challenge.method === "totp" ? "or Backup Code" : ""}
               </label>
               <input
+                ref={otpInputRef}
                 id="otp-code"
                 type="text"
                 required
-                autoFocus
                 autoComplete="one-time-code"
                 value={otpCode}
                 onChange={(e) => setOtpCode(e.target.value)}

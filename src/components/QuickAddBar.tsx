@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
+  ClipboardPaste,
   FileUp,
   FolderKanban,
   Link2,
@@ -9,6 +11,7 @@ import {
   Plus,
   Target,
 } from "lucide-react";
+import { readClipboardText, shouldAutoFocusInput } from "@/lib/clipboard";
 import type { MetaPayload } from "@/lib/types";
 import { MultiTypePicker } from "./MultiTypePicker";
 import { SearchSelect, type SearchSelectOption } from "./SearchSelect";
@@ -52,6 +55,7 @@ export function QuickAddBar({
   const [backlinkTypeIds, setBacklinkTypeIds] = useState<number[]>([]);
   const [targetLinkId, setTargetLinkId] = useState<number>(0);
   const [publishedUrl, setPublishedUrl] = useState("");
+  const [pastedFlash, setPastedFlash] = useState(false);
   const [publishDate, setPublishDate] = useState(meta.today);
   const [submitting, setSubmitting] = useState(false);
 
@@ -237,7 +241,9 @@ export function QuickAddBar({
             setProjectId(next);
             writeCookie(COOKIE_PROJECT, String(next));
           }}
-          onSelectDone={() => typesBtnRef.current?.focus()}
+          onSelectDone={() => {
+            if (shouldAutoFocusInput()) typesBtnRef.current?.focus();
+          }}
         />
       </div>
 
@@ -251,7 +257,9 @@ export function QuickAddBar({
             setBacklinkTypeIds(nextIds);
             writeCookie(COOKIE_TYPES, nextIds.join(","));
           }}
-          onDone={() => targetBtnRef.current?.focus()}
+          onDone={() => {
+            if (shouldAutoFocusInput()) targetBtnRef.current?.focus();
+          }}
         />
       </div>
 
@@ -274,7 +282,9 @@ export function QuickAddBar({
           options={targetOptions}
           value={targetLinkId ? String(targetLinkId) : ""}
           onChange={(val) => setTargetLinkId(Number(val))}
-          onSelectDone={() => urlInputRef.current?.focus()}
+          onSelectDone={() => {
+            if (shouldAutoFocusInput()) urlInputRef.current?.focus();
+          }}
         />
       </div>
 
@@ -294,8 +304,41 @@ export function QuickAddBar({
           value={publishedUrl}
           onChange={(e) => handleUrlChange(e.target.value)}
           placeholder="https://site.com/post"
-          className="h-7 w-full rounded-md border border-slate-300 bg-white pl-7 pr-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+          className="h-7 w-full rounded-md border border-slate-300 bg-white pl-7 pr-7 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
         />
+        <button
+          type="button"
+          title="Paste URL from clipboard"
+          aria-label="Paste Published URL from clipboard"
+          onClick={async () => {
+            const clip = await readClipboardText();
+            if (clip === null) {
+              urlInputRef.current?.focus();
+              setFeedback({
+                type: "err",
+                text: "Clipboard blocked by browser — hold/right-click input to paste",
+              });
+              setTimeout(() => setFeedback(null), 3000);
+              return;
+            }
+            const trimmed = clip.trim();
+            if (!trimmed) {
+              setFeedback({ type: "err", text: "Clipboard is empty" });
+              setTimeout(() => setFeedback(null), 2000);
+              return;
+            }
+            handleUrlChange(trimmed);
+            setPastedFlash(true);
+            setTimeout(() => setPastedFlash(false), 1200);
+          }}
+          className="absolute right-0.5 top-0.5 inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        >
+          {pastedFlash ? (
+            <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+          ) : (
+            <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+        </button>
       </div>
 
       <input

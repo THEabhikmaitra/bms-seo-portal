@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Search } from "lucide-react";
+import { shouldAutoFocusInput } from "@/lib/clipboard";
 
 export interface SearchSelectOption {
   value: string;
@@ -85,6 +86,7 @@ export function SearchSelect({
       filtered.findIndex((o) => o.value === value)
     );
     setActiveIdx(idx);
+    if (!shouldAutoFocusInput()) return;
     const id = requestAnimationFrame(() => searchRef.current?.focus());
     return () => cancelAnimationFrame(id);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -109,7 +111,7 @@ export function SearchSelect({
     setQuery("");
     if (moveNext && onSelectDone) {
       onSelectDone();
-    } else {
+    } else if (shouldAutoFocusInput()) {
       triggerRef.current?.focus();
     }
   }
@@ -159,7 +161,7 @@ export function SearchSelect({
       e.preventDefault();
       setOpen(false);
       setQuery("");
-      triggerRef.current?.focus();
+      if (shouldAutoFocusInput()) triggerRef.current?.focus();
     } else if (e.key === "Tab") {
       setOpen(false);
       setQuery("");

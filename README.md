@@ -4,10 +4,23 @@
 
 [![CI](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/ci.yml/badge.svg)](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/codeql.yml/badge.svg)](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/codeql.yml)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue?logo=typescript)](https://www.typescriptlang.org/)
-[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql)](https://www.postgresql.org/)
+[![Release](https://img.shields.io/github/v/release/THEabhikmaitra/bms-seo-portal?label=Release)](https://github.com/THEabhikmaitra/bms-seo-portal/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+[![GitHub Stars](https://img.shields.io/github/stars/THEabhikmaitra/bms-seo-portal?style=flat)](https://github.com/THEabhikmaitra/bms-seo-portal/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/THEabhikmaitra/bms-seo-portal?style=flat)](https://github.com/THEabhikmaitra/bms-seo-portal/network/members)
+[![GitHub Issues](https://img.shields.io/github/issues/THEabhikmaitra/bms-seo-portal)](https://github.com/THEabhikmaitra/bms-seo-portal/issues)
+[![Last Commit](https://img.shields.io/github/last-commit/THEabhikmaitra/bms-seo-portal)](https://github.com/THEabhikmaitra/bms-seo-portal/commits/main)
+[![Node.js 20+](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Next.js 16](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)](https://nextjs.org/)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript 5.8](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Tailwind CSS 4](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Drizzle ORM](https://img.shields.io/badge/Drizzle%20ORM-0.45-C5F74F?logo=drizzle&logoColor=black)](https://orm.drizzle.team/)
+[![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](./Dockerfile)
+[![Offline LAN Ready](https://img.shields.io/badge/Offline%20LAN-Ready-10B981)](#100-offline--air-gapped-pc-installation-usb-transfer-guide)
+[![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-brightgreen.svg)](./CONTRIBUTING.md)
+[![Publisher](https://img.shields.io/badge/Publisher-Abhik%20Maitra-111827)](https://theabhikmaitra.com)
 
 **BMS SEO Portal** is a fast, self-hosted **Off-Page SEO, Link Building CRM, and Backlink QA Management Portal** built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL 17**.
 
@@ -333,7 +346,21 @@ When exposing BMS on the public internet with a domain name (e.g., `https://seo.
 ## Daily Operations, Backups & Maintenance
 
 - **Health Check Endpoint:** `GET http://localhost:3000/api/health` returns `200 {"status":"ok","db":"up","uptimeSeconds":...,"latencyMs":...}` (or `503` if PostgreSQL is unreachable).
-- **Database Backup (`pg_dump`):**
+- **1-Click Web UI JSON Snapshot:** Open **Admin Panel → Security & 2FA → Download JSON Snapshot** (`GET /api/admin/backup?download=1`) to pull all projects, backlinks, targets, domains, and non-credential user lists cleanly from your own server.
+- **Automated Database Backup Scripts (with 14-day rotation):**
+  ```powershell
+  # Windows PowerShell
+  powershell -ExecutionPolicy Bypass -File .\scripts\backup.ps1
+  ```
+  ```bash
+  # Linux / macOS
+  chmod +x scripts/backup.sh && ./scripts/backup.sh
+  ```
+- **Scripted Own-Server Data Pull (Excel / BI / Archive):**
+  ```powershell
+  .\scripts\pull-data.ps1 -AdminUser "your_admin" -AdminPassword "your_password"
+  ```
+- **Database Backup (`pg_dump`) Manual Command:**
   ```bash
   pg_dump -U bms -d bms_seo -F c -f bms_backup_$(date +%F).dump
   ```
@@ -341,11 +368,12 @@ When exposing BMS on the public internet with a domain name (e.g., `https://seo.
   ```bash
   pg_restore -U bms -d bms_seo --clean --if-exists bms_backup_YYYY-MM-DD.dump
   ```
-- **Updating BMS After `git pull`:**
+- **Safe Update After `git pull` (Preserves `.env` & PostgreSQL):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\update.ps1
+  ```
   ```bash
-  npm install
-  npm run build
-  # Restart your server process
+  chmod +x scripts/update.sh && ./scripts/update.sh
   ```
 
 ---
@@ -395,7 +423,9 @@ npm run build       # Production Next.js build
 
 ---
 
-## License & Third-Party Notices
+## Author, Publisher & License
 
+- **Creator & Publisher:** **Abhik Maitra** — [https://theabhikmaitra.com](https://theabhikmaitra.com) (`theabhikmaitra@gmail.com`)
+- **Attribution & Citation Files:** [`AUTHORS.md`](./AUTHORS.md), [`PUBLISHER.json`](./PUBLISHER.json), [`CITATION.cff`](./CITATION.cff), and [`.github/CODEOWNERS`](./.github/CODEOWNERS)
 - **Project License:** **MIT License** — see [`LICENSE`](./LICENSE).
 - **Third-Party Open-Source Licenses:** All 27 direct dependencies (`MIT`, `MIT-0`, `ISC`, `BSD-3-Clause`, `Apache-2.0`) and all 322 installed npm packages, plus runtime notices (`Node.js` MIT, `PostgreSQL 17` PostgreSQL License, optional `Caddy` Apache-2.0), are listed in [`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md).

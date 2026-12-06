@@ -1,0 +1,85 @@
+name: GitHub Analytics Archiver
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  archive-traffic:
+    name: Snapshot Repo Views, Clones & Stars
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect GitHub Repository & Traffic Metrics
+        id: metrics
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REPO="${GITHUB_REPOSITORY}"
+          REPO_JSON=$(gh api "repos/${REPO}")
+          VIEWS_JSON=$(gh api "repos/${REPO}/traffic/views" 2>/dev/null || echo '{"count":0,"uniques":0,"views":[]}')
+          CLONES_JSON=$(gh api "repos/${REPO}/traffic/clones" 2>/dev/null || echo '{"count":0,"uniques":0,"clones":[]}')
+          RELEASES_JSON=$(gh api "repos/${REPO}/releases" 2>/dev/null || echo '[]')
+
+          node -e '
+            const fs = require("fs");
+            const repo = JSON.parse(process.env.REPO_JSON || "{}");
+            const views = JSON.parse(process.env.VIEWS_JSON || "{}");
+            const clones = JSON.parse(process.env.CLONES_JSON || "{}");
+            const releases = JSON.parse(process.env.RELEASES_JSON || "[]");
+            const releaseDownloads = Array.isArray(releases)
+              ? releases.reduce((sum, r) => sum + (Array.isArray(r.assets) ? r.assets.reduce((s, a) => s + (a.download_count || 0), 0) : 0), 0)
+              : 0;
+            const snapshot = {
+              capturedAt: new Date().toISOString(),
+              stars: repo.stargazers_count || 0,
+              forks: repo.forks_count || 0,
+              watchers: repo.subscribers_count || 0,
+              openIssues: repo.open_issues_count || 0,
+              views14d: views.count || 0,
+              uniqueVisitors14d: views.uniques || 0,
+              clones14d: clones.count || 0,
+              uniqueCloners14d: clones.uniques || 0,
+              releaseDownloads,
+              dailyViews: views.views || [],
+              dailyClones: clones.clones || []
+            };
+            fs.writeFileSync("snapshot.json", JSON.stringify(snapshot, null, 2));
+            const md = [
+              "### GitHub Analytics Snapshot (" + snapshot.capturedAt.slice(0, 10) + ")",
+              "",
+              "| Metric | Value |",
+              "| --- | --- |",
+              "| Stars | " + snapshot.stars + " |",
+              "| Forks | " + snapshot.forks + " |",
+              "| Views (14d / Unique) | " + snapshot.views14d + " / " + snapshot.uniqueVisitors14d + " |",
+              "| Clones (14d / Unique) | " + snapshot.clones14d + " / " + snapshot.uniqueCloners14d + " |",
+              "| Release Asset Downloads | " + snapshot.releaseDownloads + " |",
+              ""
+            ].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+          ' REPO_JSON="${REPO_JSON}" VIEWS_JSON="${VIEWS_JSON}" CLONES_JSON="${CLONES_JSON}" RELEASES_JSON="${RELEASES_JSON}"
+
+      - name: Commit Snapshot to analytics Branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin analytics >/dev/null 2>&1; then
+            git fetch origin analytics
+            git checkout -B analytics origin/analytics
+          else
+            git checkout --orphan analytics
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          mkdir -p metrics
+          STAMP=$(date +%F)
+          cp snapshot.json "metrics/${STAMP}.json"
+          cp snapshot.json "metrics/latest.json"
+          git add metrics
+          git commit -m "chore(analytics): snapshot ${STAMP}" || exit 0
+          git push origin analytics

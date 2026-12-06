@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Loader2, Save } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import { Check, ClipboardPaste, Loader2, Save } from "lucide-react";
+import { readClipboardText } from "@/lib/clipboard";
 import type { BacklinkRow, MetaPayload, SessionUser } from "@/lib/types";
 import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
@@ -37,6 +38,8 @@ export function EditBacklinkModal({
   );
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pastedFlash, setPastedFlash] = useState(false);
+  const urlInputRef = useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     if (!row) return;
@@ -199,14 +202,46 @@ export function EditBacklinkModal({
             <label className="mb-1 block text-xs font-medium text-slate-700">
               Published URL
             </label>
-            <input
-              type="text"
-              required
-              spellCheck={false}
-              value={publishedUrl}
-              onChange={(e) => setPublishedUrl(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-            />
+            <div className="relative">
+              <input
+                ref={urlInputRef}
+                type="text"
+                required
+                spellCheck={false}
+                value={publishedUrl}
+                onChange={(e) => setPublishedUrl(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 pr-8 text-xs"
+              />
+              <button
+                type="button"
+                title="Paste URL from clipboard"
+                aria-label="Paste Published URL from clipboard"
+                onClick={async () => {
+                  const clip = await readClipboardText();
+                  if (clip === null) {
+                    urlInputRef.current?.focus();
+                    setErrorMsg("Clipboard blocked by browser — paste manually");
+                    return;
+                  }
+                  const trimmed = clip.trim();
+                  if (!trimmed) {
+                    setErrorMsg("Clipboard is empty");
+                    return;
+                  }
+                  setErrorMsg(null);
+                  setPublishedUrl(trimmed);
+                  setPastedFlash(true);
+                  setTimeout(() => setPastedFlash(false), 1200);
+                }}
+                className="absolute right-1 top-1 inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                {pastedFlash ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                ) : (
+                  <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2">

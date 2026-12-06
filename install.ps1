@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Abhik Maitra (https://theabhikmaitra.com)
 $ErrorActionPreference = "Stop"
 
 Write-Host "=== BMS SEO Portal - Windows First-Time Installer ===" -ForegroundColor Cyan

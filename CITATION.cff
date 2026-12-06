@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+title: "BMS SEO Portal"
+message: "If you use or deploy BMS SEO Portal, please cite it using this metadata."
+type: software
+authors:
+  - family-names: "Maitra"
+    given-names: "Abhik"
+    email: "theabhikmaitra@gmail.com"
+    website: "https://theabhikmaitra.com"
+repository-code: "https://github.com/THEabhikmaitra/bms-seo-portal"
+url: "https://theabhikmaitra.com"
+license: MIT
+version: "1.0.0"
+keywords:
+  - off-page-seo
+  - backlink-management
+  - link-building
+  - seo-portal
+  - nextjs
+  - postgresql

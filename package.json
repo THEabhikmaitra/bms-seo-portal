@@ -1,8 +1,31 @@
 {
   "name": "bms-seo-portal",
   "version": "1.0.0",
+  "description": "Self-hosted Off-Page SEO, Link Building CRM & Backlink QA Portal built with Next.js 16 and PostgreSQL 17.",
   "private": true,
   "license": "MIT",
+  "homepage": "https://theabhikmaitra.com",
+  "author": {
+    "name": "Abhik Maitra",
+    "email": "theabhikmaitra@gmail.com",
+    "url": "https://theabhikmaitra.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/THEabhikmaitra/bms-seo-portal.git"
+  },
+  "bugs": {
+    "url": "https://github.com/THEabhikmaitra/bms-seo-portal/issues"
+  },
+  "keywords": [
+    "seo",
+    "off-page-seo",
+    "backlink-management",
+    "link-building",
+    "seo-portal",
+    "nextjs",
+    "postgresql"
+  ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",

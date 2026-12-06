@@ -1,0 +1,9 @@
+# Core attribution, license, and governance files require maintainer approval on PRs
+/LICENSE                    @THEabhikmaitra
+/AUTHORS.md                 @THEabhikmaitra
+/CITATION.cff               @THEabhikmaitra
+/PUBLISHER.json             @THEabhikmaitra
+/THIRD_PARTY_LICENSES.md    @THEabhikmaitra
+/SECURITY.md                @THEabhikmaitra
+/package.json               @THEabhikmaitra
+/.github/                   @THEabhikmaitra

@@ -1,0 +1,20 @@
+{
+  "name": "BMS SEO Portal",
+  "slug": "bms-seo-portal",
+  "version": "1.0.0",
+  "license": "MIT",
+  "spdx": "MIT",
+  "author": {
+    "name": "Abhik Maitra",
+    "email": "theabhikmaitra@gmail.com",
+    "website": "https://theabhikmaitra.com",
+    "github": "https://github.com/THEabhikmaitra"
+  },
+  "publisher": {
+    "name": "Abhik Maitra",
+    "website": "https://theabhikmaitra.com"
+  },
+  "repository": "https://github.com/THEabhikmaitra/bms-seo-portal",
+  "documentation": "https://github.com/THEabhikmaitra/bms-seo-portal#readme",
+  "issues": "https://github.com/THEabhikmaitra/bms-seo-portal/issues"
+}
