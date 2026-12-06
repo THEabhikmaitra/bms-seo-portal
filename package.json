@@ -1,6 +1,6 @@
 {
   "name": "bms-seo-portal",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Self-hosted Off-Page SEO, Link Building CRM & Backlink QA Portal built with Next.js 16 and PostgreSQL 17.",
   "private": true,
   "license": "MIT",
@@ -29,6 +29,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "prestart": "node scripts/prestart.mjs",
     "start": "next start",
     "lint": "next lint",
     "db:push": "drizzle-kit push",

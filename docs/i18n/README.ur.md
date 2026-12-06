@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | **اردو** | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — سیلف ہوسٹڈ آف پیج SEO اور بیک لنک مینجمنٹ سسٹم
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — سیلف ہوسٹڈ آف پیج SEO اور بیک لنک مینجمنٹ سسٹم
 
 **BMS SEO Portal** ایک تیز، سیلف ہوسٹڈ **Off-Page SEO، لنک بلڈنگ CRM اور بیک لنک QA پورٹل** ہے جو **Next.js 16**، **TypeScript**، **Tailwind CSS**، **Drizzle ORM** اور **PostgreSQL 17** پر بنایا گیا ہے۔ یہ آپ کے اپنے کمپیوٹر یا آفس Wi-Fi/LAN پر **بغیر کسی ماہانہ SaaS فیس** اور **روزمرہ استعمال میں انٹرنیٹ کے بغیر** چلتا ہے۔
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDE**: **VS Code**، **Google Antigravity**، **Cursor**، **Windsurf**، **WebStorm** یا **Zed** میں `BMS` فولڈر کھولیں اور ٹرمینل میں `.\install.ps1` / `./install.sh` چلائیں۔
 - **AI ٹولز** (Antigravity، Cursor، Claude Code، Codex CLI، Gemini CLI، Copilot، Cline/Ollama آف لائن): مین `README.md` کا تیار پرامپٹ پیسٹ کریں۔
+
+## v1.1.0 انٹرپرائز اور سیکیورٹی خصوصیات
+
+- **360° RBAC گروپس اور DLP آڈٹ (`/admin`)**: ایڈمن کے مکمل کنٹرول میں ایمپلائی گروپس (پروجیکٹ/دن کی حدود، URL ماسکنگ + روزانہ Reveal کوٹہ، کاپی/سلیکشن/ایکسپورٹ کنٹرول، DLP آڈٹ لاگز، IP اور QR ڈیوائس لاک)۔
+- **1-کلک سیف اپڈیٹر (زیرو ڈیٹا لاس)**: حقیقی `%` پروگریس بار، اپڈیٹ سے پہلے آٹو بیک اپ (`backups/pre-update-*.json`)، `.next-staging` بلڈ، خودکار `prestart.mjs` ریکوری اور محفوظ ری اسٹارٹ۔
+- **ویب UI JSON بیک اپ / بحالی اور انکرپٹڈ کلاؤڈ**: مکمل PostgreSQL سنیپ شاٹ ڈاؤن لوڈ/بحالی اور AES-256 کلاؤڈ اپ لوڈ۔
+- **PWA اور آٹو ڈیسک ٹاپ ایپ انسٹالر**: Windows (`.cmd`)، macOS (`.command`) اور Linux (`.desktop`) کے لیے کسٹم SVG لوگو اور favicon کے ساتھ ایپ موڈ۔
 
 ## لائسنس
 

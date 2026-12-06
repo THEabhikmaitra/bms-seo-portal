@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | **हिन्दी** | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — सेल्फ-होस्टेड ऑफ-पेज SEO और बैकलिंक मैनेजमेंट सिस्टम
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — सेल्फ-होस्टेड ऑफ-पेज SEO और बैकलिंक मैनेजमेंट सिस्टम
 
 **BMS SEO Portal** एक तेज़, सेल्फ-होस्टेड **Off-Page SEO, Link Building CRM और Backlink QA पोर्टल** है, जो **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM** और **PostgreSQL 17** पर बना है। यह आपके अपने कंप्यूटर या ऑफिस Wi-Fi/LAN पर **बिना किसी बाहरी SaaS शुल्क** और **रोज़मर्रा के काम में बिना इंटरनेट** के चलता है।
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDE**: VS Code, Google Antigravity, Cursor, Windsurf, WebStorm या Zed में `BMS` फ़ोल्डर खोलें और टर्मिनल में `.\install.ps1` / `./install.sh` चलाएँ।
 - **AI टूल्स** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama): प्रॉम्प्ट दें — `.env` बनाएँ, PostgreSQL 17 शुरू करें, `npm install && npm test && npm run build && npm run start` चलाएँ और LAN URL दिखाएँ।
+
+## v1.1.0 एंटरप्राइज़ और सुरक्षा विशेषताएँ
+
+- **360° RBAC ग्रुप और DLP ऑडिट (`/admin`)**: एडमिन द्वारा पूर्णतः नियंत्रित कर्मचारी ग्रुप (प्रोजेक्ट/दिन सीमा, URL मास्किंग + दैनिक Reveal कोटा, कॉपी/चयन/एक्सपोर्ट नियंत्रण, DLP ऑडिट लॉग, IP और QR डिवाइस लॉक)।
+- **1-क्लिक सेफ़ अपडेटर (Zero Data Loss)**: वास्तविक `%` प्रोग्रेस बार, अपडेट से पहले ऑटो-बैकअप (`backups/pre-update-*.json`), `.next-staging` बिल्ड, ऑटो `prestart.mjs` रिकवरी और सुरक्षित रीस्टार्ट।
+- **वेब UI JSON बैकअप / रीस्टोर और एन्क्रिप्टेड क्लाउड**: पूर्ण PostgreSQL स्नैपशॉट डाउनलोड/रीस्टोर और AES-256 क्लाउड अपलोड।
+- **PWA और ऑटो डेस्कटॉप ऐप इंस्टॉलर**: Windows (`.cmd`), macOS (`.command`) और Linux (`.desktop`) के लिए कस्टम SVG लोगो व favicon के साथ ऐप मोड।
 
 ## लाइसेंस
 

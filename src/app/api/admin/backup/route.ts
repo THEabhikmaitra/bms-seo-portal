@@ -19,12 +19,18 @@ import { ensureSeeded, resetSeededCache } from "@/db/seed";
 import { requireAdmin } from "@/lib/auth";
 import { mapBackupId, restoreRequestSchema } from "@/lib/backup";
 import { getTodayDateString } from "@/lib/dates";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+
+  const rl = consumeRateLimit(`admin-backup-get:${auth.user.id}`, 20, 5 * 60_000);
+  if (!rl.allowed) {
+    return rateLimitResponse(rl);
+  }
 
   const { searchParams } = new URL(request.url);
   const isDownload = searchParams.get("download") === "1";
@@ -153,6 +159,11 @@ export async function POST(request: Request) {
       { error: "Forbidden: only the Primary Admin can restore backup snapshots." },
       { status: 403 }
     );
+  }
+
+  const rl = consumeRateLimit(`admin-backup-post:${auth.user.id}`, 10, 5 * 60_000);
+  if (!rl.allowed) {
+    return rateLimitResponse(rl);
   }
 
   let body: unknown;

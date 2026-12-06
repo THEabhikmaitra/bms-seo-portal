@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | **日本語** | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — セルフホスト型 オフページSEO・被リンク管理ポータル
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — セルフホスト型 オフページSEO・被リンク管理ポータル
 
 **BMS SEO Portal** は **Next.js 16**、**TypeScript**、**Tailwind CSS**、**Drizzle ORM**、**PostgreSQL 17** で構築されたセルフホスト型 **被リンクCRM・品質(QA)チェックポータル** です。社内PCやオフィスWi-Fi/LAN上で**外部SaaS費用ゼロ**・**日常運用はインターネット不要**で稼働します。
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDE**: **VS Code**、**Google Antigravity**、**Cursor**、**Windsurf**、**WebStorm**、**Zed** で `BMS` フォルダを開き、内蔵ターミナルから `.\install.ps1` / `./install.sh` を実行します。
 - **AIエージェント**: Antigravity、Cursor、Claude Code、Codex CLI、Gemini CLI、GitHub Copilot、Cline / Continue + ローカル **Ollama** にメイン `README.md` のワンショットプロンプトを渡せます。
+
+## v1.1.0 エンタープライズ＆セキュリティ機能
+
+- **360° RBACグループ & DLP監査 (`/admin`)**: 管理者完全制御の従業員グループ（プロジェクト/日数制限、URLマスク＋日次Reveal上限、コピー/選択/エクスポート制御、DLP監査ログ、IP/QRデバイスロック）。
+- **ワンクリック安全アップデータ (データ損失ゼロ)**: リアルタイム `%` 進捗バー、更新前自動バックアップ (`backups/pre-update-*.json`)、`.next-staging` ビルド、`prestart.mjs` 自動復旧、安全再起動。
+- **Web UI JSONバックアップ・復元 & 暗号化クラウド**: PostgreSQL全量スナップショット出力・復元、AES-256暗号化クラウドアップロード。
+- **PWA & 自動デスクトップアプリ導入**: Windows (`.cmd`)・macOS (`.command`)・Linux (`.desktop`) 向け専用SVGロゴ＆Favicon付きランチャー。
 
 ## ライセンス
 

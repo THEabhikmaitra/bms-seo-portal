@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | **简体中文**
 
-# BMS SEO Portal — 自托管站外 SEO 与外链管理系统
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — 自托管站外 SEO 与外链管理系统
 
 **BMS SEO Portal** 是一个基于 **Next.js 16**、**TypeScript**、**Tailwind CSS**、**Drizzle ORM** 与 **PostgreSQL 17** 构建的自托管 **外链建设 CRM 与反向链接 QA 门户系统**。支持直接部署在本地电脑或办公室 Wi-Fi/局域网中，**无需外部 SaaS 订阅费用**，**日常使用完全不依赖互联网**。
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDE**：在 **VS Code**、**Google Antigravity**、**Cursor**、**Windsurf**、**WebStorm** 或 **Zed** 中打开 `BMS` 文件夹，在集成终端执行 `.\install.ps1` 或 `./install.sh`。
 - **AI 工具**（Antigravity、Cursor、Claude Code、Codex CLI、Gemini CLI、GitHub Copilot、Cline / Continue + 本地离线 **Ollama**）：直接粘贴英文主 `README.md` 中的一键提示词即可自动完成配置与启动。
+
+## v1.1.0 企业级与安全特性
+
+- **360° RBAC 分组与 DLP 审计 (`/admin`)**：完全由管理员控制的员工分组（项目/天数范围、URL 脱敏 + 每日查看配额、禁用复制/选中/导出、DLP 审计日志、IP 与二维码设备锁定）。
+- **一键安全更新（零数据丢失）**：实时 `%` 进度条、更新前自动备份 (`backups/pre-update-*.json`)、`.next-staging` 暂存构建、`prestart.mjs` 自动恢复与安全重启。
+- **Web 界面 JSON 备份/恢复与加密云上传**：完整 PostgreSQL 快照下载、事务级恢复及 AES-256 加密云备份上传。
+- **PWA 与跨平台桌面应用安装器**：支持 Windows (`.cmd`)、macOS (`.command`) 与 Linux (`.desktop`) 一键启动，配备专属 SVG 图标与 Favicon。
 
 ## 开源协议
 

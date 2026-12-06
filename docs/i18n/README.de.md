@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | **Deutsch** | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink-Verwaltung
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink-Verwaltung
 
 **BMS SEO Portal** ist ein selbst gehostetes **Linkbuilding-CRM und Backlink-QA-Portal** auf Basis von **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM** und **PostgreSQL 17**. Läuft lokal auf Ihrem PC oder im Büro-WLAN/LAN — **ohne laufende SaaS-Kosten** und **im Alltag ohne Internetverbindung**.
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDEs**: Ordner `BMS` in **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm** oder **Zed** öffnen und `.\install.ps1` / `./install.sh` im Terminal ausführen.
 - **KI-Tools** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama offline): Setup-Prompt aus der englischen `README.md` einfügen.
+
+## Enterprise- & Sicherheitsfunktionen (v1.1.0)
+
+- **360°-RBAC-Gruppen & DLP-Audit (`/admin`)**: Vollständig vom Admin gesteuerte Mitarbeitergruppen (Projekt-/Tageslimits, URL-Maskierung + tägliches Reveal-Kontingent, Schutz vor Kopieren/Markieren/Export/DevTools, DLP-Audit-Logs, IP- & QR-Gerätebindung).
+- **1-Klick-Safe-Updater (Null Datenverlust)**: Echte `%`-Fortschrittsanzeige, automatisches Pre-Update-Backup (`backups/pre-update-*.json`), `.next-staging`-Build, automatische `prestart.mjs`-Wiederherstellung und sicherer Neustart.
+- **Web-UI JSON-Backup / Restore & verschlüsselte Cloud**: Vollständiger DB-Snapshot-Download, transaktionale Wiederherstellung und AES-256-Cloud-Upload.
+- **PWA & Auto-Desktop-App-Installer**: Ein-Klick-App-Launcher für Windows (`.cmd`), macOS (`.command`) und Linux (`.desktop`) inkl. eigenem SVG-Logo und Favicon.
 
 ## Lizenz
 

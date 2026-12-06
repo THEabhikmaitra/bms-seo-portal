@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   buildDesktopLauncher,
   type LauncherOs,
@@ -9,6 +10,11 @@ import {
 export async function GET(request: Request) {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
+
+  const rl = consumeRateLimit(`app-launcher:${auth.user.id}`, 20, 5 * 60_000);
+  if (!rl.allowed) {
+    return rateLimitResponse(rl, "Too many desktop launcher downloads. Wait a moment.");
+  }
 
   const { searchParams } = new URL(request.url);
   const osParam = (searchParams.get("os") || "windows").toLowerCase();

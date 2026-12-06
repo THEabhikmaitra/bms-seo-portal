@@ -437,16 +437,26 @@ export function startOneClickUpdate(adminUsername: string): UpdateJobState {
       // 5. Stage build into .next-staging without locking running server (95%)
       appendLog(job, 90, "Building staged production bundle...", "Compiling Next.js into .next-staging (portal stays online)...");
       fs.rmSync(path.join(rootDir, ".next-staging"), { recursive: true, force: true });
+      const tsconfigPath = path.join(rootDir, "tsconfig.json");
+      const originalTsconfig = fs.existsSync(tsconfigPath)
+        ? fs.readFileSync(tsconfigPath, "utf8")
+        : null;
       const nextBin = path.join(rootDir, "node_modules", "next", "dist", "bin", "next");
-      await execFileAsync(process.execPath, [nextBin, "build"], {
-        cwd: rootDir,
-        timeout: 300_000,
-        env: {
-          ...process.env,
-          NODE_ENV: "production",
-          NEXT_DIST_DIR: ".next-staging",
-        },
-      });
+      try {
+        await execFileAsync(process.execPath, [nextBin, "build"], {
+          cwd: rootDir,
+          timeout: 300_000,
+          env: {
+            ...process.env,
+            NODE_ENV: "production",
+            NEXT_DIST_DIR: ".next-staging",
+          },
+        });
+      } finally {
+        if (originalTsconfig !== null) {
+          fs.writeFileSync(tsconfigPath, originalTsconfig, "utf8");
+        }
+      }
 
       globalUpdater.bmsRemoteCheckCache = undefined;
       job.phase = "ready_to_restart";

@@ -29,8 +29,8 @@ npm run build       # Production Next.js build
 
 ## Coding & Security Guidelines
 
-- **Runtime compatibility**: Avoid adding heavy external runtime dependencies; keep LAN `http` and public `https` transport modes working cleanly.
-- **SSRF & HTML safety**: Validate all external fetches through `safeFetchPublicUrl` / `assertSafePublicUrl` in `src/lib/url.ts`.
+- **Runtime compatibility**: Avoid adding heavy external runtime dependencies; keep both LAN `http` and public `https` transport modes working cleanly. Never import `node:*` built-ins into client-bundled modules (such as `src/lib/rbac.ts`).
+- **RBAC & DLP controls**: Enforce all employee data protections (`maxPageSize`, `historyDaysLimit`, `maskUrls`, `strictProjectIsolation`, `canExport`, `allowedCidrs`, `sessionVersion`) on the server in API routes, not only in React UI.
+- **SSRF, Command & HTML safety**: Validate all external fetches via `safeFetchPublicUrl` (`src/lib/url.ts`), sanitize launcher origins via `validateLauncherOrigin` (`src/lib/launcher.ts`), and pass fixed argument arrays cleanly (`execFile`).
 - **Secrets at rest**: Always wrap stored credentials or TOTP secrets with `encryptSecret` / `decryptSecret` (`src/lib/crypto.ts`).
-- **Rate limits**: Keep brute-force protections intact on auth, setup, and public token routes (`src/lib/rate-limit.ts`).
-- **Database changes**: Update `src/db/schema.ts` and `src/db/bootstrap.ts` together so fresh `/setup` installs stay in sync.
+- **Database migrations**: Update `src/db/schema.ts`, `src/db/bootstrap.ts`, and `src/lib/rbac-server.ts` together so fresh `/setup` installs and existing upgrades stay in sync with zero data loss.

@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | **Español** | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — Portal Autoalojado de SEO Off-Page y Backlinks
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — Portal Autoalojado de SEO Off-Page y Backlinks
 
 **BMS SEO Portal** es un **CRM de Link Building y Portal de Control QA de Backlinks** autoalojado, construido con **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM** y **PostgreSQL 17**. Funciona en tu propio PC o red Wi-Fi/LAN **sin costos mensuales** y **sin depender de internet en el uso diario**.
 
@@ -55,6 +55,13 @@ Abre `http://localhost:3000/setup`:
 
 - **IDEs**: Abre la carpeta `BMS` en **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm** o **Zed** y ejecuta `.\install.ps1` / `./install.sh` en la terminal integrada.
 - **Asistentes IA** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama offline): Pídeles configurar `.env`, iniciar PostgreSQL 17, ejecutar `npm test && npm run build && npm run start` y verificar `/api/health`.
+
+## Funciones Enterprise y Seguridad (v1.1.0)
+
+- **Grupos RBAC 360° y Auditoría DLP (`/admin`)**: Grupos de empleados controlados por el administrador (límites de proyecto/días, enmascarado de URL + cuota diaria de revelado, control de copia/selección/exportación, registros DLP, bloqueo por IP y código QR).
+- **Actualizador Seguro en 1 Clic (Cero Pérdida de Datos)**: Barra de progreso real con `%`, respaldo automático previo (`backups/pre-update-*.json`), compilación en `.next-staging`, recuperación automática `prestart.mjs` y reinicio seguro.
+- **Respaldo/Restauración JSON en UI Web y Nube Cifrada**: Instantánea completa de PostgreSQL, restauración transaccional y subida cifrada con AES-256.
+- **PWA e Instalador Automático de App de Escritorio**: Lanzadores nativos para Windows (`.cmd`), macOS (`.command`) y Linux (`.desktop`) con logotipo SVG y favicon propios.
 
 ## Licencia
 

@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | **አማርኛ** | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — በራስ የሚስተናገድ Off-Page SEO እና የBacklink አስተዳደር ስርዓት
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — በራስ የሚስተናገድ Off-Page SEO እና የBacklink አስተዳደር ስርዓት
 
 **BMS SEO Portal** በ **Next.js 16**፣ **TypeScript**፣ **Tailwind CSS**፣ **Drizzle ORM** እና **PostgreSQL 17** የተገነባ ፈጣን፣ በራስ የሚስተናገድ **Link Building CRM እና የBacklink ጥራት መቆጣጠሪያ (QA)** ነው። በራስዎ ኮምፒውተር ወይም በቢሮ Wi-Fi/LAN ላይ **ያለምንም ወርሃዊ ክፍያ** እና **በዕለት ተዕለት ሥራ ያለ ኢንተርኔት** ይሰራል።
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDEs**: `BMS`ን በ**VS Code**፣ **Google Antigravity**፣ **Cursor**፣ **Windsurf**፣ **WebStorm** ወይም **Zed** ይክፈቱ እና `.\install.ps1` / `./install.sh` ያስኪዱ።
 - **AI መሳሪያዎች** (Antigravity፣ Cursor፣ Claude Code፣ Codex CLI፣ Gemini CLI፣ Copilot፣ Cline/Ollama ያለ ኢንተርኔት): ከዋናው `README.md` የተዘጋጀውን prompt ይቅዱ።
+
+## v1.1.0 ኢንተርፕራይዝ እና የደህንነት ባህሪያት
+
+- **360° RBAC ቡድኖች እና የDLP ኦዲት (`/admin`)**: በአስተዳዳሪ የሚቆጣጠሩ የሰራተኛ ቡድኖች (ፕሮጀክት/ቀን ወሰን፣ URL ማስክ + ዕለታዊ የReveal ኮታ፣ ቅጂ/ምርጫ/ኤክስፖርት ቁጥጥር፣ የDLP ኦዲት መዝገብ፣ IP/QR መሣሪያ መቆለፊያ)።
+- **1-ጠቅታ ደህንነቱ የተጠበቀ ማዘመኛ (ዜሮ የውሂብ መጥፋት)**: በ`%` እድገት እና በተመዘገበ የውሂብ ምትኬ (`backups/pre-update-*.json`)፣ የደረጃ ግንባታ (`.next-staging`)፣ አውቶማቲክ `prestart.mjs` ማገገሚያ እና ደህንነቱ የተጠበቀ ዳግም ማስጀመር።
+- **ድር UI JSON ምትኬ / እነበረበት መመለስ እና የተመሰጠረ ደመና**: ሙሉ ዳታቤዝ ማውረድ/መመለስ + AES-256 የምትኬ ስቀላዎች።
+- **PWA እና ራስ-ሰር የዴስክቶፕ መተግበሪያ መጫኛ**: ለWindows (`.cmd`)፣ macOS (`.command`) እና Linux (`.desktop`) ብጁ SVG አዶ እና favicon።
 
 ## ፈቃድ (License)
 

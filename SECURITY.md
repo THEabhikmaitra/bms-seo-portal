@@ -4,15 +4,20 @@
 
 | Version | Supported |
 | --- | --- |
-| `main` / `1.x` | Supported |
+| `main` / `1.1.x` | Supported |
 
-## Built-In Production Security Controls
+## Built-In Enterprise Security & Anti-Exfiltration Controls
 
-- **Session Auth**: HMAC-SHA256 JWT stored in `HttpOnly`, `SameSite=Lax` cookies; production mode strictly requires a non-placeholder `JWT_SECRET` (`>= 32` characters).
-- **At-Rest Encryption**: AES-256-GCM (`enc:v1:`) encryption for stored SMTP credentials and user TOTP secrets.
-- **Rate Limiting**: In-memory bounded sliding/fixed-window rate limiting returning `429 Retry-After` on authentication, 2FA, setup, and public report token endpoints.
-- **HTTP Security Headers**: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`, and conditional `Strict-Transport-Security` when `BMS_TRANSPORT_MODE=https`.
-- **SSRF Protection**: Public URL validation & private/loopback IP blocking on backlink QA and metadata fetches.
+- **Session Auth**: HMAC-SHA256 JWT stored in `HttpOnly`, `SameSite=Lax` cookies; `NODE_ENV=production` strictly rejects missing, `<32` char, or placeholder `JWT_SECRET`.
+- **Instant Session Revocation & IP Binding**: Active JWTs carry `sv` (`users.session_version`) and login IP (`ip`). Primary Admin force-logout or automated scrape violations immediately invalidate existing sessions (`401`); optional `bindSessionToIp` locks cookies to login IP and `allowedCidrs` enforces network CIDR allowlists (`403`).
+- **360° Admin-Controlled Employee RBAC (`permission_groups` + overrides)**:
+  - Granular controls for `canExport`, `canBulkCopy`, `canCopyRow`, `canBulkImport`, `rankingScope` (`off`/`self_only`/`full`), `strictProjectIsolation`, `scopeDomainHints`, `maskUrls`, `maxPageSize`, `historyDaysLimit`, `readRateLimitPerMin`, `revealQuotaPerMin`, `watermarkEnabled`, `disablePrint`, and `autoRevokeOnScrape`.
+  - Masked URL reveal (`/api/backlinks/[id]/reveal`) is strictly quota-limited per minute and recorded in `data_audit_logs`.
+- **At-Rest Encryption**: AES-256-GCM (`enc:v1:`) encryption for stored SMTP credentials (`system_settings.smtp_pass`) and 2FA TOTP secrets (`users.totp_secret`).
+- **Rate Limiting**: Bounded sliding/fixed-window rate limiting (`429 Retry-After`) on authentication, 2FA, setup, public reports, employee list reads, URL reveals, backup downloads/restores, launcher generation, and admin updates.
+- **HTTP Security Headers**: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy` (including `worker-src 'self'` and `manifest-src 'self'`), and conditional `Strict-Transport-Security` when `BMS_TRANSPORT_MODE=https`.
+- **Safe Zero-Data-Loss Updates**: `/api/admin/update` is restricted to the Primary Admin (`isPrimaryAdmin`), creates an automatic pre-update database snapshot (`backups/`), builds into `.next-staging` without modifying `.env`, and executes only hardcoded fixed-argument child commands (`shell: false` for Node/Git).
+- **SSRF & XSS Protection**: Strict public URL validation (`assertSafePublicUrl` / `safeFetchPublicUrl`), private/loopback IP blocking, single-pass HTML entity decoding, and validated Desktop Launcher origin sanitization (`validateLauncherOrigin`).
 
 ## Reporting a Vulnerability
 

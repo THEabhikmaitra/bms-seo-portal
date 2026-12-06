@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | **Français** | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — Portail Auto-Hébergé de SEO Off-Page & Backlinks
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — Portail Auto-Hébergé de SEO Off-Page & Backlinks
 
 **BMS SEO Portal** est un **CRM de Netlinking et Portail QA Backlinks** auto-hébergé basé sur **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM** et **PostgreSQL 17**. Il fonctionne sur votre PC ou réseau Wi-Fi/LAN local **sans frais SaaS** et **sans connexion Internet requise au quotidien**.
 
@@ -55,6 +55,13 @@ Ouvrez `http://localhost:3000/setup` :
 
 - **IDE** : Ouvrez `BMS` dans **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm** ou **Zed** et lancez `.\install.ps1` / `./install.sh` dans le terminal intégré.
 - **Agents IA** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama hors ligne) : Utilisez le prompt fourni dans le `README.md` principal pour automatiser `.env`, PostgreSQL 17, les tests et le démarrage.
+
+## Fonctionnalités Enterprise & Sécurité (v1.1.0)
+
+- **Groupes RBAC 360° & Audit DLP (`/admin`)** : Groupes d'employés gérés par l'admin (limites projets/jours, masquage d'URL + quota quotidien de révélation, contrôle copie/sélection/export, journaux d'audit DLP, verrouillage IP et QR).
+- **Mise à jour sécurisée en 1 clic (Zéro perte de données)** : Barre de progression réelle en `%`, sauvegarde automatique (`backups/pre-update-*.json`), build `.next-staging`, reprise automatique `prestart.mjs` et redémarrage sûr.
+- **Sauvegarde/Restauration JSON Web & Cloud Chiffré** : Export complet PostgreSQL, restauration transactionnelle et envoi cloud chiffré AES-256.
+- **PWA & Installateur Bureau Automatique** : Lanceurs dédiés pour Windows (`.cmd`), macOS (`.command`) et Linux (`.desktop`) avec logo SVG et favicon personnalisés.
 
 ## Licence
 

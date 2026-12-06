@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   checkRemoteUpdate,
   getMaintenanceMessage,
@@ -45,6 +46,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+
+  const rl = consumeRateLimit(`admin-update:${auth.user.id}`, 20, 60_000);
+  if (!rl.allowed) {
+    return rateLimitResponse(rl);
+  }
 
   if (!auth.user.isPrimaryAdmin) {
     return NextResponse.json(

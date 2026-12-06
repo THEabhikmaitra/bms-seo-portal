@@ -3,7 +3,7 @@ import React from "react";
 export function PortalFooter() {
   return (
     <footer className="print:hidden border-t border-slate-200 bg-white/80 px-4 py-2 text-center text-[11px] text-slate-500">
-      <span>BMS SEO Portal v1.0.0</span>
+      <span>BMS SEO Portal v1.1.0</span>
       <span className="mx-1.5 text-slate-300">·</span>
       <a
         href="https://github.com/THEabhikmaitra/bms-seo-portal/blob/main/LICENSE"
