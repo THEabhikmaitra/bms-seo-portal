@@ -537,6 +537,14 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       </header>
 
       <main className="mx-auto max-w-[1600px] space-y-1 p-1">
+        {meta.maintenanceMessage && (
+          <div
+            role="status"
+            className="flex items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900"
+          >
+            <span>⚠ {meta.maintenanceMessage}</span>
+          </div>
+        )}
         {/* Single-Line Inline Filter + Sort + Count + Download Bar */}
         <search className="m-0 p-0">
           <section className="m-0 space-y-1 p-0">

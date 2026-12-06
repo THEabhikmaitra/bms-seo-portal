@@ -52,6 +52,7 @@ import { MultiTypePicker } from "./MultiTypePicker";
 import { SearchSelect } from "./SearchSelect";
 import { BmsLogo } from "./BmsLogo";
 import { TargetsProgressBar } from "./TargetsProgressBar";
+import { AdminUpdateCard } from "./AdminUpdateCard";
 import {
   AdminDlpLogsTab,
   AdminGroupsTab,
@@ -222,6 +223,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [dlpFilter, setDlpFilter] = useState("all");
   const [overrideTargetUser, setOverrideTargetUser] =
     useState<AdminUserRow | null>(null);
+  const [updateAvailableBadge, setUpdateAvailableBadge] = useState(false);
 
   // Master Data
   const [projectsList, setProjectsList] = useState<ProjectRow[]>([]);
@@ -1024,6 +1026,11 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           >
             <Shield className="h-3.5 w-3.5" />
             Security &amp; 2FA
+            {updateAvailableBadge && (
+              <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-slate-900">
+                Update
+              </span>
+            )}
           </button>
           {loading && (
             <Loader2 className="ml-2 h-4 w-4 animate-spin text-slate-400" />
@@ -1916,6 +1923,14 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                   />
                 </label>
               </div>
+            </div>
+
+            <div className="lg:col-span-2">
+              <AdminUpdateCard
+                isPrimaryAdmin={Boolean(securityData?.me?.isPrimaryAdmin)}
+                showBanner={showBanner}
+                onUpdateAvailableChange={setUpdateAvailableBadge}
+              />
             </div>
           </div>
         )}

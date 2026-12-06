@@ -18,6 +18,7 @@ import { getTodayDateString } from "@/lib/dates";
 import { ensureHttpWorkerStarted } from "@/lib/http-checker";
 import { toDomainIconSrc, toProjectIconSrc } from "@/lib/icon-url";
 import { ADMIN_FULL_PERMISSIONS } from "@/lib/rbac";
+import { getMaintenanceMessage } from "@/lib/updater";
 
 export async function GET(request: Request) {
   const auth = await requireAuth();
@@ -276,6 +277,7 @@ export async function GET(request: Request) {
     domainMappings: Array.from(domainTypeMap.values()),
     alertsCount: alertsCountRows[0]?.cnt ?? 0,
     permissions: perms,
+    maintenanceMessage: getMaintenanceMessage(),
   });
 
   const etag = `"${crypto.createHash("sha256").update(payloadJson).digest("hex")}"`;

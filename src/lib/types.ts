@@ -60,6 +60,7 @@ export interface MetaPayload {
   domainMappings?: DomainMappingItem[];
   alertsCount?: number;
   permissions?: EmployeePermissions;
+  maintenanceMessage?: string | null;
 }
 
 export interface BacklinkRow {
