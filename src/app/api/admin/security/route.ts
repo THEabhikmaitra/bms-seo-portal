@@ -7,6 +7,11 @@ import { systemSettings, users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { generateCaddyfileContent, upsertEnvFile } from "@/lib/env-writer";
+import {
+  getLanShareUrls,
+  normalizeShareOrigin,
+  resolveShareBaseUrl,
+} from "@/lib/network";
 import { getSystemSettings } from "@/lib/setup-state";
 import {
   buildOtpAuthUri,
@@ -88,6 +93,13 @@ export async function GET() {
       .limit(1),
   ]);
 
+  const lanUrls = getLanShareUrls();
+  const publicShareOrigin = normalizeShareOrigin(settings?.publicOrigin);
+  const recommendedShareOrigin = resolveShareBaseUrl({
+    publicOrigin: settings?.publicOrigin,
+    lanUrls,
+  });
+
   return NextResponse.json({
     settings: settings
       ? {
@@ -110,6 +122,9 @@ export async function GET() {
       : null,
     primaryAdmin: primaryAdmin || null,
     caddyfile: generateCaddyfileContent(settings?.publicOrigin),
+    lanUrls,
+    publicShareOrigin,
+    recommendedShareOrigin,
   });
 }
 

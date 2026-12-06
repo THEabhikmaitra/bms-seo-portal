@@ -63,6 +63,7 @@ interface MonthlySummary {
 interface AdminMonthlyReportsTabProps {
   defaultMonth: string;
   syncVersion?: number;
+  shareBaseOrigin?: string | null;
   onRefreshAll?: () => void;
   onJumpToBacklinks: (filter: BacklinksTableFilterSeed) => void;
   onNotify: (msg: string, isError?: boolean) => void;
@@ -71,6 +72,7 @@ interface AdminMonthlyReportsTabProps {
 export function AdminMonthlyReportsTab({
   defaultMonth,
   syncVersion = 0,
+  shareBaseOrigin = null,
   onRefreshAll,
   onJumpToBacklinks,
   onNotify,
@@ -193,7 +195,10 @@ export function AdminMonthlyReportsTab({
   function copyShareLink(row: MonthlyProjectRow) {
     const path = buildSafeReportPath(row.reportToken);
     if (!path) return;
-    const url = `${window.location.origin}${path}`;
+    const base =
+      (shareBaseOrigin && shareBaseOrigin.trim().replace(/\/+$/, "")) ||
+      window.location.origin;
+    const url = `${base}${path}`;
     void navigator.clipboard.writeText(url);
     setCopiedId(row.id);
     setTimeout(() => setCopiedId((prev) => (prev === row.id ? null : prev)), 1800);

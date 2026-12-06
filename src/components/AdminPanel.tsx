@@ -159,6 +159,9 @@ interface SecurityData {
     twoFactorEnabled: boolean;
   } | null;
   caddyfile: string;
+  lanUrls?: { name: string; ip: string; url: string }[];
+  publicShareOrigin?: string | null;
+  recommendedShareOrigin?: string;
 }
 
 interface AdminPanelProps {
@@ -360,6 +363,16 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     if (!tProjId) return targetLinksList;
     return targetLinksList.filter((tl) => tl.projectId === Number(tProjId));
   }, [targetLinksList, tProjId]);
+
+  const [copiedShareUrl, setCopiedShareUrl] = useState<string | null>(null);
+
+  function copyShareUrl(url: string) {
+    if (!url) return;
+    void navigator.clipboard.writeText(url);
+    setCopiedShareUrl(url);
+    showBanner("ok", `Copied share link: ${url}`);
+    setTimeout(() => setCopiedShareUrl((prev) => (prev === url ? null : prev)), 1800);
+  }
 
   // Handlers
   async function handleCreateUser(e: React.FormEvent) {
@@ -923,6 +936,61 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           )}
         </div>
 
+        {(securityData?.publicShareOrigin || (securityData?.lanUrls?.length ?? 0) > 0) && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-1.5 text-xs">
+            <span className="inline-flex items-center gap-1 font-semibold text-indigo-900">
+              <Globe className="h-3.5 w-3.5 text-indigo-600" />
+              Share Portal Links:
+            </span>
+            {securityData?.publicShareOrigin && (
+              <button
+                type="button"
+                onClick={() => copyShareUrl(securityData.publicShareOrigin!)}
+                title="Copy configured Public Origin / IP share link"
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-800 hover:bg-emerald-50"
+              >
+                <span className="font-sans text-[10px] font-bold uppercase text-emerald-600">
+                  Public
+                </span>
+                {securityData.publicShareOrigin}
+                {copiedShareUrl === securityData.publicShareOrigin ? (
+                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3 w-3 text-slate-400" />
+                )}
+              </button>
+            )}
+            {securityData?.lanUrls?.slice(0, 2).map((ep) => (
+              <button
+                key={ep.ip}
+                type="button"
+                onClick={() => copyShareUrl(ep.url)}
+                title={`Copy ${ep.name} LAN IP share link`}
+                className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-indigo-900 hover:bg-indigo-100/60"
+              >
+                <span className="font-sans text-[10px] font-semibold uppercase text-indigo-600">
+                  {ep.name}
+                </span>
+                {ep.url}
+                {copiedShareUrl === ep.url ? (
+                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3 w-3 text-slate-400" />
+                )}
+              </button>
+            ))}
+            {!securityData?.publicShareOrigin && (
+              <button
+                type="button"
+                onClick={() => setTab("security")}
+                className="ml-auto text-[11px] font-medium text-indigo-700 underline-offset-2 hover:underline"
+              >
+                + Set Public IP / Domain
+              </button>
+            )}
+          </div>
+        )}
+
         {/* TAB 1: BACKLINK TABLE (E2E ANALYTICS + ALL LINKS + TYPES/DOMAIN MAP) */}
         {(tab === "backlinks" || tab === "projects") && !metaData && (
           <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white py-12 text-xs text-slate-500">
@@ -979,6 +1047,12 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           <AdminMonthlyReportsTab
             defaultMonth={metaData?.today?.slice(0, 7) || new Date().toISOString().slice(0, 7)}
             syncVersion={syncVersion}
+            shareBaseOrigin={
+              securityData?.recommendedShareOrigin ||
+              securityData?.publicShareOrigin ||
+              securityData?.lanUrls?.[0]?.url ||
+              null
+            }
             onRefreshAll={() => void loadAll()}
             onJumpToBacklinks={(filter) => {
               setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
@@ -1268,9 +1342,75 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                   <input
                     value={secOrigin}
                     onChange={(e) => setSecOrigin(e.target.value)}
-                    placeholder="https://seo.internal"
+                    placeholder="https://seo.internal or http://<PUBLIC-IP>:3000"
                     className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                   />
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-950">
+                    <Link2 className="h-3.5 w-3.5 text-indigo-600" />
+                    Direct Share Links (LAN &amp; Public Origin)
+                  </span>
+                  <span className="text-[10px] text-slate-500">
+                    Used by team &amp; Client Report URL copy
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {securityData?.publicShareOrigin ? (
+                    <div className="flex items-center justify-between gap-2 rounded border border-emerald-200 bg-white px-2.5 py-1.5 text-xs">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
+                          Public
+                        </span>
+                        <span className="truncate font-mono text-[11px] text-slate-800">
+                          {securityData.publicShareOrigin}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyShareUrl(securityData.publicShareOrigin!)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Copy className="h-3 w-3" />
+                        {copiedShareUrl === securityData.publicShareOrigin ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-600">
+                      For internet sharing outside office Wi-Fi, enter your router public IP (e.g.{" "}
+                      <code className="rounded bg-white px-1 py-0.5 font-mono text-[10px]">
+                        http://YOUR-PUBLIC-IP:3000
+                      </code>
+                      ) or domain above and save.
+                    </p>
+                  )}
+
+                  {securityData?.lanUrls?.map((ep) => (
+                    <div
+                      key={ep.ip}
+                      className="flex items-center justify-between gap-2 rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-indigo-700">
+                          LAN · {ep.name}
+                        </span>
+                        <span className="truncate font-mono text-[11px] text-slate-800">
+                          {ep.url}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyShareUrl(ep.url)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Copy className="h-3 w-3" />
+                        {copiedShareUrl === ep.url ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  ))}
                 </div>
               </div>
 
