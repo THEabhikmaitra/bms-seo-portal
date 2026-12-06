@@ -1,6 +1,6 @@
 [English](../../README.md) | **বাংলা** | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — সেল্ফ-হোস্টেড অফ-পেজ SEO এবং ব্যাকলিংক ম্যানেজমেন্ট সিস্টেম
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — সেল্ফ-হোস্টেড অফ-পেজ SEO এবং ব্যাকলিংক ম্যানেজমেন্ট সিস্টেম
 
 **BMS SEO Portal** একটি দ্রুত, সেল্ফ-হোস্টেড **Off-Page SEO, Link Building CRM এবং Backlink QA পোর্টাল**, যা **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM** এবং **PostgreSQL 17** দিয়ে তৈরি। এটি আপনার নিজের কম্পিউটার বা অফিস Wi-Fi/LAN নেটওয়ার্কে **কোনো মাসিক SaaS খরচ ছাড়াই** এবং **দৈনন্দিন কাজে ইন্টারনেট ছাড়াই** চলে।
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDE**: **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm** বা **Zed**-এ `BMS` ফোল্ডার খুলে টার্মিনাল থেকে `.\install.ps1` / `./install.sh` চালান।
 - **AI টুলস** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama অফলাইন): মূল `README.md`-এর রেডিমেড প্রম্পট পেস্ট করলেই AI নিজে সেটআপ ও চালু করে দেবে।
+
+## v1.1.0 এন্টারপ্রাইজ ও নিরাপত্তা বৈশিষ্ট্য
+
+- **৩৬০° RBAC গ্রুপ ও DLP অডিট (`/admin`)**: সম্পূর্ণ অ্যাডমিন-নিয়ন্ত্রিত কর্মী গ্রুপ (প্রজেক্ট/তারিখ সীমা, URL মাস্কিং + দৈনিক Reveal কোটা, কপি/সিলেকশন/এক্সপোর্ট ব্লক, DLP অডিট লগ, IP ও ব্রাউজার ডিভাইস লক)।
+- **১-ক্লিক সেফ আপডেটার (Zero Data Loss)**: রিয়েল `%` প্রগ্রেস বার, আপডেটের আগে অটো ব্যাকআপ (`backups/pre-update-*.json`), `.next-staging` বিল্ড, অটো `prestart.mjs` রিকভারি এবং নিরাপদ রিস্টার্ট।
+- **ওয়েব UI JSON ব্যাকআপ / রিস্টোর ও এনক্রিপ্টেড ক্লাউড**: এক ক্লিকে সম্পূর্ণ ডেটাবেজ ডাউনলোড/রিস্টোর ও AES-256 ক্লাউড ব্যাকআপ আপলোড।
+- **PWA ও অটো ডেস্কটপ অ্যাপ ইনস্টলার**: Windows (`.cmd`), macOS (`.command`) ও Linux (`.desktop`)-এর জন্য নিজস্ব ব্র্যান্ড SVG লোগো ও favicon সহ অ্যাপ মোড।
 
 ## লাইসেন্স
 

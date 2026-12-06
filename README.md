@@ -1,6 +1,6 @@
 **English** | [বাংলা](./docs/i18n/README.bn.md) | [हिन्दी](./docs/i18n/README.hi.md) | [اردو](./docs/i18n/README.ur.md) | [العربية](./docs/i18n/README.ar.md) | [Kiswahili](./docs/i18n/README.sw.md) | [Hausa](./docs/i18n/README.ha.md) | [Yorùbá](./docs/i18n/README.yo.md) | [አማርኛ](./docs/i18n/README.am.md) | [Español](./docs/i18n/README.es.md) | [Français](./docs/i18n/README.fr.md) | [Deutsch](./docs/i18n/README.de.md) | [Português](./docs/i18n/README.pt-BR.md) | [日本語](./docs/i18n/README.ja.md) | [简体中文](./docs/i18n/README.zh-CN.md)
 
-# BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink Management System
+# <img src="./public/logo.svg" alt="BMS SEO Portal Logo" width="36" height="36" align="center" /> BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink Management System
 
 [![CI](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/ci.yml/badge.svg)](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/codeql.yml/badge.svg)](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/codeql.yml)
@@ -18,6 +18,8 @@
 [![Tailwind CSS 4](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Drizzle ORM](https://img.shields.io/badge/Drizzle%20ORM-0.45-C5F74F?logo=drizzle&logoColor=black)](https://orm.drizzle.team/)
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](./Dockerfile)
+[![PWA & Desktop](https://img.shields.io/badge/Desktop%20App-Win%20%7C%20Mac%20%7C%20Linux-8B5CF6)](#-desktop-app--pwa-installation-windows-macos--linux)
+[![360 RBAC & DLP](https://img.shields.io/badge/Security-360%C2%B0%20RBAC%20%2B%20DLP-EF4444)](#-360-employee-data-protection-groups--dlp-audit)
 [![Offline LAN Ready](https://img.shields.io/badge/Offline%20LAN-Ready-10B981)](#100-offline--air-gapped-pc-installation-usb-transfer-guide)
 [![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-brightgreen.svg)](./CONTRIBUTING.md)
 [![Publisher](https://img.shields.io/badge/Publisher-Abhik%20Maitra-111827)](https://theabhikmaitra.com)
@@ -32,6 +34,8 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 
 - [Key Features](#key-features)
 - [Architecture & Tech Stack](#architecture--tech-stack)
+- [360° Employee Data Protection, Groups & DLP Audit](#360-employee-data-protection-groups--dlp-audit)
+- [Desktop App & PWA Installation (Windows, macOS & Linux)](#desktop-app--pwa-installation-windows-macos--linux)
 - [Quick Start for Beginners (Windows, macOS & Linux)](#quick-start-for-beginners-windows-macos--linux)
 - [Setup Using Any Code Editor / IDE](#setup-using-any-code-editor--ide)
 - [Setup Using AI Coding Assistants & CLI Agents](#setup-using-ai-coding-assistants--cli-agents)
@@ -49,15 +53,17 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 
 ## Key Features
 
-- **Workspace & Daily Link Log (`/`)**: Fast, low-bandwidth entry of off-page backlinks (`date`, `project`, `category`, `source URL`, `target URL`, `link type`, `notes`), bulk CSV/Excel paste import, and instant filtering across projects, domains, employees, and QA statuses.
+- **Workspace & Daily Link Log (`/`)**: Fast, low-bandwidth entry of off-page backlinks (`date`, `project`, `category`, `source URL`, `target URL`, `link type`, `notes`), 1-click **Paste URL** button with auto domain mapping, single-row/bulk tab-separated **Copy**, bulk CSV/Excel paste import, mobile auto-focus guard, and instant filtering across projects, domains, employees, and QA statuses.
 - **Automated Backlink QA & Lost-Link Detector**: Checks HTTP status codes, anchor text presence, `rel` attributes (`dofollow` / `nofollow` / `sponsored` / `ugc`), `noindex` meta tags, `robots.txt` blocks, canonical mismatches, lost links, and 1-click Google `site:` index checks.
-- **Employee Performance & Targets (`/ranking`)**: Working-day (Mon–Fri) target pacing, weekly / 1-month / 3-month / 6-month goals, and leaderboard stats.
+- **Employee Performance & Targets (`/ranking`)**: Working-day (Mon–Fri) target pacing, weekly / 1-month / 3-month / 6-month goals, and configurable scope (`off` / `self_only` / `full`).
 - **White-Label Client Reports (`/report/[token]`)**: Token-protected read-only project reports with CSV, Excel (`.xlsx`), and PDF export — plus Admin Monthly Reports builder.
-- **Unified Admin Console (`/admin`)**: Manage Backlinks, Projects, Monthly Reports, Employees, Link Categories, Audit Logs, and Security Settings in one panel.
-- **Enterprise-Grade Security**:
-  - Mandatory random `JWT_SECRET` enforcement in production (`HttpOnly`, `SameSite=Lax` JWT session cookies).
+- **Unified Admin Console (`/admin`)**: Manage Backlinks, Projects, Monthly Reports, Employees, **Permission Groups**, **DLP Audit Logs**, **JSON Backup & Restore**, **1-Click Portal Updates**, Link Categories, and Security Settings in one panel.
+- **PWA & Auto Desktop App**: Profile menu includes 1-click **Install Desktop App** (native Chrome/Edge PWA on `HTTPS`/`localhost` + auto-creating `.cmd` / `.command` / `.desktop` standalone window installer on LAN `HTTP`) with custom SVG/ICO brand logo & favicon.
+- **1-Click Zero-Data-Loss Updater**: Primary Admin updater with automatic pre-update DB snapshot, `git pull`, `npm install`, unit tests, staged `.next-staging` build with **real `%` progress bar**, live log, team maintenance notice, and zero-loss restart/refresh.
+- **Enterprise-Grade Security & Anti-Scraping**:
+  - Mandatory random `JWT_SECRET` enforcement in production (`HttpOnly`, `SameSite=Lax` JWT session cookies, session version revocation, optional IP-bound sessions).
   - **AES-256-GCM encryption at rest** (`enc:v1:`) for SMTP passwords and 2FA TOTP secrets.
-  - Built-in **sliding rate limiting** (`429 Retry-After`) on login, 2FA verification, `/setup`, and public report endpoints.
+  - Built-in **sliding rate limiting** (`429 Retry-After`) across auth, 2FA, setup, public reports, employee reads, URL reveals, backups, and updates.
   - **Offline 2FA TOTP Authenticator** (inline SVG QR code + single-use backup codes — works completely offline) and optional Email OTP via SMTP.
   - OWASP HTTP security headers (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, conditional `HSTS` in HTTPS mode).
   - PostgreSQL advisory lock (`pg_try_advisory_lock`) for safe multi-instance HTTP worker execution and `GET /api/health` readiness endpoint.
@@ -68,8 +74,10 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 
 | Layer | Technology |
 | --- | --- |
-| Frontend & API | Next.js 16 (App Router), React 19, TypeScript 5.8, Tailwind CSS v4 |
+| Frontend & PWA | Next.js 16 (App Router), React 19, TypeScript 5.8, Tailwind CSS v4, Web Manifest + Service Worker |
 | Database | PostgreSQL 17 (`pg` connection pool `max: 20` + Drizzle ORM) |
+| RBAC & Security | Permission Groups + Overrides (`rbac.ts`), AES-256-GCM (`crypto.ts`), Sliding Rate Limiter (`rate-limit.ts`), DLP Audit Logs |
+| Backup & Update | Safe JSON Snapshot Export/Restore (`/api/admin/backup`), `.next-staging` Updater (`updater.ts`), Prestart Promoter (`prestart.mjs`) |
 | Exports & Utilities | `exceljs`, `jspdf`, `jspdf-autotable`, `qrcode` (offline SVG), `jose`, `bcryptjs` |
 | Health Probe | `GET /api/health` (verifies live DB connectivity via `SELECT 1`) |
 
@@ -77,11 +85,41 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 flowchart LR
   LAN["Office Wi-Fi / LAN Users (HTTP :3000)"] --> NEXT["Next.js 16 Server"]
   CADDY["Optional Caddy HTTPS Proxy"] --> NEXT
-  NEXT --> AUTH["JWT + AES-256-GCM + Rate Limiter"]
-  AUTH --> PG["PostgreSQL 17 (Drizzle ORM + Advisory Lock)"]
+  NEXT --> AUTH["JWT + SessionVersion + IP/CIDR + AES-GCM + Rate Limiter"]
+  AUTH --> RBAC["Admin RBAC Groups + URL Masking + Reveal Quota + DLP Audit"]
+  RBAC --> PG["PostgreSQL 17 (Drizzle ORM + Advisory Lock)"]
+  NEXT --> UPD["1-Click Staged Updater (.next-staging + Auto Backup)"]
   NEXT --> WORKER["Background HTTP / Link QA Worker"]
   WORKER -->|"safeFetchPublicUrl"| WEB["Target Backlink Pages (Optional Internet)"]
 ```
+
+---
+
+## 360° Employee Data Protection, Groups & DLP Audit
+
+All employee data-protection controls are managed centrally by Administrators inside **Admin Panel → Team, Targets & GPS → Groups & Policies** and **DLP Security Audit**:
+
+| Control | Description |
+| --- | --- |
+| **Permission Groups + Overrides** | Seeded presets (*Standard (Locked Export)*, *Restricted / Intern*, *Senior SEO Analyst*), custom groups, and per-employee overrides (`Force Allow` / `Force Block` / `Inherit`). |
+| **Export & Copy Locks** | Server-side `403` lock on `/api/export` (`CSV`/`XLSX`/`PDF`), toggleable Bulk Copy (`Copy Rows` / `Copy URLs`), single-row Copy, and Bulk Import. |
+| **Anti-Scraping Quotas & Page Caps** | Per-group `Max Rows/Page` (`25`–`1000`), `History Days` lookback cap (`0` = all, or `N` days), per-minute `Read Rate Limit`, and optional **Auto-Logout on Scrape Burst** (`autoRevokeOnScrape`). |
+| **Masked URLs & Reveal Quota** | Hides full `publishedUrl` as `https://domain.com/••••xxxx` in API JSON and diff history; reveals full URL only on click via rate-limited `/api/backlinks/[id]/reveal` (`Reveal/min` + audit log). |
+| **Project & Domain Isolation** | Restrict employees to assigned projects only (`strictProjectIsolation`) and scope `/api/meta` domain hints (`scopeDomainHints`) so org-wide domains are never leaked. |
+| **Network Lock & Force Logout** | Enforce office/VPN IP CIDRs (`allowedCidrs`), lock session cookies to login IP (`bindSessionToIp`), and bump `users.session_version` in 1 click to log out compromised sessions instantly. |
+| **Browser Deterrents & DLP Logs** | Diagonal `@username · date` screen watermark, `select-none`, `@media print` blocking, and live `data_audit_logs` tracking blocked exports, rate spikes, reveals, and IP blocks. |
+
+---
+
+## Desktop App & PWA Installation (Windows, macOS & Linux)
+
+Employees and Admins can open BMS SEO Portal as a clean, standalone **Desktop Window** (no browser address bar or tabs) from their **Profile Menu → Install Desktop App**:
+
+- **HTTPS / `localhost`:** Triggers the browser's built-in 1-click **PWA Install** (`beforeinstallprompt` + offline-safe Service Worker that never caches `/api/*` auth or data routes).
+- **Local Wi-Fi / LAN HTTP (`http://192.168.x.x:3000`):** Browsers disallow silent JS PWA install over non-HTTPS LAN IPs, so clicking **Install Desktop App** automatically downloads a zero-setup native OS launcher (`/api/app-launcher`):
+  - **Windows (`BMS-Desktop-App.cmd`):** Double-click once to download the BMS `.ico` emblem, auto-create **Desktop** & **Start Menu** shortcuts (`BMS SEO Portal.lnk` launching Edge/Chrome `--app=`), and open the standalone app window immediately.
+  - **macOS (`BMS-Desktop-App.command`):** Double-click to create a `Desktop` standalone launcher opening Chrome/Edge `--app=`.
+  - **Linux (`bms-seo-portal.desktop`):** Double-click or copy into `~/.local/share/applications/` for your application launcher menu.
 
 ---
 
@@ -346,6 +384,12 @@ When exposing BMS on the public internet with a domain name (e.g., `https://seo.
 ## Daily Operations, Backups & Maintenance
 
 - **Health Check Endpoint:** `GET http://localhost:3000/api/health` returns `200 {"status":"ok","db":"up","uptimeSeconds":...,"latencyMs":...}` (or `503` if PostgreSQL is unreachable).
+- **1-Click In-App Portal Update (Zero Data Loss):** Primary Admin can open **Admin Panel → Security & 2FA → 1-Click Safe Update**:
+  1. Checks GitHub Releases & `main` for new updates (`Offline Mode` pauses auto remote checks cleanly).
+  2. Automatically creates a pre-update DB snapshot (`backups/pre-update-*.json` + `pg_dump` if available).
+  3. Pulls latest code (`git pull --ff-only`), installs dependencies (`--include=dev`), auto-syncs PostgreSQL schema (`IF NOT EXISTS`), runs all unit tests, and compiles into `.next-staging` with a **real `%` progress bar** while users stay online.
+  4. Prompts for **Restart Server Now** (swapping `.next-staging → .next` safely via `scripts/swap-restart.mjs` + `scripts/prestart.mjs`) and **Refresh Page Now** — `.env`, active JWT sessions, and PostgreSQL data stay 100% intact.
+  5. Optional **Team Maintenance Banner** alerts active employees before restarting.
 - **1-Click Web UI JSON Snapshot & Restore:** Open **Admin Panel → Security & 2FA** to **Download JSON Snapshot** (`GET /api/admin/backup?download=1`) or **Upload & Restore JSON** (`POST /api/admin/backup` in safe `Merge` or `Replace` mode — Primary Admin only).
 - **Encrypted Offsite Cloud / NAS / USB Upload (Never push DB backups to public GitHub):**
   ```powershell

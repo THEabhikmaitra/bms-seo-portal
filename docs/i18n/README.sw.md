@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | **Kiswahili** | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — Mfumo wa Kujisimamia wa Off-Page SEO na Usimamizi wa Backlinks
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — Mfumo wa Kujisimamia wa Off-Page SEO na Usimamizi wa Backlinks
 
 **BMS SEO Portal** ni **CRM ya Link Building na Mfumo wa Kukagua Ubora wa Backlinks (Backlink QA)** unaoweza kujipangia mwenyewe, ulioundwa kwa **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, na **PostgreSQL 17**. Unafanya kazi kwenye kompyuta yako au mtandao wa ofisi (Wi-Fi/LAN) **bila gharama za SaaS za nje** na **bila kuhitaji intaneti kwa matumizi ya kila siku**.
 
@@ -55,6 +55,13 @@ Fungua `http://localhost:3000/setup`:
 
 - **IDEs**: Fungua `BMS` katika **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm**, au **Zed** na endesha `.\install.ps1` / `./install.sh` kwenye terminal.
 - **Zana za AI** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama bila intaneti): Nakili na kubandika amri ya pamoja iliyo kwenye `README.md` kuu.
+
+## Vipengele vya Enterprise na Usalama (v1.1.0)
+
+- **Makundi ya RBAC 360° na Ukaguzi wa DLP (`/admin`)**: Makundi ya wafanyakazi yanayosimamiwa na Admin (mipaka ya miradi/siku, kuficha URL + kiwango cha kila siku cha kuona, kuzuia kunakili/kutoa data, kumbukumbu za DLP, kufunga IP na kifaa cha QR).
+- **Sasisho Salama kwa Bofya 1 (Hakuna Kupoteza Data)**: Maendeleo halisi ya `%`, nakala rudufu kabla ya kusasisha (`backups/pre-update-*.json`), ujenzi wa `.next-staging`, urejeshaji wa `prestart.mjs`, na kuwasha upya kwa usalama.
+- **Nakala Rudufu / Rejesha ya JSON mtandaoni na Wingu Lililosimbwa**: Hifadhi kamili ya PostgreSQL na kupakia kwa usimbaji fiche wa AES-256.
+- **PWA na Kisakinishi cha App ya Kompyuta**: Vizindua vya moja kwa moja vya Windows (`.cmd`), macOS (`.command`), na Linux (`.desktop`) vyenye nembo maalum ya SVG na favicon.
 
 ## Leseni
 

@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | **Hausa** | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — Tsarin Gudanar da Off-Page SEO da Backlinks na Kai-Tsaye
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — Tsarin Gudanar da Off-Page SEO da Backlinks na Kai-Tsaye
 
 **BMS SEO Portal** manhaja ce mai sauri don **Link Building CRM da Binciken Ingancin Backlinks (Backlink QA)** wacce aka gina da **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, da **PostgreSQL 17**. Tana aiki akan kwamfutarka ko hanyar sadarwar Wi-Fi/LAN ta ofis **ba tare da biyan kuɗin SaaS ba** kuma **ba tare da intanet ba a aikin yau da kullun**.
 
@@ -55,6 +55,13 @@ Buɗe `http://localhost:3000/setup`:
 
 - **IDEs**: Buɗe `BMS` a **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm**, ko **Zed** sannan ka gudanar da `.\install.ps1` / `./install.sh`.
 - **Kayan Aikin AI** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama ba tare da intanet ba): Manna umarnin AI daga babban `README.md`.
+
+## Fasalolin Enterprise da Tsaro (v1.1.0)
+
+- **Ƙungiyoyin RBAC 360° da Binciken DLP (`/admin`)**: Ƙungiyoyin ma'aikata ƙarƙashin ikon Admin (iyakar ayyuka/kwanaki, ɓoye URL + adadin buɗewa na kullum, hana kwafi/fitarwa, rajistar audit ta DLP, kulle IP da na'ura).
+- **Sabuntawa Mai Aminci cikin Dannawa 1 (Ba Tare da Asarar Bayanai Ba)**: Ci gaba da `%`, ajiyar bayanai ta atomatik kafin sabuntawa (`backups/pre-update-*.json`), ginin `.next-staging`, farfaɗowar `prestart.mjs`, da sake kunnawa cikin aminci.
+- **Ajiyar JSON / Dawo da Bayanai a Web UI & Gajimare Mai Rufi**: Cikakken ajiyar PostgreSQL da ɗorawa zuwa gajimare mai rufin AES-256.
+- **PWA da Mai Shigar da App na Kwamfuta**: Manhajar tebur don Windows (`.cmd`), macOS (`.command`) da Linux (`.desktop`) tare da tambarin SVG da favicon.
 
 ## Lasisi
 

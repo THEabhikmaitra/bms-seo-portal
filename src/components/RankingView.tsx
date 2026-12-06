@@ -13,6 +13,7 @@ import {
   User,
 } from "lucide-react";
 import type { ProjectItem } from "@/lib/types";
+import { BmsLogo } from "./BmsLogo";
 
 interface RankingRow {
   rank: number;
@@ -85,6 +86,7 @@ export function RankingView() {
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Portal
             </Link>
+            <BmsLogo size={24} className="rounded-md" />
             <Trophy className="h-4 w-4 text-amber-500" aria-hidden="true" />
             <h1 className="text-sm font-bold text-slate-900">Team Ranking</h1>
           </div>

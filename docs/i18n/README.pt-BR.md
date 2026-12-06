@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | **Português** | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — Sistema Auto-Hospedado de SEO Off-Page e Backlinks
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — Sistema Auto-Hospedado de SEO Off-Page e Backlinks
 
 **BMS SEO Portal** é um **CRM de Link Building e Portal de QA de Backlinks** auto-hospedado construído com **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM** e **PostgreSQL 17**. Roda localmente no seu PC ou rede Wi-Fi/LAN do escritório **sem taxas de SaaS** e **sem precisar de internet no uso diário**.
 
@@ -55,6 +55,13 @@ Acesse `http://localhost:3000/setup`:
 
 - **IDEs**: Abra a pasta `BMS` no **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm** ou **Zed** e rode `.\install.ps1` / `./install.sh` no terminal integrado.
 - **Assistentes de IA** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama offline): Cole o prompt único do `README.md` principal.
+
+## Recursos Enterprise e Segurança (v1.1.0)
+
+- **Grupos RBAC 360° e Auditoria DLP (`/admin`)**: Grupos de colaboradores geridos pelo admin (limites por projeto/dias, mascaramento de URL + cota diária de revelação, bloqueio de cópia/seleção/exportação, logs DLP, trava de IP e QR).
+- **Atualizador Seguro em 1 Clique (Zero Perda de Dados)**: Barra de progresso real em `%`, backup automático prévio (`backups/pre-update-*.json`), build em `.next-staging`, recuperação `prestart.mjs` e reinício seguro.
+- **Backup/Restauração JSON na UI Web e Nuvem Criptografada**: Snapshot completo do PostgreSQL, restauração transacional e envio criptografado AES-256.
+- **PWA e Instalador Automático Desktop**: Lançadores nativos para Windows (`.cmd`), macOS (`.command`) e Linux (`.desktop`) com logotipo SVG e favicon próprios.
 
 ## Licença
 

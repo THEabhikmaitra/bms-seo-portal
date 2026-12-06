@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | **العربية** | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — نظام مستضاف ذاتيًا لإدارة السيو الخارجي والروابط الخلفية (Backlinks)
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — نظام مستضاف ذاتيًا لإدارة السيو الخارجي والروابط الخلفية (Backlinks)
 
 **BMS SEO Portal** هو نظام **CRM لبناء الروابط وفحص جودة الباك لينك (Backlink QA)** مستضاف ذاتيًا، مبني باستخدام **Next.js 16** و **TypeScript** و **Tailwind CSS** و **Drizzle ORM** و **PostgreSQL 17**. يعمل على جهازك أو شبكة Wi-Fi/LAN الخاصة بالمكتب **بدون رسوم شهرية** و**بدون الحاجة للإنترنت في العمل اليومي**.
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDEs**: افتح مجلد `BMS` في **VS Code** أو **Google Antigravity** أو **Cursor** أو **Windsurf** أو **WebStorm** أو **Zed** وشغّل `.\install.ps1` / `./install.sh` من الطرفية المدمجة.
 - **أدوات الذكاء الاصطناعي** (Antigravity، Cursor، Claude Code، Codex CLI، Gemini CLI، Copilot، Cline/Ollama بدون إنترنت): الصق الأمر الموحد الموجود في `README.md` الرئيسي.
+
+## ميزات المؤسسات والأمان (v1.1.0)
+
+- **مجموعات الصلاحيات 360° وتدقيق منع تسرب البيانات DLP (`/admin`)**: مجموعات موظفين يتحكم بها المدير بالكامل (تقييد المشاريع والأيام، إخفاء الروابط مع حصة كشف يومية، منع النسخ/التحديد/التصدير، سجل تدقيق DLP، قفل الجلسة بالـ IP والرمز).
+- **تحديث آمن بنقرة واحدة (بدون فقدان للبيانات)**: شريط تقدم حقيقي بالـ `%`، نسخة احتياطية تلقائية قبل التحديث (`backups/pre-update-*.json`)، بناء مرحلي (`.next-staging`)، استعادة تلقائية عبر `prestart.mjs`، وإعادة تشغيل آمنة.
+- **نسخ احتياطي واستعادة JSON عبر الواجهة وسحابة مشفرة**: تصدير واستعادة كاملة لقاعدة البيانات مع تشفير AES-256 للنسخ السحابية.
+- **تطبيق ويب تقدمي PWA ومثبّت سطح مكتب تلقائي**: لنظام Windows (`.cmd`) و macOS (`.command`) و Linux (`.desktop`) مع شعار SVG مخصص و favicon.
 
 ## الرخصة
 

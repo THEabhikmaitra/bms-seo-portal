@@ -1,6 +1,6 @@
 [English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | **Yorùbá** | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
 
-# BMS SEO Portal — Ètò Ìṣàkóso Off-Page SEO àti Backlinks Aládàáni
+# <img src="../../public/logo.svg" alt="BMS SEO Portal Logo" width="28" height="28" align="center" /> BMS SEO Portal — Ètò Ìṣàkóso Off-Page SEO àti Backlinks Aládàáni
 
 **BMS SEO Portal** jẹ́ ètò **Link Building CRM àti Àyẹ̀wò Dídára Backlinks (Backlink QA)** tí a fi **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, àti **PostgreSQL 17** kọ́. Ó ń ṣiṣẹ́ lórí kọ̀mpútà rẹ tàbí nẹ́tiwọ́ọ̀kì Wi-Fi/LAN ọ́fíìsì **láìsí ìnáwó SaaS** àti **láì nílò ìkànnì ayélujára fún iṣẹ́ ojoojúmọ́**.
 
@@ -55,6 +55,13 @@ chmod +x install.sh && ./install.sh
 
 - **IDEs**: Ṣí `BMS` nínú **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm**, tàbí **Zed** kí o ṣiṣẹ́ `.\install.ps1` / `./install.sh`.
 - **Irinṣẹ́ AI** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama láìsí ayélujára): Lẹ̀ àṣẹ AI láti inú `README.md` àkọ́kọ́.
+
+## Àwọn Ẹ̀yà Enterprise àti Ààbò (v1.1.0)
+
+- **Àwọn Ẹgbẹ́ RBAC 360° àti Àyẹ̀wò DLP (`/admin`)**: Àwọn ẹgbẹ́ òṣìṣẹ́ lábẹ́ àṣẹ Admin (ìdíwọ̀n iṣẹ́/ọjọ́, ìbòjú URL + iye ìṣípayá ojoojúmọ́, dídènà ẹ̀dà/ìkójáde, ìwé àkọsílẹ̀ DLP, ìtìpa IP àti QR).
+- **Ìmúdójúìwọ̀n Ààbò ní Ìtẹ̀ 1 (Láìsí Àdánù Dátà)**: Ìlọsíwájú gidi ní `%`, àkójọ ìpamọ́ aládàáni (`backups/pre-update-*.json`), ìkọ́ `.next-staging`, ìmúpadàbọ̀sípò `prestart.mjs`, àti ìbẹ̀rẹ̀ tuntun láìléwu.
+- **Ìpamọ́ / Ìmúpadàbọ̀ JSON Web UI & Àwọsánmọ̀ Tí A Fipamọ́**: Àwòrán PostgreSQL kíkún àti ìgbejade AES-256 sí àwọsánmọ̀.
+- **PWA & Olùfi-sínú App Kọ̀mpútà Aládàáni**: Fún Windows (`.cmd`), macOS (`.command`), àti Linux (`.desktop`) pẹ̀lú àmì SVG àti favicon àdáni.
 
 ## Ìwé-àṣẹ
 

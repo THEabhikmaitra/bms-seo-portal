@@ -8,6 +8,13 @@ export const metadata: Metadata = {
   description:
     "Self-hosted Off-Page SEO & Backlink Management Portal published by Abhik Maitra (https://theabhikmaitra.com)",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "32x32" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
