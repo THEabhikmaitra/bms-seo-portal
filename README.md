@@ -1,21 +1,306 @@
-# BMS — Off-Page SEO & Backlink Management Portal
+# BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink Management System
 
-Ultra-fast, low-bandwidth internal Off-Page SEO & Backlink Management Portal built for 100+ concurrent users using Next.js (App Router), TypeScript, Tailwind CSS, Lucide Icons, and PostgreSQL 17 (`pg` pool `max: 20` + Drizzle ORM).
+[![Next.js 16](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue?logo=typescript)](https://www.typescriptlang.org/)
+[![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql)](https://www.postgresql.org/)
+[![License: Private/Internal](https://img.shields.io/badge/Deployment-Self--Hosted%20LAN%20%2F%20HTTPS-green)](#)
 
-## One-Command First-Time Install (GitHub Clone or Local Copy)
+**BMS SEO Portal** is a fast, self-hosted **Off-Page SEO, Link Building CRM, and Backlink QA Management Portal** built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL 17**.
 
-### Windows (PowerShell)
-```powershell
-.\install.ps1
+Designed for SEO agencies and in-house marketing teams (100+ concurrent team members), it works **100% on your own PC or office Wi-Fi/LAN** with **zero external SaaS fees** and **zero internet dependency for daily operations**.
+
+---
+
+## Table of Contents
+
+- [Key Features](#key-features)
+- [Architecture & Tech Stack](#architecture--tech-stack)
+- [Quick Start for Beginners (Windows, macOS & Linux)](#quick-start-for-beginners-windows-macos--linux)
+- [100% Offline / Air-Gapped PC Installation (USB Transfer Guide)](#100-offline--air-gapped-pc-installation-usb-transfer-guide)
+- [Step-by-Step First-Time Setup Wizard (`/setup`)](#step-by-step-first-time-setup-wizard-setup)
+- [Connecting Office Team Members Over Local Wi-Fi / LAN](#connecting-office-team-members-over-local-wi-fi--lan)
+- [Auto-Start After PC Reboot](#auto-start-after-pc-reboot)
+- [Optional Public HTTPS Deployment (Reverse Proxy)](#optional-public-https-deployment-reverse-proxy)
+- [Daily Operations, Backups & Maintenance](#daily-operations-backups--maintenance)
+- [Environment Variables Reference (`.env`)](#environment-variables-reference-env)
+- [Troubleshooting FAQ](#troubleshooting-faq)
+
+---
+
+## Key Features
+
+- **Workspace & Daily Link Log (`/`)**: Fast, low-bandwidth entry of off-page backlinks (`date`, `project`, `category`, `source URL`, `target URL`, `link type`, `notes`), bulk CSV/Excel paste import, and instant filtering across projects, domains, employees, and QA statuses.
+- **Automated Backlink QA & Lost-Link Detector**: Checks HTTP status codes, anchor text presence, `rel` attributes (`dofollow` / `nofollow` / `sponsored` / `ugc`), `noindex` meta tags, `robots.txt` blocks, canonical mismatches, lost links, and 1-click Google `site:` index checks.
+- **Employee Performance & Targets (`/ranking`)**: Working-day (Mon–Fri) target pacing, weekly / 1-month / 3-month / 6-month goals, and leaderboard stats.
+- **White-Label Client Reports (`/report/[token]`)**: Token-protected read-only project reports with CSV, Excel (`.xlsx`), and PDF export — plus Admin Monthly Reports builder.
+- **Unified Admin Console (`/admin`)**: Manage Backlinks, Projects, Monthly Reports, Employees, Link Categories, Audit Logs, and Security Settings in one panel.
+- **Enterprise-Grade Security**:
+  - Mandatory random `JWT_SECRET` enforcement in production (`HttpOnly`, `SameSite=Lax` JWT session cookies).
+  - **AES-256-GCM encryption at rest** (`enc:v1:`) for SMTP passwords and 2FA TOTP secrets.
+  - Built-in **sliding rate limiting** (`429 Retry-After`) on login, 2FA verification, `/setup`, and public report endpoints.
+  - **Offline 2FA TOTP Authenticator** (inline SVG QR code + single-use backup codes — works completely offline) and optional Email OTP via SMTP.
+  - OWASP HTTP security headers (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, conditional `HSTS` in HTTPS mode).
+  - PostgreSQL advisory lock (`pg_try_advisory_lock`) for safe multi-instance HTTP worker execution and `GET /api/health` readiness endpoint.
+
+---
+
+## Architecture & Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend & API | Next.js 16 (App Router), React 19, TypeScript 5.8, Tailwind CSS v4 |
+| Database | PostgreSQL 17 (`pg` connection pool `max: 20` + Drizzle ORM) |
+| Exports & Utilities | `exceljs`, `jspdf`, `jspdf-autotable`, `qrcode` (offline SVG), `jose`, `bcryptjs` |
+| Health Probe | `GET /api/health` (verifies live DB connectivity via `SELECT 1`) |
+
+---
+
+## Quick Start for Beginners (Windows, macOS & Linux)
+
+### What You Need Installed Once
+
+1. **Node.js 20 LTS or newer** — download from [nodejs.org](https://nodejs.org/).
+2. **PostgreSQL 17** — either:
+   - **Option A (Easiest):** Install **Docker Desktop**, OR
+   - **Option B (No Docker needed):** Install **PostgreSQL 17** directly (Windows installer from [enterprisedb.com](https://www.enterprisedb.com/downloads/postgres-postgresql-downloads) or `brew` / `apt`).
+
+---
+
+### Windows One-Command Install
+
+1. Open **PowerShell** inside the `BMS` project folder (right-click empty space in the folder -> **Open in Terminal**).
+2. Run:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install.ps1
+   ```
+   *(Using `-ExecutionPolicy Bypass` avoids Windows blocking local `.ps1` scripts.)*
+3. Wait until you see:
+   ```text
+   Ready! Starting server on http://localhost:3000
+   ```
+4. Leave that terminal window open and go to [Step-by-Step First-Time Setup Wizard](#step-by-step-first-time-setup-wizard-setup).
+
+---
+
+### Linux / macOS One-Command Install
+
+1. Open **Terminal** in the project directory:
+   ```bash
+   chmod +x install.sh && ./install.sh
+   ```
+2. Wait for:
+   ```text
+   Ready! Starting server on http://localhost:3000
+   ```
+
+> **What `install.ps1` / `install.sh` automatically does for you:**
+> - Copies `.env.example` to `.env` if missing.
+> - Generates a cryptographically strong 64-character `JWT_SECRET`.
+> - Starts PostgreSQL 17 (`bms_postgres17`) via `docker compose up -d` if Docker is installed.
+> - Installs npm dependencies, compiles TypeScript/Next.js production build (`npm run build`), and starts the production server (`npm run start`).
+
+---
+
+## 100% Offline / Air-Gapped PC Installation (USB Transfer Guide)
+
+Once BMS is installed, **daily portal operation requires ZERO internet**. If you want to deploy BMS on an **office computer that has no internet access at all**:
+
+1. **On any PC that has temporary internet** (your laptop or home PC):
+   - Clone or extract this repository into `C:\BMS` (or `/opt/bms`).
+   - Run `npm install` and `npm run build` once (this downloads `node_modules/` and builds `.next/`).
+   - Download the **Node.js 20+ installer** and **PostgreSQL 17 installer** (matching the target OS/architecture) into a USB folder.
+2. **On the completely offline target PC**:
+   - Install **Node.js 20+** and **PostgreSQL 17** from the USB installers (create/remember a Postgres user & password, or create database `bms_seo`).
+   - Copy the entire pre-built `BMS` folder (including `node_modules/` and `.next/`) to `C:\BMS`.
+   - Copy `.env.example` to `.env` and set:
+     - `HTTP_WORKER_ENABLED=false` *(prevents background worker from trying to fetch external websites while offline)*
+     - `JWT_SECRET=<any-64-char-random-string>`
+     - `BMS_TRANSPORT_MODE=http`
+   - Start PostgreSQL 17, then inside `C:\BMS` run:
+     ```powershell
+     npm.cmd run start
+     ```
+   - Open `http://localhost:3000/setup` in the offline browser — everything (UI, DB bootstrap, login, TOTP 2FA QR codes, CSV/Excel/PDF exports) runs **100% locally without internet**.
+
+---
+
+## Step-by-Step First-Time Setup Wizard (`/setup`)
+
+On the host PC, open **Chrome / Edge / Firefox** and visit:
+
+```text
+http://localhost:3000/setup
 ```
 
-### Linux / macOS
+Follow the 3 screens:
+
+1. **Step 1 — PostgreSQL 17 Connection**
+   - **If using Docker (`docker-compose.yml`):** Use Host `localhost`, Port `5432`, Database `bms_seo`, User `bms`, Password `bms_password`.
+   - **If using local PostgreSQL 17:** Enter your PostgreSQL username & password.
+   - Click **Test Connection** — BMS automatically creates the database, tables, indexes, and default link categories if they don't exist yet.
+2. **Step 2 — Transport Security Mode**
+   - Choose **`http` (Recommended for Office Wi-Fi / LAN)**: Works immediately over `http://192.168.x.x:3000` without SSL certificates, allows LAN fallback login when browsers disable Geolocation on non-HTTPS origins, and sets non-`Secure` cookies so logins persist over LAN HTTP.
+   - Choose **`https` (Internet / Domain Deployment)**: Enforces `Secure` cookies, mandatory GPS audit, HSTS headers, and generates a ready-to-use `Caddyfile`.
+3. **Step 3 — Primary Admin Account**
+   - Enter your permanent **Primary Admin Username** (cannot be renamed or deleted later) and a strong password.
+   - Click **Complete Setup** — BMS writes `.env`, generates a 64-char `JWT_SECRET` if needed, locks `/setup` permanently, and redirects you to `/login`.
+
+---
+
+## Connecting Office Team Members Over Local Wi-Fi / LAN
+
+**No app configuration is needed for LAN users** — `next start` automatically listens on all network interfaces (`0.0.0.0:3000`).
+
+### 1. Find Your Host PC's LAN URL
+
+Look at the terminal where `npm run start` is running; Next.js prints it automatically:
+
+```text
+▲ Next.js 16.5.0
+- Local:         http://localhost:3000
+- Network:       http://192.168.1.2:3000
+```
+
+Or check manually anytime:
+- **Windows:** Open Command Prompt / PowerShell → run `ipconfig` → look for **IPv4 Address** (e.g., `192.168.1.2`).
+- **Linux / macOS:** Run `hostname -I` or `ifconfig`.
+
+Share **`http://<YOUR-HOST-IPV4>:3000`** with everyone on the same Wi-Fi/office LAN!
+
+### 2. Allow Port `3000` in Windows / OS Firewall (1-Time Fix if LAN Devices Time Out)
+
+If `http://localhost:3000` works on the host PC, **but** phones or other office PCs see a timeout:
+
+- **Windows (Run PowerShell as Administrator):**
+  ```powershell
+  New-NetFirewallRule -DisplayName "BMS SEO Portal 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
+  ```
+- **Ubuntu / Debian (`ufw`):**
+  ```bash
+  sudo ufw allow 3000/tcp
+  ```
+
+### 3. Keep the Same IP Address After Router/PC Reboots (Recommended)
+
+Router DHCP may assign a new `192.168.x.x` IP after a reboot. To lock `http://192.168.1.2:3000` permanently:
+1. Log into your office Wi-Fi router (`192.168.0.1` or `192.168.1.1`).
+2. Open **DHCP Reservation / Static IP Binding**.
+3. Bind your host PC's MAC address to your chosen LAN IP (e.g., `192.168.1.2`).
+
+---
+
+## Auto-Start After PC Reboot
+
+Running `npm run start` inside a terminal window stops if you close the window or reboot the PC.
+
+### Windows (Without Internet — Built-in Task Scheduler)
+1. Open **Task Scheduler** → **Create Task**.
+2. Name: `BMS SEO Portal`, trigger: **At startup** (or **At log on**).
+3. Action: **Start a program** → Program: `cmd.exe`, Arguments:
+   ```text
+   /c cd /d C:\BMS && npm.cmd run start
+   ```
+   *(Make sure PostgreSQL Windows Service or Docker Desktop also starts automatically on boot.)*
+
+### Linux (`systemd`)
+Create `/etc/systemd/system/bms.service`:
+```ini
+[Unit]
+Description=BMS SEO Portal
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/bms
+ExecStart=/usr/bin/npm run start
+Restart=always
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target
+```
+Enable and start:
 ```bash
-chmod +x install.sh && ./install.sh
+sudo systemctl enable --now bms
 ```
 
-Then open **`http://localhost:3000/setup`** in your browser to complete the one-time setup wizard:
-1. **PostgreSQL Setup**: Test connection & auto-create DB/tables/indexes in one click (no manual SQL needed).
-2. **Security Mode**: Choose **HTTP** (LAN-friendly non-Secure cookies + fallback audit) or **HTTPS** (strict `Secure` cookies, mandatory GPS, downloadable `Caddyfile`).
-3. **Immutable Primary Admin**: Set your permanent Primary Admin ID & initial password (ID can never be changed or deleted; password is changeable from Admin Panel).
-4. **2FA (Optional)**: Enable offline **TOTP Authenticator** (inline SVG QR + 8 backup codes) and/or **Email OTP** (SMTP) from **Admin → Security, HTTPS & 2FA**.
+---
+
+## Optional Public HTTPS Deployment (Reverse Proxy)
+
+When exposing BMS on the public internet with a domain name (e.g., `https://seo.yourcompany.com`):
+
+1. Switch to **HTTPS** mode in **Admin Panel → Security, HTTPS & 2FA** (or during `/setup`) and set `Public Origin` to `https://seo.yourcompany.com`.
+2. Download the auto-generated `Caddyfile` right from the UI, or use:
+   ```caddyfile
+   seo.yourcompany.com {
+     reverse_proxy 127.0.0.1:3000
+   }
+   ```
+3. Run `caddy run` — Caddy handles Let's Encrypt TLS certificates automatically.
+4. *(If using Nginx or Cloudflare in front, ensure `X-Forwarded-For` and `X-Forwarded-Proto: https` headers are forwarded.)*
+
+---
+
+## Daily Operations, Backups & Maintenance
+
+- **Health Check Endpoint:** `GET http://localhost:3000/api/health` returns `200 {"status":"ok","db":"up","uptimeSeconds":...,"latencyMs":...}` (or `503` if PostgreSQL is unreachable).
+- **Database Backup (`pg_dump`):**
+  ```bash
+  pg_dump -U bms -d bms_seo -F c -f bms_backup_$(date +%F).dump
+  ```
+- **Database Restore (`pg_restore`):**
+  ```bash
+  pg_restore -U bms -d bms_seo --clean --if-exists bms_backup_YYYY-MM-DD.dump
+  ```
+- **Updating BMS After `git pull`:**
+  ```bash
+  npm install
+  npm run build
+  # Restart your server process
+  ```
+
+---
+
+## Environment Variables Reference (`.env`)
+
+| Variable | Default (`.env.example`) | Purpose |
+| --- | --- | --- |
+| `POSTGRES_USER` | `bms` | Docker Postgres username |
+| `POSTGRES_PASSWORD` | `bms_password` | Docker Postgres password |
+| `POSTGRES_DB` | `bms_seo` | Docker Postgres database name |
+| `POSTGRES_PORT` | `5432` | PostgreSQL port |
+| `DATABASE_URL` | `postgresql://bms:bms_password@localhost:5432/bms_seo` | Active DB connection string (managed by `/setup`) |
+| `JWT_SECRET` | *(auto-generated 64-hex)* | Signs session JWTs & derives AES-256-GCM key (`>=32` chars required in production) |
+| `ENCRYPTION_KEY` | *(optional, falls back to `JWT_SECRET`)* | Dedicated key source for AES-256-GCM secrets (`smtp_pass`, `totp_secret`) |
+| `BMS_TRANSPORT_MODE` | `http` | `http` (LAN) or `https` (enables HSTS + strict Secure cookies) |
+| `APP_TIMEZONE` | `UTC` | IANA timezone (e.g., `Asia/Kolkata`, `America/New_York`) for Today & Mon–Fri targets |
+| `HTTP_WORKER_ENABLED` | `true` | Set `false` for 100% air-gapped offline labs with no outbound internet |
+| `HTTP_WORKER_INTERVAL_MS` | `60000` | Background QA check interval (minimum `15000` ms) |
+| `HTTP_WORKER_BATCH_SIZE` | `10` | Links checked per worker tick (`http-checker.ts` defaults to `25` if unset) |
+| `HTTP_WORKER_TIMEOUT_MS` | `5000` | Timeout per remote HTTP check |
+
+---
+
+## Troubleshooting FAQ
+
+- **Other devices can't open `http://192.168.x.x:3000` (connection timed out):**
+  Windows Firewall is blocking port `3000`. Run the `New-NetFirewallRule` command in [Allow Port `3000`](#2-allow-port-3000-in-windows--os-firewall-1-time-fix-if-lan-devices-time-out).
+- **Login says `GPS location is mandatory in HTTPS mode` over LAN HTTP:**
+  Switch `transportMode` to `http` in **Admin → Security, HTTPS & 2FA** (or set `BMS_TRANSPORT_MODE=http` in `.env` and restart), because browsers disable `navigator.geolocation` on non-HTTPS LAN IPs.
+- **Database connection fails (`ECONNREFUSED 127.0.0.1:5432`):**
+  PostgreSQL 17 is not running. Start Docker Desktop (`docker compose up -d`) or start the Windows `postgresql-x64-17` service.
+- **`JWT_SECRET must be set to a unique >= 32 character secret in production`:**
+  Run `install.ps1` / `install.sh` or set a random 32+ character `JWT_SECRET` in `.env` (or re-run `/setup` on a fresh DB).
+- **Employee locked out due to 2FA device loss:**
+  Use one of the 8 single-use backup codes, or have an Admin temporarily toggle/reset 2FA from **Admin → Employees**.
+
+---
+
+## Verification & Tests
+
+```bash
+npm test            # Runs unit tests in src/lib/*.test.ts (node:test via tsx)
+npx tsc --noEmit    # Strict TypeScript check
+npm run build       # Production Next.js build
+```
