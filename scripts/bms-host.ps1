@@ -678,11 +678,10 @@ switch ($Action) {
     if (Start-BmsAll -Cfg $cfg) { exit 0 } else { exit 1 }
   }
   "stop" {
-    Stop-BmsServices -Cfg $cfg -MarkStopped
-    exit 0
+    if (Stop-BmsServices -Cfg $cfg -MarkStopped) { exit 0 } else { exit 1 }
   }
   "restart" {
-    Stop-BmsServices -Cfg $cfg -MarkStopped:$false
+    if (-not (Stop-BmsServices -Cfg $cfg -MarkStopped:$false)) { exit 1 }
     Start-Sleep -Milliseconds 700
     if (Start-BmsAll -Cfg $cfg) { exit 0 } else { exit 1 }
   }
