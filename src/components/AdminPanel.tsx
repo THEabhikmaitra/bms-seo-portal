@@ -21,7 +21,9 @@ import {
   Plus,
   RefreshCw,
   Shield,
+  ShieldAlert,
   ShieldCheck,
+  Sliders,
   Tag,
   Target,
   Trash2,
@@ -49,6 +51,13 @@ import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
 import { SearchSelect } from "./SearchSelect";
 import { TargetsProgressBar } from "./TargetsProgressBar";
+import {
+  AdminDlpLogsTab,
+  AdminGroupsTab,
+  AdminUserOverrideModal,
+  type DataAuditLogRow,
+  type PermissionGroupRow,
+} from "./AdminAccessControlTabs";
 
 interface AdminUserRow {
   id: number;
@@ -60,6 +69,9 @@ interface AdminUserRow {
   isActive: boolean;
   twoFactorEnabled: boolean;
   twoFactorMethod: "totp" | "email";
+  groupId?: number | null;
+  permissionOverrides?: Record<string, unknown> | null;
+  sessionVersion?: number;
   createdAt: string;
 }
 
@@ -173,9 +185,9 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [tab, setTab] = useState<
     "backlinks" | "projects" | "monthly" | "team" | "security"
   >("backlinks");
-  const [teamSubTab, setTeamSubTab] = useState<"users" | "targets" | "gps">(
-    "users"
-  );
+  const [teamSubTab, setTeamSubTab] = useState<
+    "users" | "groups" | "targets" | "gps" | "dlp"
+  >("users");
   const [loading, setLoading] = useState(false);
   const [syncVersion, setSyncVersion] = useState(0);
   const [banner, setBanner] = useState<{ type: "ok" | "err"; text: string } | null>(
@@ -201,9 +213,14 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   );
   const [resetPasswordVal, setResetPasswordVal] = useState("");
 
-  // GPS Logs
+  // GPS Logs & RBAC / DLP
   const [logs, setLogs] = useState<LoginLogRow[]>([]);
   const [logStatusFilter, setLogStatusFilter] = useState("all");
+  const [groupsList, setGroupsList] = useState<PermissionGroupRow[]>([]);
+  const [dlpLogs, setDlpLogs] = useState<DataAuditLogRow[]>([]);
+  const [dlpFilter, setDlpFilter] = useState("all");
+  const [overrideTargetUser, setOverrideTargetUser] =
+    useState<AdminUserRow | null>(null);
 
   // Master Data
   const [projectsList, setProjectsList] = useState<ProjectRow[]>([]);
@@ -281,18 +298,40 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [uRes, pRes, tyRes, tlRes, trRes, logRes, secRes, dmRes, metaRes] =
-        await Promise.all([
-          fetch("/api/admin/users"),
-          fetch("/api/admin/projects"),
-          fetch("/api/admin/types"),
-          fetch("/api/admin/target-links"),
-          fetch("/api/targets?list=true"),
-          fetch(`/api/admin/login-logs?status=${logStatusFilter}&limit=150`),
-          fetch("/api/admin/security"),
-          fetch("/api/admin/domains"),
-          fetch("/api/meta"),
-        ]);
+      const [
+        uRes,
+        pRes,
+        tyRes,
+        tlRes,
+        trRes,
+        logRes,
+        secRes,
+        dmRes,
+        metaRes,
+        grpRes,
+        dlpRes,
+      ] = await Promise.all([
+        fetch("/api/admin/users"),
+        fetch("/api/admin/projects"),
+        fetch("/api/admin/types"),
+        fetch("/api/admin/target-links"),
+        fetch("/api/targets?list=true"),
+        fetch(`/api/admin/login-logs?status=${logStatusFilter}&limit=150`),
+        fetch("/api/admin/security"),
+        fetch("/api/admin/domains"),
+        fetch("/api/meta"),
+        fetch("/api/admin/groups"),
+        fetch(`/api/admin/data-audit?eventType=${dlpFilter}&limit=150`),
+      ]);
+
+      if (grpRes.ok) {
+        const d = (await grpRes.json()) as { groups: PermissionGroupRow[] };
+        setGroupsList(d.groups);
+      }
+      if (dlpRes.ok) {
+        const d = (await dlpRes.json()) as { logs: DataAuditLogRow[] };
+        setDlpLogs(d.logs);
+      }
 
       if (metaRes.ok) {
         setMetaData((await metaRes.json()) as MetaPayload);
@@ -356,7 +395,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
       setLoading(false);
       setSyncVersion((v) => v + 1);
     }
-  }, [logStatusFilter, tlProjectId]);
+  }, [logStatusFilter, dlpFilter, tlProjectId]);
 
   useEffect(() => {
     void loadAll();
@@ -1134,6 +1173,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               </button>
               <button
                 type="button"
+                onClick={() => setTeamSubTab("groups")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition ${
+                  teamSubTab === "groups"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <Sliders className="h-3.5 w-3.5" />
+                Groups &amp; Policies ({groupsList.length})
+              </button>
+              <button
+                type="button"
                 onClick={() => setTeamSubTab("targets")}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition ${
                   teamSubTab === "targets"
@@ -1155,6 +1206,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               >
                 <MapPin className="h-3.5 w-3.5" />
                 GPS &amp; Login Audit ({logs.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTeamSubTab("dlp")}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-semibold transition ${
+                  teamSubTab === "dlp"
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <ShieldAlert className="h-3.5 w-3.5" />
+                DLP Security Audit ({dlpLogs.length})
               </button>
             </div>
           </div>
@@ -1328,6 +1391,20 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {u.role === "employee" && (
+                            <button
+                              type="button"
+                              onClick={() => setOverrideTargetUser(u)}
+                              title="Permission Group & Access Overrides"
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                            >
+                              <Sliders className="h-3 w-3" />
+                              Policy
+                              {u.permissionOverrides && Object.keys(u.permissionOverrides).length > 0
+                                ? "*"
+                                : ""}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -1840,6 +1917,26 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               </div>
             </div>
           </div>
+        )}
+
+        {/* SUB-TAB: PERMISSION GROUPS & POLICIES */}
+        {tab === "team" && teamSubTab === "groups" && (
+          <AdminGroupsTab
+            groups={groupsList}
+            users={usersList}
+            onChanged={() => void loadAll()}
+            showBanner={showBanner}
+          />
+        )}
+
+        {/* SUB-TAB: DLP SECURITY AUDIT */}
+        {tab === "team" && teamSubTab === "dlp" && (
+          <AdminDlpLogsTab
+            logs={dlpLogs}
+            eventFilter={dlpFilter}
+            onChangeFilter={setDlpFilter}
+            onRefresh={() => void loadAll()}
+          />
         )}
 
         {/* SUB-TAB: GPS & LOGIN AUDIT */}
@@ -2716,6 +2813,14 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </div>
         </form>
       </ModalDialog>
+
+      <AdminUserOverrideModal
+        user={overrideTargetUser}
+        groups={groupsList}
+        onClose={() => setOverrideTargetUser(null)}
+        onSaved={() => void loadAll()}
+        showBanner={showBanner}
+      />
 
       {/* Reset Password Modal */}
       <ModalDialog

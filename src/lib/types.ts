@@ -1,9 +1,14 @@
+import type { EmployeePermissions } from "./rbac";
+
 export interface SessionUser {
   id: number;
   username: string;
   displayName: string;
   role: "admin" | "employee";
+  isPrimaryAdmin?: boolean;
   loginAt?: string;
+  groupName?: string | null;
+  permissions?: EmployeePermissions;
 }
 
 export interface ProjectItem {
@@ -54,6 +59,7 @@ export interface MetaPayload {
   domains: string[];
   domainMappings?: DomainMappingItem[];
   alertsCount?: number;
+  permissions?: EmployeePermissions;
 }
 
 export interface BacklinkRow {
@@ -72,6 +78,7 @@ export interface BacklinkRow {
   targetLinkId: number;
   targetUrl: string;
   publishedUrl: string;
+  urlMasked?: boolean;
   backlinkDomain: string;
   domainFaviconData?: string | null;
   domainSiteName?: string | null;

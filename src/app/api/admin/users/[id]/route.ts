@@ -1,10 +1,34 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { requireAdmin } from "@/lib/auth";
+import { extractClientIp, requireAdmin } from "@/lib/auth";
+import { ensureRbacReady, logDataAuditEvent } from "@/lib/rbac-server";
+
+const overridesSchema = z
+  .object({
+    canExport: z.boolean().nullable().optional(),
+    canBulkCopy: z.boolean().nullable().optional(),
+    canCopyRow: z.boolean().nullable().optional(),
+    canBulkImport: z.boolean().nullable().optional(),
+    rankingScope: z.enum(["off", "self_only", "full"]).nullable().optional(),
+    strictProjectIsolation: z.boolean().nullable().optional(),
+    scopeDomainHints: z.boolean().nullable().optional(),
+    maskUrls: z.boolean().nullable().optional(),
+    maxPageSize: z.number().int().nullable().optional(),
+    historyDaysLimit: z.number().int().min(0).max(3650).nullable().optional(),
+    readRateLimitPerMin: z.number().int().min(0).max(1000).nullable().optional(),
+    revealQuotaPerMin: z.number().int().min(1).max(500).nullable().optional(),
+    watermarkEnabled: z.boolean().nullable().optional(),
+    disablePrint: z.boolean().nullable().optional(),
+    bindSessionToIp: z.boolean().nullable().optional(),
+    allowedCidrs: z.string().max(500).nullable().optional(),
+    autoRevokeOnScrape: z.boolean().nullable().optional(),
+  })
+  .nullable()
+  .optional();
 
 const updateUserSchema = z.object({
   username: z.string().optional(),
@@ -16,6 +40,9 @@ const updateUserSchema = z.object({
   twoFactorEnabled: z.boolean().optional(),
   twoFactorMethod: z.enum(["totp", "email"]).optional(),
   resetTwoFactor: z.boolean().optional(),
+  groupId: z.number().int().positive().nullable().optional(),
+  permissionOverrides: overridesSchema,
+  revokeSessions: z.boolean().optional(),
 });
 
 export async function PATCH(
@@ -24,6 +51,7 @@ export async function PATCH(
 ) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+  await ensureRbacReady();
 
   const { id: rawId } = await context.params;
   const id = Number(rawId);
@@ -106,6 +134,23 @@ export async function PATCH(
     updates.totpSecret = null;
     updates.backupCodes = null;
   }
+  if (parsed.data.groupId !== undefined) {
+    updates.groupId = parsed.data.groupId;
+  }
+  if (parsed.data.permissionOverrides !== undefined) {
+    if (parsed.data.permissionOverrides === null) {
+      updates.permissionOverrides = null;
+    } else {
+      const cleaned: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(parsed.data.permissionOverrides)) {
+        if (v !== undefined && v !== null) cleaned[k] = v;
+      }
+      updates.permissionOverrides = Object.keys(cleaned).length > 0 ? cleaned : null;
+    }
+  }
+  if (parsed.data.revokeSessions) {
+    updates.sessionVersion = sql`${users.sessionVersion} + 1`;
+  }
 
   const [updated] = await db
     .update(users)
@@ -121,8 +166,21 @@ export async function PATCH(
       isActive: users.isActive,
       twoFactorEnabled: users.twoFactorEnabled,
       twoFactorMethod: users.twoFactorMethod,
+      groupId: users.groupId,
+      permissionOverrides: users.permissionOverrides,
+      sessionVersion: users.sessionVersion,
       updatedAt: users.updatedAt,
     });
+
+  if (parsed.data.revokeSessions && updated) {
+    await logDataAuditEvent({
+      userId: updated.id,
+      username: updated.username,
+      eventType: "session_revoked",
+      detail: `Admin @${auth.user.username} revoked active sessions`,
+      ipAddress: extractClientIp(request),
+    });
+  }
 
   return NextResponse.json({ user: updated });
 }
@@ -133,6 +191,7 @@ export async function DELETE(
 ) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+  await ensureRbacReady();
 
   const { id: rawId } = await context.params;
   const id = Number(rawId);

@@ -39,6 +39,31 @@ export const systemSettings = pgTable("system_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const permissionGroups = pgTable("permission_groups", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 80 }).notNull().unique(),
+  description: varchar("description", { length: 255 }),
+  canExport: boolean("can_export").notNull().default(false),
+  canBulkCopy: boolean("can_bulk_copy").notNull().default(false),
+  canCopyRow: boolean("can_copy_row").notNull().default(false),
+  canBulkImport: boolean("can_bulk_import").notNull().default(true),
+  rankingScope: varchar("ranking_scope", { length: 16 }).notNull().default("self_only"),
+  strictProjectIsolation: boolean("strict_project_isolation").notNull().default(false),
+  scopeDomainHints: boolean("scope_domain_hints").notNull().default(true),
+  maskUrls: boolean("mask_urls").notNull().default(false),
+  maxPageSize: integer("max_page_size").notNull().default(50),
+  historyDaysLimit: integer("history_days_limit").notNull().default(30),
+  readRateLimitPerMin: integer("read_rate_limit_per_min").notNull().default(30),
+  revealQuotaPerMin: integer("reveal_quota_per_min").notNull().default(15),
+  watermarkEnabled: boolean("watermark_enabled").notNull().default(false),
+  disablePrint: boolean("disable_print").notNull().default(true),
+  bindSessionToIp: boolean("bind_session_to_ip").notNull().default(false),
+  allowedCidrs: text("allowed_cidrs"),
+  autoRevokeOnScrape: boolean("auto_revoke_on_scrape").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const users = pgTable(
   "users",
   {
@@ -57,11 +82,33 @@ export const users = pgTable(
     totpSecret: text("totp_secret"),
     backupCodes: jsonb("backup_codes").$type<string[]>(),
     avatarData: text("avatar_data"),
+    groupId: integer("group_id").references(() => permissionGroups.id, {
+      onDelete: "set null",
+    }),
+    permissionOverrides: jsonb("permission_overrides").$type<Record<string, unknown>>(),
+    sessionVersion: integer("session_version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("idx_users_role_active").on(table.role, table.isActive),
+  ]
+);
+
+export const dataAuditLogs = pgTable(
+  "data_audit_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    username: varchar("username", { length: 64 }).notNull(),
+    eventType: varchar("event_type", { length: 40 }).notNull(),
+    detail: varchar("detail", { length: 300 }),
+    ipAddress: varchar("ip_address", { length: 64 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_data_audit_logs_time").on(table.createdAt),
+    index("idx_data_audit_logs_user_time").on(table.userId, table.createdAt),
   ]
 );
 

@@ -12,7 +12,7 @@ import {
   targetLinks,
   users,
 } from "@/db/schema";
-import { requireAuth } from "@/lib/auth";
+import { extractClientIp, requireAuth } from "@/lib/auth";
 import {
   BacklinkFilterParams,
   buildBacklinkConditions,
@@ -21,6 +21,11 @@ import {
   SortMode,
 } from "@/lib/backlinks-query";
 import { getTodayDateString } from "@/lib/dates";
+import { ADMIN_FULL_PERMISSIONS, computeHistoryMinDate } from "@/lib/rbac";
+import {
+  getAssignedProjectIdsForUser,
+  logDataAuditEvent,
+} from "@/lib/rbac-server";
 
 function parseIntOrNull(val: string | null): number | null {
   if (!val) return null;
@@ -43,6 +48,22 @@ export async function GET(request: Request) {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
 
+  const ipAddress = extractClientIp(request);
+  const perms = auth.user.permissions ?? ADMIN_FULL_PERMISSIONS;
+  if (!perms.canExport) {
+    await logDataAuditEvent({
+      userId: auth.user.id,
+      username: auth.user.username,
+      eventType: "export_blocked",
+      detail: "Attempted /api/export without export permission",
+      ipAddress,
+    });
+    return NextResponse.json(
+      { error: "Data export is disabled for your account by the Administrator." },
+      { status: 403 }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const format = (searchParams.get("format") || "csv").toLowerCase();
   if (format !== "csv" && format !== "xlsx" && format !== "pdf") {
@@ -51,6 +72,11 @@ export async function GET(request: Request) {
       { status: 400 }
     );
   }
+
+  const assignedProjectIds =
+    auth.user.role === "employee" && perms.strictProjectIsolation
+      ? await getAssignedProjectIdsForUser(auth.user.id)
+      : null;
 
   const filters: BacklinkFilterParams = {
     projectId: parseIntOrNull(searchParams.get("projectId")),
@@ -71,7 +97,20 @@ export async function GET(request: Request) {
     startDate: searchParams.get("startDate"),
     endDate: searchParams.get("endDate"),
     visibleOnly: true, // Strictly export rows marked visible in report
+    allowedProjectIds: assignedProjectIds,
+    minHistoryDate: computeHistoryMinDate(
+      getTodayDateString(),
+      perms.historyDaysLimit
+    ),
   };
+
+  await logDataAuditEvent({
+    userId: auth.user.id,
+    username: auth.user.username,
+    eventType: "export_allowed",
+    detail: `Exported ${format.toUpperCase()} report`,
+    ipAddress,
+  });
 
   const sortMode = (searchParams.get("sortMode") || "newest") as SortMode;
   const sortCol = (searchParams.get("sortCol") || "publish_date") as SortColumn;

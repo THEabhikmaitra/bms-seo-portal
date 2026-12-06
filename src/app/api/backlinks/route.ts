@@ -9,7 +9,7 @@ import {
   projects,
   targetLinks,
 } from "@/db/schema";
-import { requireAuth } from "@/lib/auth";
+import { extractClientIp, requireAuth } from "@/lib/auth";
 import {
   BacklinkFilterParams,
   queryBacklinksPage,
@@ -21,6 +21,17 @@ import {
   checkAndPersistSingleBacklink,
   ensureHttpWorkerStarted,
 } from "@/lib/http-checker";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import {
+  ADMIN_FULL_PERMISSIONS,
+  clampPageSize,
+  computeHistoryMinDate,
+} from "@/lib/rbac";
+import {
+  bumpUserSessionVersion,
+  getAssignedProjectIdsForUser,
+  logDataAuditEvent,
+} from "@/lib/rbac-server";
 import { enrichDomainMetadata } from "@/lib/site-meta";
 import { normalizeAndHashUrl } from "@/lib/url";
 
@@ -55,6 +66,45 @@ export async function GET(request: Request) {
 
   ensureHttpWorkerStarted();
 
+  const perms = auth.user.permissions ?? ADMIN_FULL_PERMISSIONS;
+  const ipAddress = extractClientIp(request);
+
+  if (auth.user.role === "employee" && perms.readRateLimitPerMin > 0) {
+    const rl = consumeRateLimit(
+      `emp-read:${auth.user.id}`,
+      perms.readRateLimitPerMin,
+      60_000
+    );
+    if (!rl.allowed) {
+      await logDataAuditEvent({
+        userId: auth.user.id,
+        username: auth.user.username,
+        eventType: "scrape_throttle",
+        detail: `Read rate limit exceeded (${perms.readRateLimitPerMin}/min)`,
+        ipAddress,
+      });
+      if (perms.autoRevokeOnScrape) {
+        await bumpUserSessionVersion(auth.user.id);
+        await logDataAuditEvent({
+          userId: auth.user.id,
+          username: auth.user.username,
+          eventType: "session_revoked",
+          detail: "Auto-revoked active sessions after scrape rate violation",
+          ipAddress,
+        });
+      }
+      return rateLimitResponse(
+        rl,
+        "Request rate limit exceeded. Slow down or contact Administrator."
+      );
+    }
+  }
+
+  const assignedProjectIds =
+    auth.user.role === "employee" && perms.strictProjectIsolation
+      ? await getAssignedProjectIdsForUser(auth.user.id)
+      : null;
+
   const { searchParams } = new URL(request.url);
   const filters: BacklinkFilterParams = {
     projectId: parseIntOrNull(searchParams.get("projectId")),
@@ -74,15 +124,35 @@ export async function GET(request: Request) {
     lastDays: parseIntOrNull(searchParams.get("lastDays")),
     startDate: searchParams.get("startDate"),
     endDate: searchParams.get("endDate"),
+    allowedProjectIds: assignedProjectIds,
+    minHistoryDate:
+      auth.user.role === "employee"
+        ? computeHistoryMinDate(getTodayDateString(), perms.historyDaysLimit)
+        : null,
   };
 
   const sortMode = (searchParams.get("sortMode") || "newest") as SortMode;
   const sortCol = (searchParams.get("sortCol") || "publish_date") as SortColumn;
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
   const rawPageSize = Number(searchParams.get("pageSize")) || 50;
-  const pageSize = [50, 100, 200, 500, 1000].includes(rawPageSize)
+  const normalizedRequested = [25, 50, 100, 200, 500, 1000].includes(rawPageSize)
     ? rawPageSize
     : 50;
+  const pageSize =
+    auth.user.role === "employee"
+      ? clampPageSize(normalizedRequested, perms.maxPageSize)
+      : normalizedRequested;
+
+  if (auth.user.role === "employee" && normalizedRequested > pageSize) {
+    await logDataAuditEvent({
+      userId: auth.user.id,
+      username: auth.user.username,
+      eventType: "page_cap_clamped",
+      detail: `Requested pageSize=${normalizedRequested}, clamped to ${pageSize}`,
+      ipAddress,
+    });
+  }
+
   const cursorDate = searchParams.get("cursorDate");
   const cursorId = parseIntOrNull(searchParams.get("cursorId"));
   const compare = searchParams.get("compare") === "true";
@@ -97,6 +167,7 @@ export async function GET(request: Request) {
     cursorDate,
     cursorId,
     compare,
+    maskUrls: auth.user.role === "employee" && perms.maskUrls,
   });
 
   return NextResponse.json(result);
@@ -122,6 +193,19 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
+
+  if (
+    auth.user.role === "employee" &&
+    auth.user.permissions?.strictProjectIsolation
+  ) {
+    const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+    if (!assigned.includes(data.projectId)) {
+      return NextResponse.json(
+        { error: "Forbidden: project not assigned to your account." },
+        { status: 403 }
+      );
+    }
+  }
   const typeIds = Array.from(
     new Set([
       ...(data.backlinkTypeIds ?? []),

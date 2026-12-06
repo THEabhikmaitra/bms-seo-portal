@@ -23,6 +23,31 @@ CREATE TABLE IF NOT EXISTS system_settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS permission_groups (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(80) NOT NULL UNIQUE,
+  description VARCHAR(255),
+  can_export BOOLEAN NOT NULL DEFAULT FALSE,
+  can_bulk_copy BOOLEAN NOT NULL DEFAULT FALSE,
+  can_copy_row BOOLEAN NOT NULL DEFAULT FALSE,
+  can_bulk_import BOOLEAN NOT NULL DEFAULT TRUE,
+  ranking_scope VARCHAR(16) NOT NULL DEFAULT 'self_only',
+  strict_project_isolation BOOLEAN NOT NULL DEFAULT FALSE,
+  scope_domain_hints BOOLEAN NOT NULL DEFAULT TRUE,
+  mask_urls BOOLEAN NOT NULL DEFAULT FALSE,
+  max_page_size INTEGER NOT NULL DEFAULT 50,
+  history_days_limit INTEGER NOT NULL DEFAULT 30,
+  read_rate_limit_per_min INTEGER NOT NULL DEFAULT 30,
+  reveal_quota_per_min INTEGER NOT NULL DEFAULT 15,
+  watermark_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  disable_print BOOLEAN NOT NULL DEFAULT TRUE,
+  bind_session_to_ip BOOLEAN NOT NULL DEFAULT FALSE,
+  allowed_cidrs TEXT,
+  auto_revoke_on_scrape BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   username VARCHAR(64) NOT NULL UNIQUE,
@@ -37,6 +62,9 @@ CREATE TABLE IF NOT EXISTS users (
   totp_secret TEXT,
   backup_codes JSONB,
   avatar_data TEXT,
+  group_id INTEGER REFERENCES permission_groups(id) ON DELETE SET NULL,
+  permission_overrides JSONB,
+  session_version INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -48,6 +76,21 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_method VARCHAR(16) NOT NUL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_codes JSONB;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS group_id INTEGER REFERENCES permission_groups(id) ON DELETE SET NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS permission_overrides JSONB;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 1;
+
+CREATE TABLE IF NOT EXISTS data_audit_logs (
+  id BIGSERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username VARCHAR(64) NOT NULL,
+  event_type VARCHAR(40) NOT NULL,
+  detail VARCHAR(300),
+  ip_address VARCHAR(64) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_data_audit_logs_time ON data_audit_logs (created_at);
+CREATE INDEX IF NOT EXISTS idx_data_audit_logs_user_time ON data_audit_logs (user_id, created_at);
 
 CREATE INDEX IF NOT EXISTS idx_users_role_active ON users (role, is_active);
 

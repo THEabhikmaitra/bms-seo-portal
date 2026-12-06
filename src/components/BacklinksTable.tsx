@@ -20,6 +20,7 @@ import {
   copyTextToClipboard,
   formatBacklinkRowsForCopy,
 } from "@/lib/clipboard";
+import { ADMIN_FULL_PERMISSIONS, type EmployeePermissions } from "@/lib/rbac";
 import {
   type BacklinkRow,
   getHttpStatusBadge,
@@ -33,6 +34,7 @@ interface BacklinksTableProps {
   rows: BacklinkRow[];
   loading: boolean;
   user: SessionUser;
+  permissions?: EmployeePermissions;
   page: number;
   pageSize: number;
   totalPages: number;
@@ -53,6 +55,7 @@ export function BacklinksTable({
   rows,
   loading,
   user,
+  permissions = ADMIN_FULL_PERMISSIONS,
   page,
   pageSize,
   totalPages,
@@ -76,6 +79,26 @@ export function BacklinksTable({
   const [bulkCopiedMode, setBulkCopiedMode] = useState<"rows" | "urls" | null>(
     null
   );
+  const [revealedUrls, setRevealedUrls] = useState<Record<number, string>>({});
+  const [revealingId, setRevealingId] = useState<number | null>(null);
+  const [revealError, setRevealError] = useState<string | null>(null);
+
+  const handleRevealUrl = async (rowId: number) => {
+    setRevealingId(rowId);
+    setRevealError(null);
+    try {
+      const res = await fetch(`/api/backlinks/${rowId}/reveal`);
+      const d = (await res.json()) as { publishedUrl?: string; error?: string };
+      if (!res.ok || !d.publishedUrl) {
+        setRevealError(d.error || "Unable to reveal URL");
+        setTimeout(() => setRevealError(null), 3500);
+        return;
+      }
+      setRevealedUrls((prev) => ({ ...prev, [rowId]: d.publishedUrl! }));
+    } finally {
+      setRevealingId(null);
+    }
+  };
 
   const selectedRows = useMemo(
     () => rows.filter((r) => selectedIds.includes(r.id)),
@@ -146,7 +169,15 @@ export function BacklinksTable({
 
   return (
     <section className="rounded-lg border border-slate-200 bg-white shadow-2xs">
-      {selectedRows.length > 0 && (
+      {revealError && (
+        <div
+          role="alert"
+          className="border-b border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700"
+        >
+          {revealError}
+        </div>
+      )}
+      {permissions.canBulkCopy && selectedRows.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 border-b border-blue-200 bg-blue-50/90 px-2.5 py-1.5 text-xs">
           <span className="font-semibold text-blue-900 tabular-nums">
             {selectedRows.length} selected
@@ -197,14 +228,16 @@ export function BacklinksTable({
           </caption>
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-              <th scope="col" className="w-8 px-2 py-2 text-center">
-                <input
-                  type="checkbox"
-                  checked={allVisibleSelected}
-                  onChange={toggleSelectAllVisible}
-                  aria-label="Select all visible backlinks"
-                />
-              </th>
+              {permissions.canBulkCopy && (
+                <th scope="col" className="w-8 px-2 py-2 text-center">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    aria-label="Select all visible backlinks"
+                  />
+                </th>
+              )}
               <th scope="col" aria-sort={getAriaSort("publish_date")} className="p-0">
                 <button
                   type="button"
@@ -303,7 +336,7 @@ export function BacklinksTable({
             {rows.length === 0 && !loading && (
               <tr>
                 <td
-                  colSpan={user.role === "admin" ? 12 : 11}
+                  colSpan={(user.role === "admin" ? 11 : 10) + (permissions.canBulkCopy ? 1 : 0)}
                   className="px-4 py-8 text-center text-xs text-slate-400"
                 >
                   ∅
@@ -322,14 +355,16 @@ export function BacklinksTable({
                     !r.isVisibleInReport ? "bg-slate-50/60 opacity-70" : ""
                   }`}
                 >
-                  <td className="px-2 py-1.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(r.id)}
-                      onChange={() => toggleSelectRow(r.id)}
-                      aria-label={`Select backlink #${r.id}`}
-                    />
-                  </td>
+                  {permissions.canBulkCopy && (
+                    <td className="px-2 py-1.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(r.id)}
+                        onChange={() => toggleSelectRow(r.id)}
+                        aria-label={`Select backlink #${r.id}`}
+                      />
+                    </td>
+                  )}
                   <td className="whitespace-nowrap px-2.5 py-1.5 tabular-nums font-medium text-slate-700">
                     {r.publishDate}
                   </td>
@@ -384,21 +419,46 @@ export function BacklinksTable({
                   </td>
 
                   <td className="max-w-[260px] px-2.5 py-1.5">
-                    <div className="flex items-center gap-1">
-                      <a
-                        href={r.publishedUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={r.publishedUrl}
-                        className="truncate font-medium text-blue-700 hover:underline"
-                      >
-                        {r.publishedUrl}
-                      </a>
-                      <ExternalLink
-                        className="h-3 w-3 shrink-0 text-slate-400"
-                        aria-hidden="true"
-                      />
-                    </div>
+                    {r.urlMasked && !revealedUrls[r.id] ? (
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          title="URL masked by Administrator"
+                          className="truncate font-mono text-[11px] text-slate-500"
+                        >
+                          {r.publishedUrl}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={revealingId === r.id}
+                          onClick={() => void handleRevealUrl(r.id)}
+                          title={`Reveal full URL (quota: ${permissions.revealQuotaPerMin}/min)`}
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                        >
+                          {revealingId === r.id ? (
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                          ) : (
+                            <Eye className="h-2.5 w-2.5" />
+                          )}
+                          Reveal
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        <a
+                          href={revealedUrls[r.id] ?? r.publishedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={revealedUrls[r.id] ?? r.publishedUrl}
+                          className="truncate font-medium text-blue-700 hover:underline"
+                        >
+                          {revealedUrls[r.id] ?? r.publishedUrl}
+                        </a>
+                        <ExternalLink
+                          className="h-3 w-3 shrink-0 text-slate-400"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    )}
                   </td>
 
                   <td className="whitespace-nowrap px-2.5 py-1.5">
@@ -459,10 +519,18 @@ export function BacklinksTable({
                         </span>
                       )}
                       <a
-                        href={`https://www.google.com/search?q=${encodeURIComponent(`site:${r.publishedUrl}`)}`}
+                        href={`https://www.google.com/search?q=${encodeURIComponent(
+                          r.urlMasked && !revealedUrls[r.id]
+                            ? `site:${r.backlinkDomain}`
+                            : `site:${revealedUrls[r.id] ?? r.publishedUrl}`
+                        )}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title={`Check Google index: site:${r.publishedUrl}`}
+                        title={
+                          r.urlMasked && !revealedUrls[r.id]
+                            ? `Check Google index: site:${r.backlinkDomain}`
+                            : `Check Google index: site:${revealedUrls[r.id] ?? r.publishedUrl}`
+                        }
                         className="inline-flex h-5 w-5 items-center justify-center rounded border border-slate-200 bg-white text-[10px] font-bold text-blue-600 hover:bg-blue-50"
                       >
                         G
@@ -546,19 +614,26 @@ export function BacklinksTable({
 
                   <td className="whitespace-nowrap px-2.5 py-1.5 text-right">
                     <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopySingleRow(r)}
-                        title="Copy row (tab-separated)"
-                        aria-label={`Copy backlink row #${r.id}`}
-                        className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                      >
-                        {copiedId === r.id ? (
-                          <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
-                        ) : (
-                          <Copy className="h-3 w-3" aria-hidden="true" />
-                        )}
-                      </button>
+                      {permissions.canCopyRow && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopySingleRow({
+                              ...r,
+                              publishedUrl: revealedUrls[r.id] ?? r.publishedUrl,
+                            })
+                          }
+                          title="Copy row (tab-separated)"
+                          aria-label={`Copy backlink row #${r.id}`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                        >
+                          {copiedId === r.id ? (
+                            <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -615,11 +690,13 @@ export function BacklinksTable({
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
             className="h-6 rounded border border-slate-200 bg-white px-1 text-[11px] font-medium text-slate-700"
           >
-            <option value={50}>50/pg</option>
-            <option value={100}>100/pg</option>
-            <option value={200}>200/pg</option>
-            <option value={500}>500/pg</option>
-            <option value={1000}>1000/pg</option>
+            {[25, 50, 100, 200, 500, 1000]
+              .filter((n) => n <= permissions.maxPageSize)
+              .map((n) => (
+                <option key={n} value={n}>
+                  {n}/pg
+                </option>
+              ))}
           </select>
         </span>
         <div className="flex items-center gap-1">

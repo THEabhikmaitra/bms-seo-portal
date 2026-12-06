@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
+import { ensureRbacReady } from "@/lib/rbac-server";
 
 const createUserSchema = z.object({
   username: z
@@ -17,6 +18,7 @@ const createUserSchema = z.object({
   email: z.string().trim().email().optional().or(z.literal("")),
   password: z.string().min(4).max(200),
   role: z.enum(["admin", "employee"]).default("employee"),
+  groupId: z.number().int().positive().nullable().optional(),
   isActive: z.boolean().optional(),
   twoFactorEnabled: z.boolean().optional(),
   twoFactorMethod: z.enum(["totp", "email"]).optional(),
@@ -25,6 +27,8 @@ const createUserSchema = z.object({
 export async function GET() {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+
+  await ensureRbacReady();
 
   const rows = await db
     .select({
@@ -37,6 +41,9 @@ export async function GET() {
       isActive: users.isActive,
       twoFactorEnabled: users.twoFactorEnabled,
       twoFactorMethod: users.twoFactorMethod,
+      groupId: users.groupId,
+      permissionOverrides: users.permissionOverrides,
+      sessionVersion: users.sessionVersion,
       createdAt: users.createdAt,
       updatedAt: users.updatedAt,
     })
@@ -77,6 +84,7 @@ export async function POST(request: Request) {
       passwordHash,
       role: data.role,
       isPrimaryAdmin: false,
+      groupId: data.groupId ?? null,
       isActive: data.isActive ?? true,
       twoFactorEnabled: data.twoFactorEnabled ?? false,
       twoFactorMethod: data.twoFactorMethod ?? "totp",

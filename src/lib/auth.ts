@@ -1,6 +1,8 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse } from "next/server";
+import { EmployeePermissions, isIpAllowedByCidrs } from "./rbac";
+import { getUserSecurityContext, logDataAuditEvent } from "./rbac-server";
 import { TransportMode } from "./setup-state";
 
 export const SESSION_COOKIE_NAME = "bms_session";
@@ -13,7 +15,11 @@ export interface SessionUser {
   displayName: string;
   role: "admin" | "employee";
   isPrimaryAdmin?: boolean;
+  sessionVersion?: number;
+  loginIp?: string;
   loginAt?: string;
+  groupName?: string | null;
+  permissions?: EmployeePermissions;
 }
 
 export interface Pending2faPayload {
@@ -58,6 +64,8 @@ export async function signSessionToken(user: SessionUser): Promise<string> {
     displayName: user.displayName,
     role: user.role,
     isPrimaryAdmin: Boolean(user.isPrimaryAdmin),
+    sv: user.sessionVersion ?? 1,
+    ip: user.loginIp || "",
     loginAt: user.loginAt || new Date().toISOString(),
   })
     .setProtectedHeader({ alg: "HS256" })
@@ -91,6 +99,11 @@ export async function verifySessionToken(
           : payload.username,
       role,
       isPrimaryAdmin: Boolean(payload.isPrimaryAdmin),
+      sessionVersion:
+        typeof payload.sv === "number" && Number.isInteger(payload.sv)
+          ? payload.sv
+          : 1,
+      loginIp: typeof payload.ip === "string" ? payload.ip : undefined,
       loginAt:
         typeof payload.loginAt === "string"
           ? payload.loginAt
@@ -128,24 +141,136 @@ export async function verifyPending2faToken(
   }
 }
 
+export async function extractClientIpFromServerHeaders(): Promise<string> {
+  const hdrs = await headers();
+  const xff = hdrs.get("x-forwarded-for");
+  if (xff) {
+    const first = xff.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = hdrs.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  return "127.0.0.1";
+}
+
 export async function getServerSession(): Promise<SessionUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
-  return verifySessionToken(token);
+  const parsed = await verifySessionToken(token);
+  if (!parsed) return null;
+
+  try {
+    const ctx = await getUserSecurityContext(parsed.id, parsed.role);
+    if (!ctx || !ctx.isActive) return null;
+    if ((parsed.sessionVersion ?? 1) !== ctx.sessionVersion) return null;
+    const clientIp = await extractClientIpFromServerHeaders();
+    if (
+      parsed.role === "employee" &&
+      ctx.permissions.bindSessionToIp &&
+      parsed.loginIp &&
+      parsed.loginIp !== clientIp
+    ) {
+      return null;
+    }
+    if (
+      parsed.role === "employee" &&
+      !isIpAllowedByCidrs(clientIp, ctx.permissions.allowedCidrs)
+    ) {
+      return null;
+    }
+    return {
+      ...parsed,
+      groupName: ctx.groupName,
+      permissions: ctx.permissions,
+    };
+  } catch {
+    return parsed;
+  }
 }
 
 export async function requireAuth(): Promise<
   { user: SessionUser; error: null } | { user: null; error: NextResponse }
 > {
-  const user = await getServerSession();
-  if (!user) {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) {
     return {
       user: null,
       error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
     };
   }
-  return { user, error: null };
+
+  const parsed = await verifySessionToken(token);
+  if (!parsed) {
+    return {
+      user: null,
+      error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+
+  const clientIp = await extractClientIpFromServerHeaders();
+  const ctx = await getUserSecurityContext(parsed.id, parsed.role);
+  if (!ctx || !ctx.isActive || (parsed.sessionVersion ?? 1) !== ctx.sessionVersion) {
+    return {
+      user: null,
+      error: NextResponse.json(
+        { error: "Session revoked or inactive. Please sign in again." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  if (
+    parsed.role === "employee" &&
+    !isIpAllowedByCidrs(clientIp, ctx.permissions.allowedCidrs)
+  ) {
+    await logDataAuditEvent({
+      userId: parsed.id,
+      username: parsed.username,
+      eventType: "ip_blocked",
+      detail: `Denied API IP ${clientIp}`,
+      ipAddress: clientIp,
+    });
+    return {
+      user: null,
+      error: NextResponse.json(
+        { error: "Access denied: IP outside allowed company network." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  if (
+    parsed.role === "employee" &&
+    ctx.permissions.bindSessionToIp &&
+    parsed.loginIp &&
+    parsed.loginIp !== clientIp
+  ) {
+    await logDataAuditEvent({
+      userId: parsed.id,
+      username: parsed.username,
+      eventType: "ip_blocked",
+      detail: `Session IP mismatch (${parsed.loginIp} -> ${clientIp})`,
+      ipAddress: clientIp,
+    });
+    return {
+      user: null,
+      error: NextResponse.json(
+        { error: "Session locked to login IP. Please sign in again." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  return {
+    user: {
+      ...parsed,
+      groupName: ctx.groupName,
+      permissions: ctx.permissions,
+    },
+    error: null,
+  };
 }
 
 export async function requireAdmin(): Promise<

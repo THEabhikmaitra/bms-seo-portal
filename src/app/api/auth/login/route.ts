@@ -5,7 +5,6 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { emailOtpChallenges, loginLogs, users } from "@/db/schema";
-import { ensureSeeded } from "@/db/seed";
 import {
   extractClientIp,
   isCookieSecure,
@@ -16,6 +15,12 @@ import {
 } from "@/lib/auth";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { isIpAllowedByCidrs } from "@/lib/rbac";
+import {
+  ensureRbacReady,
+  getUserSecurityContext,
+  logDataAuditEvent,
+} from "@/lib/rbac-server";
 import { getSystemSettings } from "@/lib/setup-state";
 import {
   buildOtpAuthUri,
@@ -57,7 +62,7 @@ export async function POST(request: Request) {
     );
   }
 
-  await ensureSeeded();
+  await ensureRbacReady();
 
   const ipAddress = extractClientIp(request);
   const userAgent = (request.headers.get("user-agent") || "").slice(0, 300);
@@ -185,6 +190,25 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Invalid username or password." },
       { status: 401 }
+    );
+  }
+
+  const secCtx = await getUserSecurityContext(user.id, user.role);
+  if (
+    user.role === "employee" &&
+    secCtx &&
+    !isIpAllowedByCidrs(ipAddress, secCtx.permissions.allowedCidrs)
+  ) {
+    await logDataAuditEvent({
+      userId: user.id,
+      username: user.username,
+      eventType: "ip_blocked",
+      detail: `Blocked login from IP ${ipAddress}`,
+      ipAddress,
+    });
+    return NextResponse.json(
+      { error: "Login blocked: your IP is outside allowed company network." },
+      { status: 403 }
     );
   }
 
@@ -335,6 +359,8 @@ export async function POST(request: Request) {
     displayName: user.displayName,
     role: user.role,
     isPrimaryAdmin: user.isPrimaryAdmin,
+    sessionVersion: secCtx?.sessionVersion ?? user.sessionVersion ?? 1,
+    loginIp: ipAddress,
   } as const;
 
   const token = await signSessionToken(sessionUser);

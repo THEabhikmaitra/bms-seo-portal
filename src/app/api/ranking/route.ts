@@ -3,6 +3,7 @@ import { and, eq, gte, lte, sql, SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { backlinks, targets, users } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
+import { ADMIN_FULL_PERMISSIONS } from "@/lib/rbac";
 import {
   countWorkingDaysMonFri,
   getMonthBounds,
@@ -14,6 +15,14 @@ import {
 export async function GET(request: Request) {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
+
+  const perms = auth.user.permissions ?? ADMIN_FULL_PERMISSIONS;
+  if (auth.user.role === "employee" && perms.rankingScope === "off") {
+    return NextResponse.json(
+      { error: "Performance leaderboard is disabled for your account by Administrator." },
+      { status: 403 }
+    );
+  }
 
   const { searchParams } = new URL(request.url);
   const period = searchParams.get("period") || "month";
@@ -138,11 +147,16 @@ export async function GET(request: Request) {
       ...item,
     }));
 
+  const visibleRankings =
+    auth.user.role === "employee" && perms.rankingScope === "self_only"
+      ? ranked.filter((item) => item.isMe)
+      : ranked;
+
   return NextResponse.json({
     period,
     startDate,
     endDate,
     workingDays,
-    rankings: ranked,
+    rankings: visibleRankings,
   });
 }

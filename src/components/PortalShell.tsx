@@ -17,6 +17,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import type { SortColumn, SortMode } from "@/lib/backlinks-query";
+import { ADMIN_FULL_PERMISSIONS } from "@/lib/rbac";
 import type {
   BacklinkRow,
   MetaPayload,
@@ -123,6 +124,10 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     if (res.ok) {
       const data = (await res.json()) as MetaPayload;
       setMeta(data);
+      const cap = data.permissions?.maxPageSize;
+      if (cap && pageSize > cap) {
+        setPageSize(cap);
+      }
     }
   }, [router]);
 
@@ -434,13 +439,35 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
           .map((dm) => dm.domain)
       : meta.domains;
 
+  const effectivePerms =
+    meta.permissions ?? user.permissions ?? ADMIN_FULL_PERMISSIONS;
+
   function triggerExport(format: "csv" | "xlsx" | "pdf") {
+    if (!effectivePerms.canExport) return;
     const qs = buildFilterQuery({ format });
     window.location.href = `/api/export?${qs}`;
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div
+      className={`relative min-h-screen bg-slate-50 ${
+        effectivePerms.watermarkEnabled ? "select-none" : ""
+      } ${effectivePerms.disablePrint ? "print:hidden" : ""}`}
+    >
+      {effectivePerms.watermarkEnabled && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-10 overflow-hidden opacity-[0.06]"
+        >
+          <div className="grid h-full w-full -rotate-12 scale-125 grid-cols-3 gap-10 p-10 text-sm font-bold tracking-widest text-slate-900">
+            {Array.from({ length: 12 }).map((_, idx) => (
+              <div key={idx} className="flex items-center justify-center whitespace-nowrap">
+                @{user.username} · {meta.today} · INTERNAL ONLY
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {/* Unified Top Nav + Creation Bar */}
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
@@ -459,6 +486,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
               meta={meta}
               onAdded={refreshAll}
               onOpenBulk={() => setBulkOpen(true)}
+              canBulkImport={effectivePerms.canBulkImport}
             />
           </div>
 
@@ -837,62 +865,64 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
 
-              <div
-                className="group relative shrink-0"
-                onMouseLeave={() => setDownloadMenuOpen(false)}
-              >
-                <button
-                  type="button"
-                  onClick={() => setDownloadMenuOpen((v) => !v)}
-                  aria-expanded={downloadMenuOpen}
-                  aria-label="Export visible rows"
-                  title="Export visible rows (CSV / XLSX / PDF)"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-
+              {effectivePerms.canExport && (
                 <div
-                  className={`absolute right-0 top-full z-40 pt-1 ${
-                    downloadMenuOpen
-                      ? "block"
-                      : "hidden group-hover:block group-focus-within:block"
-                  }`}
+                  className="group relative shrink-0"
+                  onMouseLeave={() => setDownloadMenuOpen(false)}
                 >
-                  <div className="flex w-24 flex-col gap-1 rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDownloadMenuOpen(false);
-                        triggerExport("csv");
-                      }}
-                      className="rounded px-2 py-1 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                    >
-                      CSV
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDownloadMenuOpen(false);
-                        triggerExport("xlsx");
-                      }}
-                      className="rounded px-2 py-1 text-left text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
-                    >
-                      XLSX
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDownloadMenuOpen(false);
-                        triggerExport("pdf");
-                      }}
-                      className="rounded px-2 py-1 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
-                    >
-                      PDF
-                    </button>
+                  <button
+                    type="button"
+                    onClick={() => setDownloadMenuOpen((v) => !v)}
+                    aria-expanded={downloadMenuOpen}
+                    aria-label="Export visible rows"
+                    title="Export visible rows (CSV / XLSX / PDF)"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+
+                  <div
+                    className={`absolute right-0 top-full z-40 pt-1 ${
+                      downloadMenuOpen
+                        ? "block"
+                        : "hidden group-hover:block group-focus-within:block"
+                    }`}
+                  >
+                    <div className="flex w-24 flex-col gap-1 rounded-lg border border-slate-200 bg-white p-1.5 shadow-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDownloadMenuOpen(false);
+                          triggerExport("csv");
+                        }}
+                        className="rounded px-2 py-1 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDownloadMenuOpen(false);
+                          triggerExport("xlsx");
+                        }}
+                        className="rounded px-2 py-1 text-left text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                      >
+                        XLSX
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDownloadMenuOpen(false);
+                          triggerExport("pdf");
+                        }}
+                        className="rounded px-2 py-1 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        PDF
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Dynamic Date Preset Sub-Controls */}
@@ -989,6 +1019,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
             rows={rows}
             loading={tableLoading}
             user={user}
+            permissions={effectivePerms}
             page={page}
             pageSize={pageSize}
             totalPages={totalPages}
@@ -1035,7 +1066,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       </main>
 
       <BulkImportModal
-        open={bulkOpen}
+        open={bulkOpen && effectivePerms.canBulkImport}
         onClose={() => setBulkOpen(false)}
         meta={meta}
         onImported={refreshAll}

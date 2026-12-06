@@ -21,6 +21,7 @@ interface QuickAddBarProps {
   onAdded: () => void;
   onOpenBulk: () => void;
   variant?: "standalone" | "nav";
+  canBulkImport?: boolean;
 }
 
 const COOKIE_PROJECT = "bms_last_project";
@@ -50,6 +51,7 @@ export function QuickAddBar({
   onAdded,
   onOpenBulk,
   variant = "standalone",
+  canBulkImport = true,
 }: QuickAddBarProps) {
   const [projectId, setProjectId] = useState<number>(0);
   const [backlinkTypeIds, setBacklinkTypeIds] = useState<number[]>([]);
@@ -366,15 +368,17 @@ export function QuickAddBar({
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           )}
         </button>
-        <button
-          type="button"
-          onClick={onOpenBulk}
-          title="Bulk Import"
-          aria-label="Bulk Import"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-        >
-          <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        {canBulkImport && (
+          <button
+            type="button"
+            onClick={onOpenBulk}
+            title="Bulk Import"
+            aria-label="Bulk Import"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          >
+            <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </form>
   );

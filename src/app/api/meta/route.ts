@@ -17,12 +17,17 @@ import { requireAuth } from "@/lib/auth";
 import { getTodayDateString } from "@/lib/dates";
 import { ensureHttpWorkerStarted } from "@/lib/http-checker";
 import { toDomainIconSrc, toProjectIconSrc } from "@/lib/icon-url";
+import { ADMIN_FULL_PERMISSIONS } from "@/lib/rbac";
 
 export async function GET(request: Request) {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
 
   ensureHttpWorkerStarted();
+
+  const perms = auth.user.permissions ?? ADMIN_FULL_PERMISSIONS;
+  const scopeDomainsOnly = auth.user.role === "employee" && perms.scopeDomainHints;
+  const strictProjectsOnly = auth.user.role === "employee" && perms.strictProjectIsolation;
 
   const [
     allActiveProjects,
@@ -158,6 +163,8 @@ export async function GET(request: Request) {
   const visibleProjects =
     auth.user.role === "admin"
       ? allActiveProjects
+      : strictProjectsOnly
+      ? allActiveProjects.filter((p) => myAssignedSet.has(p.id))
       : allActiveProjects.filter(
           (p) => !hasAssignmentsSet.has(p.id) || myAssignedSet.has(p.id)
         );
@@ -208,7 +215,12 @@ export async function GET(request: Request) {
     return e;
   };
 
+  const scopedDomainSet = scopeDomainsOnly
+    ? new Set(domainRows.map((d) => d.domain))
+    : null;
+
   for (const dm of domainMetaRows) {
+    if (scopedDomainSet && !scopedDomainSet.has(dm.domain)) continue;
     const e = ensureEntry(dm.domain);
     e.backlinkTypeId = dm.backlinkTypeId;
     e.siteName = dm.siteName;
@@ -219,6 +231,7 @@ export async function GET(request: Request) {
   }
 
   for (const dj of domainJoinRows) {
+    if (scopedDomainSet && !scopedDomainSet.has(dj.domain)) continue;
     const e = ensureEntry(dj.domain);
     if (!e.typeIds.includes(dj.backlinkTypeId)) {
       e.typeIds.push(dj.backlinkTypeId);
@@ -227,6 +240,7 @@ export async function GET(request: Request) {
   }
 
   for (const obs of observedDomainTypes) {
+    if (scopedDomainSet && !scopedDomainSet.has(obs.domain)) continue;
     const e = ensureEntry(obs.domain);
     if (!e.typeIds.includes(obs.backlinkTypeId)) {
       e.typeIds.push(obs.backlinkTypeId);
@@ -234,12 +248,14 @@ export async function GET(request: Request) {
     if (!e.backlinkTypeId) e.backlinkTypeId = obs.backlinkTypeId;
   }
 
-  const allDomains = Array.from(
-    new Set([
-      ...domainRows.map((d) => d.domain),
-      ...domainMetaRows.map((d) => d.domain),
-    ])
-  ).sort();
+  const allDomains = scopeDomainsOnly
+    ? Array.from(scopedDomainSet ?? []).sort()
+    : Array.from(
+        new Set([
+          ...domainRows.map((d) => d.domain),
+          ...domainMetaRows.map((d) => d.domain),
+        ])
+      ).sort();
 
   const projectsPayload = visibleProjects.map((p) => ({
     id: p.id,
@@ -259,6 +275,7 @@ export async function GET(request: Request) {
     domains: allDomains,
     domainMappings: Array.from(domainTypeMap.values()),
     alertsCount: alertsCountRows[0]?.cnt ?? 0,
+    permissions: perms,
   });
 
   const etag = `"${crypto.createHash("sha256").update(payloadJson).digest("hex")}"`;

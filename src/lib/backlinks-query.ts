@@ -11,6 +11,7 @@ import {
 } from "@/db/schema";
 import { resolveDatePresetRange } from "./dates";
 import { toDomainIconSrc, toProjectIconSrc } from "./icon-url";
+import { maskUrlForDisplay } from "./rbac";
 import { SessionUser } from "./auth";
 
 export interface BacklinkFilterParams {
@@ -30,6 +31,8 @@ export interface BacklinkFilterParams {
   startDate?: string | null;
   endDate?: string | null;
   visibleOnly?: boolean;
+  allowedProjectIds?: number[] | null;
+  minHistoryDate?: string | null;
 }
 
 export type SortMode = "newest" | "oldest" | "az" | "za" | "freq_desc" | "freq_asc";
@@ -64,6 +67,13 @@ export function buildBacklinkConditions(
 
   if (filters.projectId && filters.projectId > 0) {
     nonDateConditions.push(eq(backlinks.projectId, filters.projectId));
+  }
+  if (filters.allowedProjectIds !== undefined && filters.allowedProjectIds !== null) {
+    if (filters.allowedProjectIds.length === 0) {
+      nonDateConditions.push(sql`1 = 0`);
+    } else {
+      nonDateConditions.push(inArray(backlinks.projectId, filters.allowedProjectIds));
+    }
   }
   if (filters.backlinkTypeId && filters.backlinkTypeId > 0) {
     const typeId = filters.backlinkTypeId;
@@ -141,8 +151,12 @@ export function buildBacklinkConditions(
 
   const conditions = [...nonDateConditions];
   if (!options?.skipDates) {
-    const effStart =
+    const rawStart =
       options?.overrideStartDate !== undefined ? options.overrideStartDate : dateRange.startDate;
+    const effStart =
+      filters.minHistoryDate && (!rawStart || rawStart < filters.minHistoryDate)
+        ? filters.minHistoryDate
+        : rawStart;
     const effEnd =
       options?.overrideEndDate !== undefined ? options.overrideEndDate : dateRange.endDate;
 
@@ -193,7 +207,7 @@ export function getSortOrderSql(sortMode: SortMode, sortCol: SortColumn) {
   return sql`COUNT(*) OVER (PARTITION BY ${expr}) DESC, ${expr} ASC, ${backlinks.id} DESC`;
 }
 
-const ALLOWED_PAGE_SIZES = new Set([50, 100, 200, 500, 1000]);
+const ALLOWED_PAGE_SIZES = new Set([25, 50, 100, 200, 500, 1000]);
 
 export async function queryBacklinksPage(params: {
   session: SessionUser;
@@ -205,6 +219,7 @@ export async function queryBacklinksPage(params: {
   cursorDate?: string | null;
   cursorId?: number | null;
   compare?: boolean;
+  maskUrls?: boolean;
 }) {
   const requestedSize = Number(params.pageSize ?? 50);
   const pageSize = ALLOWED_PAGE_SIZES.has(requestedSize)
@@ -398,6 +413,8 @@ export async function queryBacklinksPage(params: {
 
   const enrichedRows = rows.map((r) => ({
     ...r,
+    publishedUrl: params.maskUrls ? maskUrlForDisplay(r.publishedUrl) : r.publishedUrl,
+    urlMasked: Boolean(params.maskUrls),
     projectFaviconData: toProjectIconSrc(r.projectId, r.projectFaviconData),
     domainFaviconData: toDomainIconSrc(r.backlinkDomain, r.domainFaviconData),
     types: typesMap.get(r.id) ?? [

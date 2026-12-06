@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { backlinkVersions, backlinks, users } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
+import { maskUrlForDisplay } from "@/lib/rbac";
 
 export async function GET(
   _request: Request,
@@ -47,5 +48,20 @@ export async function GET(
     .where(eq(backlinkVersions.backlinkId, id))
     .orderBy(desc(backlinkVersions.versionNumber));
 
-  return NextResponse.json({ versions });
+  const shouldMask = auth.user.role === "employee" && Boolean(auth.user.permissions?.maskUrls);
+  const safeVersions = shouldMask
+    ? versions.map((v) => ({
+        ...v,
+        oldData:
+          typeof v.oldData?.publishedUrl === "string"
+            ? { ...v.oldData, publishedUrl: maskUrlForDisplay(v.oldData.publishedUrl) }
+            : v.oldData,
+        newData:
+          typeof v.newData?.publishedUrl === "string"
+            ? { ...v.newData, publishedUrl: maskUrlForDisplay(v.newData.publishedUrl) }
+            : v.newData,
+      }))
+    : versions;
+
+  return NextResponse.json({ versions: safeVersions });
 }

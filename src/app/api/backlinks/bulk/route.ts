@@ -56,6 +56,13 @@ export async function POST(request: Request) {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
 
+  if (auth.user.role === "employee" && auth.user.permissions && !auth.user.permissions.canBulkImport) {
+    return NextResponse.json(
+      { error: "Bulk import is disabled for your account by the Administrator." },
+      { status: 403 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

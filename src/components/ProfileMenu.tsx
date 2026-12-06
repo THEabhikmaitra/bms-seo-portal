@@ -224,14 +224,16 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
                   Admin Panel
                 </Link>
               )}
-              <Link
-                href="/ranking"
-                onClick={() => setMenuOpen(false)}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-              >
-                <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-                Ranking
-              </Link>
+              {user.permissions?.rankingScope !== "off" && (
+                <Link
+                  href="/ranking"
+                  onClick={() => setMenuOpen(false)}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                  Ranking
+                </Link>
+              )}
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"

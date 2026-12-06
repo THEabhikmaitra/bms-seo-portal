@@ -13,6 +13,8 @@ import {
 } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { isIpAllowedByCidrs } from "@/lib/rbac";
+import { getUserSecurityContext, logDataAuditEvent } from "@/lib/rbac-server";
 import { getSystemSettings } from "@/lib/setup-state";
 import {
   consumeBackupCode,
@@ -157,12 +159,33 @@ export async function POST(request: Request) {
     status: "success",
   });
 
+  const secCtx = await getUserSecurityContext(user.id, user.role);
+  if (
+    user.role === "employee" &&
+    secCtx &&
+    !isIpAllowedByCidrs(ipAddress, secCtx.permissions.allowedCidrs)
+  ) {
+    await logDataAuditEvent({
+      userId: user.id,
+      username: user.username,
+      eventType: "ip_blocked",
+      detail: `Blocked 2FA login from IP ${ipAddress}`,
+      ipAddress,
+    });
+    return NextResponse.json(
+      { error: "Login blocked: your IP is outside allowed company network." },
+      { status: 403 }
+    );
+  }
+
   const sessionUser = {
     id: user.id,
     username: user.username,
     displayName: user.displayName,
     role: user.role,
     isPrimaryAdmin: user.isPrimaryAdmin,
+    sessionVersion: secCtx?.sessionVersion ?? user.sessionVersion ?? 1,
+    loginIp: ipAddress,
   } as const;
 
   const token = await signSessionToken(sessionUser);
