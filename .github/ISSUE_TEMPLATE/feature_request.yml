@@ -1,0 +1,17 @@
+name: Feature Request
+description: Suggest an improvement, integration, or UI enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Describe the workflow problem and proposed feature.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected Behavior
+      description: How should the portal behave for employees or admins?

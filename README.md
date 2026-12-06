@@ -1,5 +1,9 @@
+**English** | [हिन्दी](./docs/i18n/README.hi.md) | [Español](./docs/i18n/README.es.md) | [Français](./docs/i18n/README.fr.md) | [Deutsch](./docs/i18n/README.de.md) | [Português](./docs/i18n/README.pt-BR.md) | [日本語](./docs/i18n/README.ja.md) | [简体中文](./docs/i18n/README.zh-CN.md)
+
 # BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink Management System
 
+[![CI](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/ci.yml/badge.svg)](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/codeql.yml/badge.svg)](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/codeql.yml)
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.5-black?logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql)](https://www.postgresql.org/)
@@ -56,6 +60,16 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 | Exports & Utilities | `exceljs`, `jspdf`, `jspdf-autotable`, `qrcode` (offline SVG), `jose`, `bcryptjs` |
 | Health Probe | `GET /api/health` (verifies live DB connectivity via `SELECT 1`) |
 
+```mermaid
+flowchart LR
+  LAN["Office Wi-Fi / LAN Users (HTTP :3000)"] --> NEXT["Next.js 16 Server"]
+  CADDY["Optional Caddy HTTPS Proxy"] --> NEXT
+  NEXT --> AUTH["JWT + AES-256-GCM + Rate Limiter"]
+  AUTH --> PG["PostgreSQL 17 (Drizzle ORM + Advisory Lock)"]
+  NEXT --> WORKER["Background HTTP / Link QA Worker"]
+  WORKER -->|"safeFetchPublicUrl"| WEB["Target Backlink Pages (Optional Internet)"]
+```
+
 ---
 
 ## Quick Start for Beginners (Windows, macOS & Linux)
@@ -95,6 +109,14 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
    ```text
    Ready! Starting server on http://localhost:3000
    ```
+
+### Full-Stack Docker Compose (Alternative Zero-Node Install)
+
+```bash
+cp .env.example .env
+# Set a 32+ char JWT_SECRET in .env
+docker compose --profile fullstack up -d --build
+```
 
 ---
 

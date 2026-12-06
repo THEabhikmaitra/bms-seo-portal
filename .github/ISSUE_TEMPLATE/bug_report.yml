@@ -1,0 +1,42 @@
+name: Bug Report
+description: Report a bug, setup issue, or unexpected error in BMS SEO Portal
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please include OS, deployment mode (`http` LAN vs `https`), and exact error logs.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 / Windows 10
+        - Linux (Ubuntu / Debian / etc.)
+        - macOS
+        - Docker
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport Mode
+      options:
+        - http (Local Wi-Fi / LAN)
+        - https (Reverse Proxy / Domain)
+        - Not completed (/setup)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear summary of the issue and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console / Browser / PostgreSQL Error Logs
+      render: shell

@@ -28,5 +28,24 @@ services:
       timeout: 5s
       retries: 10
 
+  app:
+    profiles: ["fullstack"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bms_web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-bms}:${POSTGRES_PASSWORD:-bms_password}@postgres:5432/${POSTGRES_DB:-bms_seo}
+      JWT_SECRET: ${JWT_SECRET:-}
+      BMS_TRANSPORT_MODE: ${BMS_TRANSPORT_MODE:-http}
+      APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
+      HTTP_WORKER_ENABLED: ${HTTP_WORKER_ENABLED:-true}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+
 volumes:
   bms_pg17_data:
