@@ -13,6 +13,9 @@ jobs:
     name: Snapshot Repo Views, Clones & Stars
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Collect GitHub Repository & Traffic Metrics
         id: metrics
         env:
@@ -47,7 +50,7 @@ jobs:
               dailyViews: views.views || [],
               dailyClones: clones.clones || []
             };
-            fs.writeFileSync("snapshot.json", JSON.stringify(snapshot, null, 2));
+            fs.writeFileSync("/tmp/snapshot.json", JSON.stringify(snapshot, null, 2));
             const md = [
               "### GitHub Analytics Snapshot (" + snapshot.capturedAt.slice(0, 10) + ")",
               "",
@@ -78,8 +81,8 @@ jobs:
           fi
           mkdir -p metrics
           STAMP=$(date +%F)
-          cp snapshot.json "metrics/${STAMP}.json"
-          cp snapshot.json "metrics/latest.json"
+          cp /tmp/snapshot.json "metrics/${STAMP}.json"
+          cp /tmp/snapshot.json "metrics/latest.json"
           git add metrics
           git commit -m "chore(analytics): snapshot ${STAMP}" || exit 0
           git push origin analytics
