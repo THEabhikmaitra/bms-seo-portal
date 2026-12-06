@@ -9,6 +9,8 @@ logs/
 .host-paths.json
 .host-stopped
 .bms-updating
+.bms-certs/
+dist-desktop/
 *.pid
 .env
 .env.local

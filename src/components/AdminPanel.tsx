@@ -176,6 +176,8 @@ interface SecurityData {
   } | null;
   caddyfile: string;
   lanUrls?: { name: string; ip: string; url: string }[];
+  lanHttpsUrls?: { name: string; ip: string; url: string }[];
+  caCertAvailable?: boolean;
   publicShareOrigin?: string | null;
   recommendedShareOrigin?: string;
 }
@@ -1984,38 +1986,92 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                 <code className="font-mono">http://localhost:3000</code> / HTTPS domain for native 1-click PWA install.
               </p>
 
-              <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
-                <div>
-                  <div className="font-semibold text-slate-700">
-                    Share With Team (LAN / Configured Origin):
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
+                <div className="space-y-2">
+                  <div>
+                    <div className="font-semibold text-slate-700">
+                      Office LAN HTTPS + mDNS (1-Click PWA, Zero Browser Warnings):
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {(securityData?.lanHttpsUrls?.length
+                        ? securityData.lanHttpsUrls
+                        : [{ name: "mDNS", ip: "bms.local", url: "https://bms.local:3443" }]
+                      ).map((ep) => (
+                        <button
+                          key={ep.url}
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(ep.url);
+                            showBanner("ok", `Copied HTTPS URL ${ep.url}`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          <Copy className="h-3 w-3 text-emerald-600" />
+                          {ep.url}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {(securityData?.lanUrls?.length
-                      ? securityData.lanUrls
-                      : [{ name: "Local", ip: "127.0.0.1", url: "http://127.0.0.1:3000" }]
-                    ).map((ep) => (
-                      <button
-                        key={ep.url}
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(ep.url);
-                          showBanner("ok", `Copied ${ep.url}`);
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700 hover:bg-slate-100"
-                      >
-                        <Copy className="h-3 w-3 text-slate-400" />
-                        {ep.url}
-                      </button>
-                    ))}
+                  <div>
+                    <div className="font-semibold text-slate-700">
+                      Team LAN HTTP Fallback:
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {(securityData?.lanUrls?.length
+                        ? securityData.lanUrls
+                        : [{ name: "Local", ip: "127.0.0.1", url: "http://127.0.0.1:3000" }]
+                      ).map((ep) => (
+                        <button
+                          key={ep.url}
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(ep.url);
+                            showBanner("ok", `Copied ${ep.url}`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700 hover:bg-slate-100"
+                        >
+                          <Copy className="h-3 w-3 text-slate-400" />
+                          {ep.url}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="font-semibold text-slate-700">
-                    Single Setup File (Host PC):
+                <div className="space-y-2">
+                  <div>
+                    <div className="font-semibold text-slate-700">
+                      LAN Root CA Trust Certificate (1x per Team Device):
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      {securityData?.caCertAvailable ? (
+                        <a
+                          href="/api/ca-cert"
+                          download
+                          className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          <Download className="h-3 w-3" />
+                          Download BMS-Local-Root-CA.crt
+                        </a>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">
+                          Generated automatically on running BMS-Setup.cmd
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <code className="mt-1 inline-block rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700 select-all">
-                    C:\BMS\BMS-Setup.cmd
-                  </code>
+                  <div>
+                    <div className="font-semibold text-slate-700">
+                      Single Setup / Native Windows EXE:
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-[11px] text-slate-700">
+                      <code className="rounded border border-slate-200 bg-white px-2 py-0.5 select-all">
+                        C:\BMS\BMS-Setup.cmd
+                      </code>
+                      <code className="rounded border border-slate-200 bg-white px-2 py-0.5 select-all">
+                        dist-desktop\BMS-SEO-Portal.exe
+                      </code>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type os from "node:os";
 import test from "node:test";
 import {
+  getLanHttpsShareUrls,
   getLanShareUrls,
   normalizeShareOrigin,
   resolveShareBaseUrl,
@@ -101,4 +102,20 @@ test("resolveShareBaseUrl prefers publicOrigin, then primary LAN URL, then fallb
     }),
     "http://localhost:3000"
   );
+
+  const httpsEndpoints = getLanHttpsShareUrls("3443", "Dell03", {
+    "Wi-Fi": [
+      {
+        address: "192.168.1.2",
+        netmask: "255.255.255.0",
+        family: "IPv4",
+        mac: "00:11:22:33:44:55",
+        internal: false,
+        cidr: "192.168.1.2/24",
+      },
+    ],
+  });
+  assert.equal(httpsEndpoints[0].url, "https://bms.local:3443");
+  assert.equal(httpsEndpoints[1].url, "https://dell03.local:3443");
+  assert.equal(httpsEndpoints[2].url, "https://192.168.1.2:3443");
 });

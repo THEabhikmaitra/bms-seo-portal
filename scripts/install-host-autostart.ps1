@@ -53,6 +53,18 @@ function Invoke-PrepareUserPhase {
     Copy-Item -Path $cfg.iconPath -Destination $cachedIcon -Force
   }
 
+  # Build native Windows EXE & generate LAN HTTPS certs cleanly if possible
+  $lanCertScript = Join-Path $PSScriptRoot "setup-lan-https.ps1"
+  if (Test-Path $lanCertScript) {
+    try { & $lanCertScript } catch { Write-Host "[WARN] HTTPS cert prep: $($_.Exception.Message)" -ForegroundColor Yellow }
+  }
+  $exeBuilder = Join-Path $PSScriptRoot "build-desktop-exe.ps1"
+  $nativeExe = Join-Path $BmsRoot "dist-desktop\BMS-SEO-Portal.exe"
+  if (Test-Path $exeBuilder) {
+    try { & $exeBuilder } catch { Write-Host "[WARN] Native EXE build skipped: $($_.Exception.Message)" -ForegroundColor Yellow }
+  }
+  $useNativeExe = Test-Path $nativeExe
+
   $ws = New-Object -ComObject WScript.Shell
   $desktopDir = [Environment]::GetFolderPath("Desktop")
   $startPrograms = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
@@ -63,25 +75,37 @@ function Invoke-PrepareUserPhase {
     New-Item -ItemType Directory -Path $bmsFolder -Force | Out-Null
   }
 
-  # 1. Desktop App Shortcut (Zero console flash: wscript + bms-launch.vbs)
+  # 1. Desktop App Shortcut (Native compiled EXE or silent VBS fallback)
   foreach ($dir in @($desktopDir, $startPrograms, $bmsFolder)) {
     $lnk = $ws.CreateShortcut((Join-Path $dir "BMS SEO Portal.lnk"))
-    $lnk.TargetPath = "wscript.exe"
-    $lnk.Arguments = "//B //NoLogo `"$LaunchVbs`""
+    if ($useNativeExe) {
+      $lnk.TargetPath = $nativeExe
+      $lnk.Arguments = ""
+      $lnk.IconLocation = "$nativeExe,0"
+    } else {
+      $lnk.TargetPath = "wscript.exe"
+      $lnk.Arguments = "//B //NoLogo `"$LaunchVbs`""
+      if (Test-Path $cachedIcon) { $lnk.IconLocation = $cachedIcon }
+    }
     $lnk.WorkingDirectory = $BmsRoot
     $lnk.Description = "Start and Open BMS SEO Portal"
-    if (Test-Path $cachedIcon) { $lnk.IconLocation = $cachedIcon }
     $lnk.Save()
   }
 
   # 2. System Tray Shortcut in Start Menu + Startup folder
   foreach ($dir in @($bmsFolder, $startupDir)) {
     $trayLnk = $ws.CreateShortcut((Join-Path $dir "BMS SEO Portal Tray.lnk"))
-    $trayLnk.TargetPath = "wscript.exe"
-    $trayLnk.Arguments = "//B //NoLogo `"$TrayVbs`""
+    if ($useNativeExe) {
+      $trayLnk.TargetPath = $nativeExe
+      $trayLnk.Arguments = "--tray"
+      $trayLnk.IconLocation = "$nativeExe,0"
+    } else {
+      $trayLnk.TargetPath = "wscript.exe"
+      $trayLnk.Arguments = "//B //NoLogo `"$TrayVbs`""
+      if (Test-Path $cachedIcon) { $trayLnk.IconLocation = $cachedIcon }
+    }
     $trayLnk.WorkingDirectory = $BmsRoot
     $trayLnk.Description = "BMS SEO Portal Host Control Tray"
-    if (Test-Path $cachedIcon) { $trayLnk.IconLocation = $cachedIcon }
     $trayLnk.Save()
   }
 
@@ -126,10 +150,19 @@ function Invoke-InstallSystemPhase {
   $appPort = [int]$cfg.port
   $ownerUser = [string]$cfg.ownerUser
 
-  # 1. Windows Firewall rules (All profiles: Private/Domain/Public TCP 3000 + Node outbound)
+  $httpsPort = 3443
+  $lanCertScript = Join-Path $PSScriptRoot "setup-lan-https.ps1"
+  if (Test-Path $lanCertScript) {
+    try { & $lanCertScript -TrustRootCA } catch { Write-Host "[WARN] CA trust step: $($_.Exception.Message)" -ForegroundColor Yellow }
+  }
+
+  # 1. Windows Firewall rules (All profiles: TCP 3000/3443, UDP 5353 mDNS, + Node outbound)
   $ruleNames = @(
     "BMS SEO Portal (Inbound TCP $appPort)",
     "BMS SEO Portal (Outbound TCP $appPort)",
+    "BMS SEO Portal (Inbound HTTPS $httpsPort)",
+    "BMS SEO Portal (Outbound HTTPS $httpsPort)",
+    "BMS SEO Portal (mDNS UDP 5353)",
     "BMS SEO Portal (Node.js Outbound)"
   )
   foreach ($rn in $ruleNames) {
@@ -153,6 +186,32 @@ function Invoke-InstallSystemPhase {
     -LocalPort $appPort `
     -Profile Any | Out-Null
 
+  New-NetFirewallRule `
+    -DisplayName "BMS SEO Portal (Inbound HTTPS $httpsPort)" `
+    -Direction Inbound `
+    -Action Allow `
+    -Protocol TCP `
+    -LocalPort $httpsPort `
+    -Profile Any `
+    -Description "Allows office LAN HTTPS traffic (bms.local:3443) for native PWA support." | Out-Null
+
+  New-NetFirewallRule `
+    -DisplayName "BMS SEO Portal (Outbound HTTPS $httpsPort)" `
+    -Direction Outbound `
+    -Action Allow `
+    -Protocol TCP `
+    -LocalPort $httpsPort `
+    -Profile Any | Out-Null
+
+  New-NetFirewallRule `
+    -DisplayName "BMS SEO Portal (mDNS UDP 5353)" `
+    -Direction Inbound `
+    -Action Allow `
+    -Protocol UDP `
+    -LocalPort 5353 `
+    -Profile Any `
+    -Description "Allows mDNS resolution for bms.local on LAN." | Out-Null
+
   if ($cfg.nodeExe -and (Test-Path $cfg.nodeExe)) {
     New-NetFirewallRule `
       -DisplayName "BMS SEO Portal (Node.js Outbound)" `
@@ -162,15 +221,20 @@ function Invoke-InstallSystemPhase {
       -Profile Any `
       -Description "Allows BMS QA HTTP checker, site metadata, and GitHub updater outbound access." | Out-Null
   }
-  Write-Host "[OK] Windows Firewall configured for TCP $appPort (All profiles) & outbound Node.js." -ForegroundColor Green
+  Write-Host "[OK] Windows Firewall configured for TCP $appPort/$httpsPort + UDP 5353 mDNS & outbound Node.js." -ForegroundColor Green
+
+  $nativeExe = Join-Path $BmsRoot "dist-desktop\BMS-SEO-Portal.exe"
+  $useNativeExe = Test-Path $nativeExe
 
   # 2. Boot Autostart Task (Before Windows Sign-In)
   $bootTaskName = "BMS-SEO-Portal-Boot"
   Unregister-ScheduledTask -TaskName $bootTaskName -Confirm:$false -ErrorAction SilentlyContinue
 
+  $bootExec = if ($useNativeExe) { $nativeExe } else { "powershell.exe" }
+  $bootArgs = if ($useNativeExe) { "--boot" } else { "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$HostPs1`" -Action boot -Port $appPort" }
   $bootAction = New-ScheduledTaskAction `
-    -Execute "powershell.exe" `
-    -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$HostPs1`" -Action boot -Port $appPort" `
+    -Execute $bootExec `
+    -Argument $bootArgs `
     -WorkingDirectory $BmsRoot
   $bootTrigger = New-ScheduledTaskTrigger -AtStartup
   $bootSettings = New-ScheduledTaskSettingsSet `
@@ -216,9 +280,11 @@ function Invoke-InstallSystemPhase {
   if ($ownerUser) {
     $trayTaskName = "BMS-SEO-Portal-Tray"
     Unregister-ScheduledTask -TaskName $trayTaskName -Confirm:$false -ErrorAction SilentlyContinue
+    $trayExec = if ($useNativeExe) { $nativeExe } else { "wscript.exe" }
+    $trayArgs = if ($useNativeExe) { "--tray" } else { "//B //NoLogo `"$TrayVbs`"" }
     $trayAction = New-ScheduledTaskAction `
-      -Execute "wscript.exe" `
-      -Argument "//B //NoLogo `"$TrayVbs`"" `
+      -Execute $trayExec `
+      -Argument $trayArgs `
       -WorkingDirectory $BmsRoot
     $trayTrigger = New-ScheduledTaskTrigger -AtLogon -User $ownerUser
     $trayPrincipal = New-ScheduledTaskPrincipal -UserId $ownerUser -LogonType Interactive -RunLevel Limited
@@ -278,7 +344,12 @@ switch ($Phase) {
       & $HostPs1 -Action start
     }
     Start-Sleep -Seconds 2
-    Start-Process -FilePath "wscript.exe" -ArgumentList @("//B", "//NoLogo", $TrayVbs) -WindowStyle Hidden
+    $nativeExe = Join-Path $BmsRoot "dist-desktop\BMS-SEO-Portal.exe"
+    if (Test-Path $nativeExe) {
+      Start-Process -FilePath $nativeExe -ArgumentList @("--tray") -WorkingDirectory $BmsRoot
+    } else {
+      Start-Process -FilePath "wscript.exe" -ArgumentList @("//B", "//NoLogo", $TrayVbs) -WindowStyle Hidden
+    }
     & $HostPs1 -Action open
     & $HostPs1 -Action status
   }

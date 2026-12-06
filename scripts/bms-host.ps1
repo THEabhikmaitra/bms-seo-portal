@@ -6,7 +6,8 @@
 param(
   [ValidateSet("start", "stop", "restart", "status", "open", "tray", "boot")]
   [string]$Action = "open",
-  [int]$Port = 3000
+  [int]$Port = 3000,
+  [int]$HttpsPort = 3443
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,6 +18,7 @@ $HostConfigFile = Join-Path $BmsRoot ".host-paths.json"
 $StoppedSentinel = Join-Path $BmsRoot ".host-stopped"
 $UpdatingSentinel = Join-Path $BmsRoot ".bms-updating"
 $PidFile = Join-Path $LogDir "bms-server.pid"
+$HttpsPidFile = Join-Path $LogDir "bms-https.pid"
 
 if (-not (Test-Path $LogDir)) {
   New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
@@ -277,6 +279,55 @@ function Start-BmsNextServer {
   }
 }
 
+function Start-BmsHttpsProxy {
+  param($Cfg)
+  if (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $HttpsPort -TimeoutMs 350) {
+    return $true
+  }
+  $proxyScript = Join-Path $Cfg.bmsRoot "scripts\https-proxy.mjs"
+  if (-not (Test-Path $proxyScript)) { return $false }
+
+  $pfxFile = Join-Path $Cfg.bmsRoot ".bms-certs\bms-server.pfx"
+  $certSetup = Join-Path $Cfg.bmsRoot "scripts\setup-lan-https.ps1"
+  if ((-not (Test-Path $pfxFile)) -and (Test-Path $certSetup)) {
+    try {
+      Write-HostLog "Generating LAN HTTPS certificate..."
+      & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $certSetup | Out-Null
+    } catch {
+      Write-HostLog "Could not generate LAN HTTPS cert: $($_.Exception.Message)"
+      return $false
+    }
+  }
+  if (-not (Test-Path $pfxFile)) { return $false }
+
+  $outLog = Join-Path $LogDir "https-proxy.log"
+  $errLog = Join-Path $LogDir "https-proxy.err.log"
+  Rotate-LogIfNeeded -Path $outLog
+  Rotate-LogIfNeeded -Path $errLog
+
+  $env:PORT = "$($Cfg.port)"
+  $env:BMS_HTTPS_PORT = "$HttpsPort"
+  Write-HostLog "Starting LAN HTTPS/mDNS proxy on 0.0.0.0:$HttpsPort..."
+  $p = Start-Process -FilePath $Cfg.nodeExe `
+    -ArgumentList @($proxyScript) `
+    -WorkingDirectory $Cfg.bmsRoot `
+    -WindowStyle Hidden `
+    -RedirectStandardOutput $outLog `
+    -RedirectStandardError $errLog `
+    -PassThru
+  Set-Content -Path $HttpsPidFile -Value "$($p.Id)" -Encoding ASCII
+
+  for ($i = 0; $i -lt 15; $i++) {
+    Start-Sleep -Milliseconds 300
+    if (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $HttpsPort -TimeoutMs 300) {
+      Write-HostLog "LAN HTTPS/mDNS proxy online (PID $($p.Id))."
+      return $true
+    }
+    if ($p.HasExited) { break }
+  }
+  return $false
+}
+
 function Start-BmsAll {
   param($Cfg)
   if (Test-Path $StoppedSentinel) {
@@ -284,7 +335,10 @@ function Start-BmsAll {
   }
   $pgOk = Start-BmsPostgres -Cfg $Cfg
   if (-not $pgOk) { return $false }
-  return (Start-BmsNextServer -Cfg $Cfg)
+  $webOk = Start-BmsNextServer -Cfg $Cfg
+  if (-not $webOk) { return $false }
+  Start-BmsHttpsProxy -Cfg $Cfg | Out-Null
+  return $true
 }
 
 function Stop-BmsServices {
@@ -301,10 +355,18 @@ function Stop-BmsServices {
       if ($saved -gt 0) { $targetPids.Add($saved) | Out-Null }
     } catch {}
   }
+  if (Test-Path $HttpsPidFile) {
+    try {
+      $savedH = [int]((Get-Content -Raw -Path $HttpsPidFile).Trim())
+      if ($savedH -gt 0) { $targetPids.Add($savedH) | Out-Null }
+    } catch {}
+  }
   try {
-    $conns = Get-NetTCPConnection -LocalPort $appPort -State Listen -ErrorAction SilentlyContinue
-    foreach ($c in $conns) {
-      if ($c.OwningProcess -gt 0) { $targetPids.Add([int]$c.OwningProcess) | Out-Null }
+    foreach ($listenPort in @($appPort, $HttpsPort)) {
+      $conns = Get-NetTCPConnection -LocalPort $listenPort -State Listen -ErrorAction SilentlyContinue
+      foreach ($c in $conns) {
+        if ($c.OwningProcess -gt 0) { $targetPids.Add([int]$c.OwningProcess) | Out-Null }
+      }
     }
   } catch {}
 
@@ -322,6 +384,7 @@ function Stop-BmsServices {
     }
   }
   Remove-Item -Path $PidFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -Path $HttpsPidFile -Force -ErrorAction SilentlyContinue
 
   if ($Cfg.pgBin -and $Cfg.pgData -and (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $Cfg.pgPort)) {
     $pgCtl = Join-Path $Cfg.pgBin "pg_ctl.exe"
@@ -340,16 +403,19 @@ function Stop-BmsServices {
 }
 
 function Start-TrayIfNotRunning {
+  $nativeExe = Join-Path $BmsRoot "dist-desktop\BMS-SEO-Portal.exe"
   $trayVbs = Join-Path $PSScriptRoot "bms-tray.vbs"
-  $m = $null
-  try {
-    $m = [System.Threading.Mutex]::OpenExisting("Local\BMS_SEO_Portal_Tray_SingleInstance")
-    $m.Dispose()
-    return
-  } catch {
-    if (Test-Path $trayVbs) {
-      Start-Process -FilePath "wscript.exe" -ArgumentList @("//B", "//NoLogo", $trayVbs) -WindowStyle Hidden
-    }
+  foreach ($mName in @("Local\BMS_SEO_Portal_Native_Tray", "Local\BMS_SEO_Portal_Tray_SingleInstance")) {
+    try {
+      $m = [System.Threading.Mutex]::OpenExisting($mName)
+      $m.Dispose()
+      return
+    } catch {}
+  }
+  if (Test-Path $nativeExe) {
+    Start-Process -FilePath $nativeExe -ArgumentList @("--tray") -WorkingDirectory $BmsRoot
+  } elseif (Test-Path $trayVbs) {
+    Start-Process -FilePath "wscript.exe" -ArgumentList @("//B", "//NoLogo", $trayVbs) -WindowStyle Hidden
   }
 }
 
@@ -436,6 +502,9 @@ function Invoke-BmsBootSupervisor {
       if (-not (Test-BmsHealth -AppPort $appPort)) {
         Write-HostLog "Boot supervisor: BMS server down, restarting..."
         Start-BmsNextServer -Cfg $Cfg | Out-Null
+      }
+      if (-not (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $HttpsPort -TimeoutMs 350)) {
+        Start-BmsHttpsProxy -Cfg $Cfg | Out-Null
       }
     } catch {
       Write-HostLog "Boot supervisor error: $($_.Exception.Message)"
@@ -617,13 +686,19 @@ switch ($Action) {
   "status" {
     $pgUp = Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $cfg.pgPort
     $webUp = Test-BmsHealth -AppPort ([int]$cfg.port)
+    $httpsUp = Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $HttpsPort -TimeoutMs 350
+    $lanHttp = Get-BmsLanUrls -AppPort ([int]$cfg.port)
+    $lanHttps = @("https://bms.local:$HttpsPort") + ($lanHttp | ForEach-Object { $_ -replace "^http://", "https://" -replace ":$($cfg.port)$", ":$HttpsPort" })
     [pscustomobject]@{
-      pgRunning  = $pgUp
-      pgPort     = $cfg.pgPort
-      webRunning = $webUp
-      port       = $cfg.port
-      lanUrls    = Get-BmsLanUrls -AppPort ([int]$cfg.port)
-      bmsRoot    = $cfg.bmsRoot
+      pgRunning    = $pgUp
+      pgPort       = $cfg.pgPort
+      webRunning   = $webUp
+      port         = $cfg.port
+      httpsRunning = $httpsUp
+      httpsPort    = $HttpsPort
+      lanUrls      = $lanHttp
+      lanHttpsUrls = $lanHttps
+      bmsRoot      = $cfg.bmsRoot
     } | ConvertTo-Json -Depth 3
   }
   "open" {

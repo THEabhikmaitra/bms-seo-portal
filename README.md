@@ -332,12 +332,14 @@ Router DHCP may assign a new `192.168.x.x` IP after a reboot. To lock `http://19
 
 Running `npm run start` inside a terminal window stops if you close the window or reboot the PC.
 
-### Windows (1-Click All-in-One Host Auto-Start, System Tray & Firewall)
+### Windows (1-Click All-in-One Host Auto-Start, LAN HTTPS, Native EXE & System Tray)
 
-Double-click **[`BMS-Setup.cmd`](./BMS-Setup.cmd)** (or click **Copy Host Setup (Zero Warning)** → `Win+R` → Paste in `/admin` / Profile) once on the Windows host PC:
+Double-click **[`BMS-Setup.cmd`](./BMS-Setup.cmd)** (or download **`BMS-SEO-Portal-v1.2.0-Windows-Setup.exe`** from GitHub Releases) once on the Windows host PC:
 
-- Registers **`BMS-SEO-Portal-Boot`** in Task Scheduler (`AtStartup`, before Windows sign-in) to run PostgreSQL 17 + Next.js (`0.0.0.0:3000`) silently in the background via [`scripts/bms-host.ps1`](./scripts/bms-host.ps1) (automatically pausing during 1-click staging updates via `.bms-updating`).
-- Registers **`BMS-SEO-Portal-Tray`** (`AtLogon`) + Startup shortcut (`wscript.exe` + [`scripts/bms-tray.vbs`](./scripts/bms-tray.vbs)) for a **System Tray Controller** (live DB/App status, Open App at `http://localhost:3000`, Copy LAN URL, Start/Restart/Stop, Logs, Repair).
+- Compiles and installs the native Windows desktop executable **[`desktop/BMSDesktop.cs`](./desktop/BMSDesktop.cs)** (`dist-desktop\BMS-SEO-Portal.exe`) with Taskbar pinning support, splash launcher, and native System Tray controller.
+- Configures built-in **LAN HTTPS (`https://bms.local:3443`) + mDNS responder** via [`scripts/setup-lan-https.ps1`](./scripts/setup-lan-https.ps1) and [`scripts/https-proxy.mjs`](./scripts/https-proxy.mjs) + downloadable CA cert (`/api/ca-cert`) so all office devices unlock 1-click native PWA install with zero browser warnings.
+- Registers **`BMS-SEO-Portal-Boot`** in Task Scheduler (`AtStartup`, before Windows sign-in) to run PostgreSQL 17 + Next.js (`0.0.0.0:3000`) + LAN HTTPS proxy silently in the background via [`scripts/bms-host.ps1`](./scripts/bms-host.ps1) (automatically pausing during 1-click staging updates via `.bms-updating`).
+- Registers **`BMS-SEO-Portal-Tray`** (`AtLogon`) + Startup shortcut for the native System Tray controller (live DB/App/TLS status, Open App, Copy LAN HTTPS/HTTP URLs, Start/Restart/Stop, Logs, Repair).
 - Opens **Windows Firewall** (`TCP 3000` inbound/outbound across all profiles + outbound `node.exe`) so all LAN/Wi-Fi users (and any configured router port-forward / domain) reach the portal without 3rd-party tunnels.
 - Creates a silent **Desktop & Start Menu App shortcut** (`BMS SEO Portal` backed by [`scripts/bms-launch.vbs`](./scripts/bms-launch.vbs)) that auto-starts PostgreSQL + Server if offline before opening the standalone App window.
 

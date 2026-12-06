@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
@@ -8,6 +10,7 @@ import { requireAdmin } from "@/lib/auth";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { generateCaddyfileContent, upsertEnvFile } from "@/lib/env-writer";
 import {
+  getLanHttpsShareUrls,
   getLanShareUrls,
   normalizeShareOrigin,
   resolveShareBaseUrl,
@@ -94,6 +97,10 @@ export async function GET() {
   ]);
 
   const lanUrls = getLanShareUrls();
+  const lanHttpsUrls = getLanHttpsShareUrls();
+  const caCertAvailable = fs.existsSync(
+    path.join(process.cwd(), ".bms-certs", "bms-root-ca.crt")
+  );
   const publicShareOrigin = normalizeShareOrigin(settings?.publicOrigin);
   const recommendedShareOrigin = resolveShareBaseUrl({
     publicOrigin: settings?.publicOrigin,
@@ -123,6 +130,8 @@ export async function GET() {
     primaryAdmin: primaryAdmin || null,
     caddyfile: generateCaddyfileContent(settings?.publicOrigin),
     lanUrls,
+    lanHttpsUrls,
+    caCertAvailable,
     publicShareOrigin,
     recommendedShareOrigin,
   });

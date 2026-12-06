@@ -96,3 +96,36 @@ export function resolveShareBaseUrl(options: {
   const normalizedFallback = normalizeShareOrigin(options.fallbackOrigin);
   return normalizedFallback || "";
 }
+
+export function getLanHttpsShareUrls(
+  httpsPort: string | number = process.env.BMS_HTTPS_PORT || "3443",
+  hostname: string = os.hostname(),
+  interfacesMap: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()
+): LanShareEndpoint[] {
+  const cleanPort = String(httpsPort).trim() || "3443";
+  const portSuffix = cleanPort === "443" ? "" : `:${cleanPort}`;
+  const out: LanShareEndpoint[] = [
+    {
+      name: "mDNS (Recommended)",
+      ip: "bms.local",
+      url: `https://bms.local${portSuffix}`,
+    },
+  ];
+  const cleanHost = hostname.trim().toLowerCase().replace(/\.local$/, "");
+  if (cleanHost && /^[a-z0-9-]+$/.test(cleanHost) && cleanHost !== "bms") {
+    out.push({
+      name: "Host mDNS",
+      ip: `${cleanHost}.local`,
+      url: `https://${cleanHost}.local${portSuffix}`,
+    });
+  }
+  const lanV4 = getLanShareUrls(cleanPort, interfacesMap);
+  for (const ep of lanV4) {
+    out.push({
+      name: ep.name,
+      ip: ep.ip,
+      url: `https://${ep.ip}${portSuffix}`,
+    });
+  }
+  return out;
+}
