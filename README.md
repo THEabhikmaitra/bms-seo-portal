@@ -16,6 +16,8 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 - [Key Features](#key-features)
 - [Architecture & Tech Stack](#architecture--tech-stack)
 - [Quick Start for Beginners (Windows, macOS & Linux)](#quick-start-for-beginners-windows-macos--linux)
+- [Setup Using Any Code Editor / IDE](#setup-using-any-code-editor--ide)
+- [Setup Using AI Coding Assistants & CLI Agents](#setup-using-ai-coding-assistants--cli-agents)
 - [100% Offline / Air-Gapped PC Installation (USB Transfer Guide)](#100-offline--air-gapped-pc-installation-usb-transfer-guide)
 - [Step-by-Step First-Time Setup Wizard (`/setup`)](#step-by-step-first-time-setup-wizard-setup)
 - [Connecting Office Team Members Over Local Wi-Fi / LAN](#connecting-office-team-members-over-local-wi-fi--lan)
@@ -92,6 +94,69 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
    ```text
    Ready! Starting server on http://localhost:3000
    ```
+
+---
+
+## Setup Using Any Code Editor / IDE
+
+Prefer using an editor instead of plain command windows? Every major IDE runs this project identically via its built-in terminal.
+
+### Common Steps for Every Desktop IDE
+
+1. Clone or download this repository and open the root `BMS` folder in your IDE.
+2. Open the IDE's integrated terminal (**Ctrl + `` ` ``** or **Cmd + `` ` ``** on macOS).
+3. Run the one-time setup script:
+   - **Windows:** `powershell -ExecutionPolicy Bypass -File .\install.ps1`
+   - **macOS / Linux:** `chmod +x install.sh && ./install.sh`
+4. *(For developers editing code instead of running production)*: use `npm run dev` instead of `npm run start`.
+
+### IDE-Specific Instructions
+
+| IDE | How to Open & Run | Helpful Built-In Tools / Extensions |
+| --- | --- | --- |
+| **Google Antigravity** | **File → Open Folder** → select `BMS` → open Terminal or ask the built-in Agent to start PostgreSQL & Next.js | Native AI Agent panel, integrated terminal, auto Browser Subagent to preview `http://localhost:3000` |
+| **Visual Studio Code (VS Code)** | **File → Open Folder** → select `BMS` → press `Ctrl+Shift+` `` ` `` → run `.\install.ps1` (or `./install.sh`) | Recommended extensions: *Tailwind CSS IntelliSense*, *PostgreSQL (ckolkman)*, *ESLint* |
+| **Cursor** | **File → Open Folder** → select `BMS` → Terminal (`Ctrl+` `` ` ``) or press `Ctrl+L` / `Ctrl+I` for Agent mode | Built-in AI Composer + integrated terminal |
+| **Windsurf** | **File → Open Folder** → select `BMS` → open Terminal or Cascade pane | Built-in Cascade AI flows + terminal runner |
+| **JetBrains WebStorm / IntelliJ IDEA / Fleet** | **File → Open** → select `BMS` → WebStorm auto-detects `package.json` scripts (`dev`, `build`, `start`, `test`) in the **npm** tool window; click ▶ next to `build` then `start` | Built-in **Database** tool window (connect directly to PostgreSQL `localhost:5432`, DB `bms_seo`, User `bms`) |
+| **Zed** | **File → Open** → select `BMS` → press `Ctrl+` `` ` `` for bottom terminal → run `.\install.ps1` / `./install.sh` | Ultra-fast native TypeScript LSP + built-in Assistant |
+| **Sublime Text / Neovim** | Open `BMS` directory → launch integrated terminal / separate shell → run `.\install.ps1` or `./install.sh` | LSP (`typescript-language-server`, `tailwindcss-language-server`) |
+| **GitHub Codespaces / Gitpod (Cloud IDE)** | Click **Code → Codespaces → Create codespace on main** on GitHub → run `./install.sh` in the terminal → forward port `3000` when prompted | Works directly in browser with Node + Docker pre-installed; forward port `3000` to open `/setup` |
+
+---
+
+## Setup Using AI Coding Assistants & CLI Agents
+
+Even a total beginner can let an AI coding agent handle installation, PostgreSQL startup, firewall rules, and health verification automatically.
+
+### Copy-Paste One-Shot Setup Prompt (Works in All AI Tools)
+
+Open the `BMS` folder in any AI assistant below and paste this exact prompt:
+
+```text
+Set up and start BMS SEO Portal from this folder for local LAN HTTP use:
+1. Ensure .env exists with a strong JWT_SECRET and BMS_TRANSPORT_MODE=http.
+2. Start PostgreSQL 17 (using docker compose up -d or local Postgres 17).
+3. Run npm install, npm test, npm run build, and npm run start.
+4. Verify http://localhost:3000/api/health returns 200 and print my exact LAN IP URL (http://<IPv4>:3000) plus the Windows/OS firewall command if needed.
+```
+
+### Supported AI Tools & How to Launch Them in `BMS`
+
+| AI Tool | Type | How to Start in the `BMS` Folder | Works Offline? |
+| --- | --- | --- | --- |
+| **Google Antigravity** | AI-Native IDE & CLI (`agy`) | Open `BMS` folder → paste the prompt above in the Agent chat | Cloud LLM (local code execution) |
+| **Cursor Agent / Composer** | AI Code Editor | Open `BMS` → press `Ctrl+I` (`Cmd+I` Mac) → switch to **Agent** → paste prompt | Cloud LLM |
+| **Windsurf Cascade** | AI Code Editor | Open `BMS` → open **Cascade** panel → paste prompt | Cloud LLM |
+| **Claude Code CLI** | Terminal AI Agent | In `BMS` terminal run `claude` → paste prompt | Cloud LLM |
+| **OpenAI Codex CLI** | Terminal AI Agent | In `BMS` terminal run `codex` → paste prompt | Cloud LLM |
+| **Gemini CLI** | Terminal AI Agent | In `BMS` terminal run `gemini` → paste prompt | Cloud LLM |
+| **GitHub Copilot (VS Code)** | IDE Extension | Open `BMS` in VS Code → open Chat (`Ctrl+Alt+I`) → select **Agent** mode → type `@workspace` + prompt | Cloud LLM |
+| **Cline / Roo Code** | Open-Source VS Code Agent | Install **Cline** or **Roo Code** in VS Code → select API or **Ollama** → paste prompt | **Yes** (with local Ollama) |
+| **Continue.dev** | Open-Source VS Code / JetBrains AI | Install **Continue** extension → configure **Ollama** or API → paste prompt | **Yes** (with local Ollama) |
+| **Aider** | Open-Source Terminal Pair Programmer | In `BMS` terminal run `aider` (or `aider --model ollama_chat/qwen2.5-coder` offline) → paste prompt | **Yes** (with local Ollama) |
+
+> **100% Offline AI Tip (Zero Internet Needed):** Install **[Ollama](https://ollama.com/)** locally with a coding model (e.g., `ollama pull qwen2.5-coder:14b` before going offline), then connect **Cline**, **Roo Code**, **Continue**, or **Aider** to `http://localhost:11434` for completely offline AI assistance.
 
 > **What `install.ps1` / `install.sh` automatically does for you:**
 > - Copies `.env.example` to `.env` if missing.
