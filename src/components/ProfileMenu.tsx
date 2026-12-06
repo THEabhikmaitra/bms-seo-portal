@@ -8,6 +8,7 @@ import {
   Edit3,
   Loader2,
   LogOut,
+  MonitorDown,
   Save,
   ShieldCheck,
   Trash2,
@@ -16,6 +17,11 @@ import {
 } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
 import { ModalDialog } from "./ModalDialog";
+import {
+  clearDeferredInstallPrompt,
+  getDeferredInstallPrompt,
+  subscribeInstallPrompt,
+} from "./PwaInstaller";
 
 interface ProfileData {
   id: number;
@@ -65,6 +71,37 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [pwaPromptReady, setPwaPromptReady] = useState(false);
+  const [pwaStandalone, setPwaStandalone] = useState(false);
+  const [pwaHint, setPwaHint] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPwaPromptReady(Boolean(getDeferredInstallPrompt()));
+    setPwaStandalone(
+      window.matchMedia?.("(display-mode: standalone)").matches ?? false
+    );
+    return subscribeInstallPrompt(() => {
+      setPwaPromptReady(Boolean(getDeferredInstallPrompt()));
+    });
+  }, []);
+
+  async function handleInstallPwa() {
+    const prompt = getDeferredInstallPrompt();
+    if (prompt) {
+      await prompt.prompt();
+      const res = await prompt.userChoice;
+      if (res.outcome === "accepted") {
+        setPwaStandalone(true);
+      }
+      clearDeferredInstallPrompt();
+      return;
+    }
+    setPwaHint(
+      window.isSecureContext
+        ? "Open browser menu (⋮) → Install BMS / Add to Dock."
+        : "Browser menu (⋮ → Cast, save & share → Create shortcut) or enable HTTPS for 1-click install."
+    );
+  }
 
   const [editName, setEditName] = useState(user.displayName);
   const [editEmail, setEditEmail] = useState("");
@@ -233,6 +270,21 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
                   <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
                   Ranking
                 </Link>
+              )}
+              {!pwaStandalone && (
+                <button
+                  type="button"
+                  onClick={() => void handleInstallPwa()}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100"
+                >
+                  <MonitorDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  {pwaPromptReady ? "Install App (PWA)" : "Install Desktop App"}
+                </button>
+              )}
+              {pwaHint && (
+                <p className="rounded-lg bg-slate-50 px-2 py-1.5 text-[10px] leading-snug text-slate-600">
+                  {pwaHint}
+                </p>
               )}
               <div className="flex items-center gap-1.5">
                 <button
