@@ -2,9 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -25,6 +27,10 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import {
+  copyTextToClipboard,
+  formatBacklinkRowsForCopy,
+} from "@/lib/clipboard";
 import {
   type BacklinkRow,
   type MetaPayload,
@@ -175,6 +181,7 @@ export function AdminBacklinksTableTab({
 
   // Selection & bulk controls
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [copiedRowId, setCopiedRowId] = useState<number | null>(null);
   const [bulkEmployeeId, setBulkEmployeeId] = useState("");
   const [bulkTypeIds, setBulkTypeIds] = useState<number[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -1065,6 +1072,42 @@ export function AdminBacklinksTableTab({
               <div className="ml-auto flex items-center gap-1.5">
                 <button
                   type="button"
+                  onClick={async () => {
+                    const chosen = rows.filter((r) => selectedIds.includes(r.id));
+                    if (chosen.length === 0) return;
+                    const text = formatBacklinkRowsForCopy(chosen, {
+                      includeHeader: true,
+                      includeEmployee: true,
+                    });
+                    if (await copyTextToClipboard(text)) {
+                      onNotify(`Copied ${chosen.length} row(s)`);
+                    }
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-blue-300 bg-white px-2 text-xs font-medium text-blue-800 hover:bg-blue-100/60"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy Rows
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const chosen = rows.filter((r) => selectedIds.includes(r.id));
+                    if (chosen.length === 0) return;
+                    if (
+                      await copyTextToClipboard(
+                        chosen.map((r) => r.publishedUrl).join("\n")
+                      )
+                    ) {
+                      onNotify(`Copied ${chosen.length} URL(s)`);
+                    }
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy URLs
+                </button>
+                <button
+                  type="button"
                   disabled={bulkBusy}
                   onClick={() => runBulkAction("show")}
                   className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -1337,6 +1380,34 @@ export function AdminBacklinksTableTab({
 
                           <td className="px-2.5 py-2 text-right align-top whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const text = formatBacklinkRowsForCopy([row], {
+                                    includeHeader: false,
+                                    includeEmployee: true,
+                                  });
+                                  if (await copyTextToClipboard(text)) {
+                                    setCopiedRowId(row.id);
+                                    setTimeout(
+                                      () =>
+                                        setCopiedRowId((prev) =>
+                                          prev === row.id ? null : prev
+                                        ),
+                                      1500
+                                    );
+                                  }
+                                }}
+                                title="Copy row"
+                                aria-label={`Copy backlink row #${row.id}`}
+                                className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                              >
+                                {copiedRowId === row.id ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </button>
                               <button
                                 type="button"
                                 disabled={isBusy}

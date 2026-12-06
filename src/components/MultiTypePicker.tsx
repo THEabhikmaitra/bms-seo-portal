@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Search, Tag } from "lucide-react";
+import { shouldAutoFocusInput } from "@/lib/clipboard";
 import { type BacklinkTypeItem, getPillClass } from "@/lib/types";
 
 interface MultiTypePickerProps {
@@ -56,6 +57,7 @@ export function MultiTypePicker({
   useEffect(() => {
     if (!open) return;
     setActiveIdx(0);
+    if (!shouldAutoFocusInput()) return;
     const id = requestAnimationFrame(() => searchRef.current?.focus());
     return () => cancelAnimationFrame(id);
   }, [open]);
@@ -139,7 +141,7 @@ export function MultiTypePicker({
       e.preventDefault();
       setOpen(false);
       setQuery("");
-      triggerRef.current?.focus();
+      if (shouldAutoFocusInput()) triggerRef.current?.focus();
     } else if (e.key === "Tab") {
       setOpen(false);
       setQuery("");

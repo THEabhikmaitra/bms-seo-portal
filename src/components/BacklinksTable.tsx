@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Edit3,
   ExternalLink,
   Eye,
@@ -14,6 +16,10 @@ import {
   Trash2,
 } from "lucide-react";
 import type { SortColumn, SortMode } from "@/lib/backlinks-query";
+import {
+  copyTextToClipboard,
+  formatBacklinkRowsForCopy,
+} from "@/lib/clipboard";
 import {
   type BacklinkRow,
   getHttpStatusBadge,
@@ -65,6 +71,62 @@ export function BacklinksTable({
   const [checkingId, setCheckingId] = useState<number | null>(null);
   const [togglingId, setTogglingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkCopiedMode, setBulkCopiedMode] = useState<"rows" | "urls" | null>(
+    null
+  );
+
+  const selectedRows = useMemo(
+    () => rows.filter((r) => selectedIds.includes(r.id)),
+    [rows, selectedIds]
+  );
+
+  const allVisibleSelected =
+    rows.length > 0 && rows.every((r) => selectedIds.includes(r.id));
+
+  const toggleSelectRow = (id: number) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    const visibleIds = rows.map((r) => r.id);
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleCopySingleRow = async (row: BacklinkRow) => {
+    const text = formatBacklinkRowsForCopy([row], {
+      includeHeader: false,
+      includeEmployee: user.role === "admin",
+    });
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setCopiedId(row.id);
+      setTimeout(() => setCopiedId((prev) => (prev === row.id ? null : prev)), 1500);
+    }
+  };
+
+  const handleBulkCopy = async (mode: "rows" | "urls") => {
+    if (selectedRows.length === 0) return;
+    const text =
+      mode === "urls"
+        ? selectedRows.map((r) => r.publishedUrl).join("\n")
+        : formatBacklinkRowsForCopy(selectedRows, {
+            includeHeader: true,
+            includeEmployee: user.role === "admin",
+          });
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      setBulkCopiedMode(mode);
+      setTimeout(() => setBulkCopiedMode(null), 1500);
+    }
+  };
 
   const handleHeaderSort = (col: SortColumn) => {
     if (sortCol === col && (sortMode === "az" || sortMode === "newest")) {
@@ -84,6 +146,45 @@ export function BacklinksTable({
 
   return (
     <section className="rounded-lg border border-slate-200 bg-white shadow-2xs">
+      {selectedRows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-blue-200 bg-blue-50/90 px-2.5 py-1.5 text-xs">
+          <span className="font-semibold text-blue-900 tabular-nums">
+            {selectedRows.length} selected
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleBulkCopy("rows")}
+            className="inline-flex h-6 items-center gap-1 rounded border border-blue-300 bg-white px-2 text-[11px] font-medium text-slate-800 hover:bg-blue-100/60"
+          >
+            {bulkCopiedMode === "rows" ? (
+              <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3 w-3 text-blue-700" aria-hidden="true" />
+            )}
+            {bulkCopiedMode === "rows" ? "Copied Rows" : "Copy Rows"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleBulkCopy("urls")}
+            className="inline-flex h-6 items-center gap-1 rounded border border-blue-300 bg-white px-2 text-[11px] font-medium text-slate-800 hover:bg-blue-100/60"
+          >
+            {bulkCopiedMode === "urls" ? (
+              <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3 w-3 text-slate-600" aria-hidden="true" />
+            )}
+            {bulkCopiedMode === "urls" ? "Copied URLs" : "Copy URLs"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedIds([])}
+            className="ml-auto text-[11px] font-medium text-slate-500 hover:text-slate-900"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
       <div
         role="region"
         aria-label="Backlinks data table"
@@ -96,6 +197,14 @@ export function BacklinksTable({
           </caption>
           <thead>
             <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+              <th scope="col" className="w-8 px-2 py-2 text-center">
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAllVisible}
+                  aria-label="Select all visible backlinks"
+                />
+              </th>
               <th scope="col" aria-sort={getAriaSort("publish_date")} className="p-0">
                 <button
                   type="button"
@@ -194,7 +303,7 @@ export function BacklinksTable({
             {rows.length === 0 && !loading && (
               <tr>
                 <td
-                  colSpan={user.role === "admin" ? 11 : 10}
+                  colSpan={user.role === "admin" ? 12 : 11}
                   className="px-4 py-8 text-center text-xs text-slate-400"
                 >
                   ∅
@@ -213,6 +322,14 @@ export function BacklinksTable({
                     !r.isVisibleInReport ? "bg-slate-50/60 opacity-70" : ""
                   }`}
                 >
+                  <td className="px-2 py-1.5 text-center">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(r.id)}
+                      onChange={() => toggleSelectRow(r.id)}
+                      aria-label={`Select backlink #${r.id}`}
+                    />
+                  </td>
                   <td className="whitespace-nowrap px-2.5 py-1.5 tabular-nums font-medium text-slate-700">
                     {r.publishDate}
                   </td>
@@ -429,6 +546,20 @@ export function BacklinksTable({
 
                   <td className="whitespace-nowrap px-2.5 py-1.5 text-right">
                     <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySingleRow(r)}
+                        title="Copy row (tab-separated)"
+                        aria-label={`Copy backlink row #${r.id}`}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                      >
+                        {copiedId === r.id ? (
+                          <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                        ) : (
+                          <Copy className="h-3 w-3" aria-hidden="true" />
+                        )}
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => onEdit(r)}
