@@ -4,7 +4,7 @@ export function toProjectIconSrc(
   version?: Date | string | null
 ): string | null {
   if (!rawFaviconData) return null;
-  if (rawFaviconData.startsWith("data:")) {
+  if (rawFaviconData.startsWith("data:") || /^https?:\/\//i.test(rawFaviconData)) {
     const v =
       version && !Number.isNaN(new Date(version).getTime())
         ? `&v=${new Date(version).getTime()}`
@@ -19,7 +19,7 @@ export function toDomainIconSrc(
   rawFaviconData: string | null | undefined
 ): string | null {
   if (!rawFaviconData) return null;
-  if (rawFaviconData.startsWith("data:")) {
+  if (rawFaviconData.startsWith("data:") || /^https?:\/\//i.test(rawFaviconData)) {
     return `/api/icon?type=domain&domain=${encodeURIComponent(domain)}`;
   }
   return rawFaviconData;

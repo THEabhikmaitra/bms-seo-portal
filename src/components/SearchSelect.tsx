@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Search } from "lucide-react";
+import { Check, Globe, Search } from "lucide-react";
 import { shouldAutoFocusInput } from "@/lib/clipboard";
 
 export interface SearchSelectOption {
@@ -44,6 +44,16 @@ export function SearchSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
+  const [failedIcons, setFailedIcons] = useState<Set<string>>(() => new Set());
+
+  function markIconFailed(url: string) {
+    setFailedIcons((prev) => {
+      if (prev.has(url)) return prev;
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  }
 
   const rootRef = useRef<HTMLDivElement>(null);
   const internalBtnRef = useRef<HTMLButtonElement>(null);
@@ -191,12 +201,13 @@ export function SearchSelect({
         }`}
       >
         <span className="flex min-w-0 items-center gap-1.5">
-          {selected?.iconUrl ? (
+          {selected?.iconUrl && !failedIcons.has(selected.iconUrl) ? (
             <img
               src={selected.iconUrl}
               alt=""
               width={14}
               height={14}
+              onError={() => markIconFailed(selected.iconUrl!)}
               className="h-3.5 w-3.5 shrink-0 rounded-xs object-contain"
             />
           ) : (
@@ -268,15 +279,21 @@ export function SearchSelect({
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
-                      {opt.iconUrl && (
+                      {opt.iconUrl && !failedIcons.has(opt.iconUrl) ? (
                         <img
                           src={opt.iconUrl}
                           alt=""
                           width={14}
                           height={14}
+                          onError={() => markIconFailed(opt.iconUrl!)}
                           className="h-3.5 w-3.5 shrink-0 rounded-xs object-contain"
                         />
-                      )}
+                      ) : opt.iconUrl ? (
+                        <Globe
+                          className="h-3.5 w-3.5 shrink-0 text-slate-400"
+                          aria-hidden="true"
+                        />
+                      ) : null}
                       <span className="min-w-0">
                         <span className="block truncate font-medium">
                           {opt.label}

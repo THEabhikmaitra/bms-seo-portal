@@ -10,7 +10,7 @@ export interface SiteMetadataResult {
 }
 
 const MAX_HTML_BYTES = 262_144;
-const MAX_INLINE_ICON_BYTES = 131_072; // Store data: URI in DB up to 128 KB
+const MAX_INLINE_ICON_BYTES = 1_048_576; // Store data: URI in DB up to 1 MB (served cached via /api/icon)
 const MAX_REMOTE_ICON_BYTES = 2 * 1024 * 1024; // Accept verified images up to 2 MB via faviconUrl
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
