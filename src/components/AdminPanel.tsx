@@ -1932,6 +1932,63 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                 onUpdateAvailableChange={setUpdateAvailableBadge}
               />
             </div>
+
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 lg:col-span-2">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                    <Globe className="h-4 w-4 text-emerald-600" />
+                    All-in-One Windows Host Auto-Start, System Tray &amp; Network Access
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Starts PostgreSQL 17 + BMS Server silently before Windows sign-in, opens a System Tray controller (Start/Stop/Restart/LAN URLs), opens Windows Firewall TCP 3000 for everyone on LAN (plus optional router port-forward / domain via Public Origin), and turns the Desktop App into a zero-IDE 1-click launcher.
+                  </p>
+                </div>
+                <a
+                  href="/api/app-launcher?os=windows&mode=host"
+                  download
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download Host Autostart Installer
+                </a>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
+                <div>
+                  <div className="font-semibold text-slate-700">
+                    Share With Team (LAN / Configured Origin):
+                  </div>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {(securityData?.lanUrls?.length
+                      ? securityData.lanUrls
+                      : [{ name: "Local", ip: "127.0.0.1", url: "http://127.0.0.1:3000" }]
+                    ).map((ep) => (
+                      <button
+                        key={ep.url}
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(ep.url);
+                          showBanner("ok", `Copied ${ep.url}`);
+                        }}
+                        className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700 hover:bg-slate-100"
+                      >
+                        <Copy className="h-3 w-3 text-slate-400" />
+                        {ep.url}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <div className="font-semibold text-slate-700">
+                    Host Local Script Path:
+                  </div>
+                  <code className="mt-1 inline-block rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700 select-all">
+                    scripts\Install-BMS-Host-Autostart.cmd
+                  </code>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

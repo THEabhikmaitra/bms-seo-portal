@@ -1,6 +1,7 @@
 const SAFE_HOSTNAME_RE = /^[a-z0-9.-]{1,253}$/i;
 
 export type LauncherOs = "windows" | "mac" | "linux";
+export type LauncherMode = "client" | "host";
 
 export function validateLauncherOrigin(raw: string): string {
   const trimmed = raw.trim();
@@ -29,13 +30,40 @@ export function validateLauncherOrigin(raw: string): string {
 
 export function buildDesktopLauncher(
   originRaw: string,
-  os: LauncherOs
+  os: LauncherOs,
+  mode: LauncherMode = "client"
 ): {
   filename: string;
   contentType: string;
   body: string;
 } {
   const origin = validateLauncherOrigin(originRaw);
+
+  if (mode === "host" && os === "windows") {
+    const body = [
+      "@echo off",
+      "setlocal",
+      "title BMS SEO Portal - Host Auto-Start ^& System Tray Setup",
+      'set "BMS_DIR="',
+      'for %%D in ("%~dp0." "C:\\BMS" "%USERPROFILE%\\BMS" "%USERPROFILE%\\Desktop\\BMS") do (',
+      '  if not defined BMS_DIR if exist "%%~fD\\scripts\\Install-BMS-Host-Autostart.cmd" set "BMS_DIR=%%~fD"',
+      ")",
+      'if not defined BMS_DIR (',
+      '  echo [BMS] Could not locate the BMS host folder ^(scripts\\Install-BMS-Host-Autostart.cmd^).',
+      '  echo [BMS] Run scripts\\Install-BMS-Host-Autostart.cmd directly inside your BMS server directory.',
+      "  pause",
+      "  exit /b 1",
+      ")",
+      'call "%BMS_DIR%\\scripts\\Install-BMS-Host-Autostart.cmd"',
+      "exit /b %ERRORLEVEL%",
+      "",
+    ].join("\r\n");
+    return {
+      filename: "BMS-Host-Autostart-Setup.cmd",
+      contentType: "application/octet-stream",
+      body,
+    };
+  }
 
   if (os === "mac") {
     const body = [

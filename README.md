@@ -332,14 +332,14 @@ Router DHCP may assign a new `192.168.x.x` IP after a reboot. To lock `http://19
 
 Running `npm run start` inside a terminal window stops if you close the window or reboot the PC.
 
-### Windows (Without Internet — Built-in Task Scheduler)
-1. Open **Task Scheduler** → **Create Task**.
-2. Name: `BMS SEO Portal`, trigger: **At startup** (or **At log on**).
-3. Action: **Start a program** → Program: `cmd.exe`, Arguments:
-   ```text
-   /c cd /d C:\BMS && npm.cmd run start
-   ```
-   *(Make sure PostgreSQL Windows Service or Docker Desktop also starts automatically on boot.)*
+### Windows (1-Click All-in-One Host Auto-Start, System Tray & Firewall)
+
+Double-click **`scripts\Install-BMS-Host-Autostart.cmd`** (or download **Host Auto-Start + Tray** from Profile / `/admin`) once on the Windows host PC:
+
+- Registers **`BMS-SEO-Portal-Boot`** in Task Scheduler (`AtStartup`, before Windows sign-in) to run PostgreSQL 17 + Next.js (`0.0.0.0:3000`) silently in the background via [`scripts/bms-host.ps1`](./scripts/bms-host.ps1).
+- Registers **`BMS-SEO-Portal-Tray`** (`AtLogon`) + Startup shortcut (`wscript.exe` + [`scripts/bms-tray.vbs`](./scripts/bms-tray.vbs)) for a **System Tray Controller** (live DB/App status, Open App, Copy LAN URL, Start/Restart/Stop, Logs).
+- Opens **Windows Firewall** (`TCP 3000` inbound/outbound across all profiles + outbound `node.exe`) so all LAN/Wi-Fi users (and any configured router port-forward / domain) reach the portal without 3rd-party tunnels.
+- Creates a silent **Desktop & Start Menu App shortcut** (`BMS SEO Portal` backed by [`scripts/bms-launch.vbs`](./scripts/bms-launch.vbs)) that auto-starts PostgreSQL + Server if offline before opening the standalone App window.
 
 ### Linux (`systemd`)
 Create `/etc/systemd/system/bms.service`:

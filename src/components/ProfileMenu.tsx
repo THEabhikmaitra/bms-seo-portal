@@ -123,6 +123,21 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
     );
   }
 
+  function handleDownloadHostAutostart() {
+    const url = `/api/app-launcher?os=windows&mode=host&origin=${encodeURIComponent(
+      window.location.origin
+    )}`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setPwaHint(
+      "Downloaded BMS-Host-Autostart-Setup.cmd — run once on the Windows host PC for Boot Autostart, Firewall, System Tray & Desktop App."
+    );
+  }
+
   const [editName, setEditName] = useState(user.displayName);
   const [editEmail, setEditEmail] = useState("");
   const [editAvatar, setEditAvatar] = useState<string | null>(null);
@@ -299,6 +314,16 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
                 >
                   <MonitorDown className="h-3.5 w-3.5" aria-hidden="true" />
                   {pwaPromptReady ? "Install App (PWA)" : "Install Desktop App"}
+                </button>
+              )}
+              {profile.role === "admin" && (
+                <button
+                  type="button"
+                  onClick={handleDownloadHostAutostart}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  Host Auto-Start + Tray
                 </button>
               )}
               {pwaHint && (

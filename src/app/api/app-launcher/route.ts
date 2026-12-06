@@ -3,6 +3,7 @@ import { requireAuth } from "@/lib/auth";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   buildDesktopLauncher,
+  type LauncherMode,
   type LauncherOs,
   validateLauncherOrigin,
 } from "@/lib/launcher";
@@ -20,6 +21,15 @@ export async function GET(request: Request) {
   const osParam = (searchParams.get("os") || "windows").toLowerCase();
   const os: LauncherOs =
     osParam === "mac" ? "mac" : osParam === "linux" ? "linux" : "windows";
+  const modeParam = (searchParams.get("mode") || "client").toLowerCase();
+  const mode: LauncherMode = modeParam === "host" ? "host" : "client";
+
+  if (mode === "host" && auth.user.role !== "admin") {
+    return NextResponse.json(
+      { error: "Admin role required for Host Auto-Start installer" },
+      { status: 403 }
+    );
+  }
 
   const rawOrigin =
     searchParams.get("origin") || new URL(request.url).origin;
@@ -31,7 +41,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid origin URL" }, { status: 400 });
   }
 
-  const file = buildDesktopLauncher(validatedOrigin, os);
+  const file = buildDesktopLauncher(validatedOrigin, os, mode);
   return new NextResponse(file.body, {
     status: 200,
     headers: {

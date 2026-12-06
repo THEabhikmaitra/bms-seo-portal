@@ -29,4 +29,12 @@ test("buildDesktopLauncher generates OS-specific standalone --app shortcuts", ()
   const linux = buildDesktopLauncher("http://192.168.1.2:3000", "linux");
   assert.equal(linux.filename, "bms-seo-portal.desktop");
   assert.match(linux.body, /Name=BMS SEO Portal/);
+
+  const hostWin = buildDesktopLauncher(
+    "http://192.168.1.2:3000",
+    "windows",
+    "host"
+  );
+  assert.equal(hostWin.filename, "BMS-Host-Autostart-Setup.cmd");
+  assert.match(hostWin.body, /Install-BMS-Host-Autostart\.cmd/);
 });

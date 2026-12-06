@@ -5,6 +5,10 @@ node_modules/
 out/
 dist/
 backups/
+logs/
+.host-paths.json
+.host-stopped
+*.pid
 .env
 .env.local
 *.tsbuildinfo
