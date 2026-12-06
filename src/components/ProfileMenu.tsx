@@ -96,10 +96,30 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
       clearDeferredInstallPrompt();
       return;
     }
+
+    const ua = navigator.userAgent.toLowerCase();
+    const os = ua.includes("mac os")
+      ? "mac"
+      : ua.includes("linux") && !ua.includes("android")
+      ? "linux"
+      : "windows";
+
+    const url = `/api/app-launcher?os=${os}&origin=${encodeURIComponent(
+      window.location.origin
+    )}`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+
     setPwaHint(
-      window.isSecureContext
-        ? "Open browser menu (⋮) → Install BMS / Add to Dock."
-        : "Browser menu (⋮ → Cast, save & share → Create shortcut) or enable HTTPS for 1-click install."
+      os === "windows"
+        ? "Downloaded BMS-Desktop-App.cmd — open once to auto-create Desktop & Start Menu App icon."
+        : os === "mac"
+        ? "Downloaded BMS-Desktop-App.command — open to create Desktop launcher & open App window."
+        : "Downloaded bms-seo-portal.desktop — open or place in ~/.local/share/applications/."
     );
   }
 

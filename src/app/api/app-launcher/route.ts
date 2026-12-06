@@ -1,0 +1,37 @@
+import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/auth";
+import {
+  buildDesktopLauncher,
+  type LauncherOs,
+  validateLauncherOrigin,
+} from "@/lib/launcher";
+
+export async function GET(request: Request) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
+
+  const { searchParams } = new URL(request.url);
+  const osParam = (searchParams.get("os") || "windows").toLowerCase();
+  const os: LauncherOs =
+    osParam === "mac" ? "mac" : osParam === "linux" ? "linux" : "windows";
+
+  const rawOrigin =
+    searchParams.get("origin") || new URL(request.url).origin;
+
+  let validatedOrigin: string;
+  try {
+    validatedOrigin = validateLauncherOrigin(rawOrigin);
+  } catch {
+    return NextResponse.json({ error: "Invalid origin URL" }, { status: 400 });
+  }
+
+  const file = buildDesktopLauncher(validatedOrigin, os);
+  return new NextResponse(file.body, {
+    status: 200,
+    headers: {
+      "Content-Type": file.contentType,
+      "Content-Disposition": `attachment; filename="${file.filename}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}
