@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **Web UI JSONバックアップ・復元 & 暗号化クラウド**: PostgreSQL全量スナップショット出力・復元、AES-256暗号化クラウドアップロード。
 - **PWA & 自動デスクトップアプリ導入**: Windows (`.cmd`)・macOS (`.command`)・Linux (`.desktop`) 向け専用SVGロゴ＆Favicon付きランチャー。
 
+- **v1.2.0 ネイティブ Windows/macOS アプリ＆LAN HTTPS (`bms.local:3443`)**: ネイティブ `BMS-SEO-Portal.exe`＆インストーラー (`BMS-Setup.cmd`)、macOS `.app` / Swiftメニューバー / `.dmg` (`install-mac-host.sh`)、`bms.local` mDNS HTTPS + ルートCA (`/api/ca-cert`)、PostgreSQLキャッシュ対応 `/api/icon` プロキシ。
+
 ## ライセンス
 
 **MIT License** ([`LICENSE`](../../LICENSE))。すべてのサードパーティ依存関係ライセンスは [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md) に記載されています。

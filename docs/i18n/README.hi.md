@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **वेब UI JSON बैकअप / रीस्टोर और एन्क्रिप्टेड क्लाउड**: पूर्ण PostgreSQL स्नैपशॉट डाउनलोड/रीस्टोर और AES-256 क्लाउड अपलोड।
 - **PWA और ऑटो डेस्कटॉप ऐप इंस्टॉलर**: Windows (`.cmd`), macOS (`.command`) और Linux (`.desktop`) के लिए कस्टम SVG लोगो व favicon के साथ ऐप मोड।
 
+- **v1.2.0 नेटिव Windows/macOS ऐप्स और LAN HTTPS (`bms.local:3443`)**: नेटिव `BMS-SEO-Portal.exe` व सेटअप विज़ार्ड (`BMS-Setup.cmd`), macOS `.app` / Swift मेनू बार / `.dmg` (`install-mac-host.sh`), `bms.local` mDNS HTTPS + 1-क्लिक CA सर्टिफ़िकेट (`/api/ca-cert`), और PostgreSQL कैश्ड `/api/icon` प्रॉक्सी।
+
 ## लाइसेंस
 
 यह प्रोजेक्ट **MIT License** ([`LICENSE`](../../LICENSE)) के अंतर्गत है। सभी थर्ड-पार्टी लाइसेंस [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md) में सूचीबद्ध हैं।

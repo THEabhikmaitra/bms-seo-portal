@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **Web-UI JSON-Backup / Restore & verschlüsselte Cloud**: Vollständiger DB-Snapshot-Download, transaktionale Wiederherstellung und AES-256-Cloud-Upload.
 - **PWA & Auto-Desktop-App-Installer**: Ein-Klick-App-Launcher für Windows (`.cmd`), macOS (`.command`) und Linux (`.desktop`) inkl. eigenem SVG-Logo und Favicon.
 
+- **v1.2.0 Native Windows/macOS-Apps & LAN-HTTPS (`bms.local:3443`)**: Native `BMS-SEO-Portal.exe` & Setup-Wizard (`BMS-Setup.cmd`), macOS-`.app` / Swift-Menüleiste / `.dmg` (`install-mac-host.sh`), `bms.local` mDNS-HTTPS + Root-CA (`/api/ca-cert`) und offline gepufferter `/api/icon`-Proxy.
+
 ## Lizenz
 
 Veröffentlicht unter der **MIT-Lizenz** ([`LICENSE`](../../LICENSE)). Alle Drittanbieter-Lizenzen finden Sie in [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).

@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **نسخ احتياطي واستعادة JSON عبر الواجهة وسحابة مشفرة**: تصدير واستعادة كاملة لقاعدة البيانات مع تشفير AES-256 للنسخ السحابية.
 - **تطبيق ويب تقدمي PWA ومثبّت سطح مكتب تلقائي**: لنظام Windows (`.cmd`) و macOS (`.command`) و Linux (`.desktop`) مع شعار SVG مخصص و favicon.
 
+- **تطبيقات سطح المكتب الأصلية v1.2.0 + HTTPS محلي (`bms.local:3443`)**: تطبيق `BMS-SEO-Portal.exe` الأصلي ومثبت Windows (`BMS-Setup.cmd`)، تطبيق macOS `.app` وشريط القوائم Swift و `.dmg` (`install-mac-host.sh`)، بروكسي `bms.local` HTTPS مع mDNS وشهادة CA (`/api/ca-cert`)، وتخزين الأيقونات `/api/icon`.
+
 ## الرخصة
 
 مرخص بموجب **رخصة MIT** ([`LICENSE`](../../LICENSE)). جميع تراخيص الحزم الخارجية مذكورة في [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).

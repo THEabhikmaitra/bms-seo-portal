@@ -63,6 +63,8 @@ Acesse `http://localhost:3000/setup`:
 - **Backup/Restauração JSON na UI Web e Nuvem Criptografada**: Snapshot completo do PostgreSQL, restauração transacional e envio criptografado AES-256.
 - **PWA e Instalador Automático Desktop**: Lançadores nativos para Windows (`.cmd`), macOS (`.command`) e Linux (`.desktop`) com logotipo SVG e favicon próprios.
 
+- **v1.2.0 Apps Nativos Windows/macOS e LAN HTTPS (`bms.local:3443`)**: Executável nativo `BMS-SEO-Portal.exe` e instalador (`BMS-Setup.cmd`), app macOS `.app` / barra Swift / `.dmg` (`install-mac-host.sh`), HTTPS `bms.local` mDNS + CA (`/api/ca-cert`) e cache de ícones `/api/icon`.
+
 ## Licença
 
 Licenciado sob a **Licença MIT** ([`LICENSE`](../../LICENSE)). Lista completa de terceiros em [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).

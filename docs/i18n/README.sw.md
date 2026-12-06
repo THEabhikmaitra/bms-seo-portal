@@ -63,6 +63,8 @@ Fungua `http://localhost:3000/setup`:
 - **Nakala Rudufu / Rejesha ya JSON mtandaoni na Wingu Lililosimbwa**: Hifadhi kamili ya PostgreSQL na kupakia kwa usimbaji fiche wa AES-256.
 - **PWA na Kisakinishi cha App ya Kompyuta**: Vizindua vya moja kwa moja vya Windows (`.cmd`), macOS (`.command`), na Linux (`.desktop`) vyenye nembo maalum ya SVG na favicon.
 
+- **v1.2.0 Programu Asili za Windows/macOS na LAN HTTPS (`bms.local:3443`)**: `BMS-SEO-Portal.exe` na kisakinishi (`BMS-Setup.cmd`), macOS `.app` / Swift Menu Bar / `.dmg` (`install-mac-host.sh`), `bms.local` mDNS HTTPS + cheti cha CA (`/api/ca-cert`) na akiba ya aikoni `/api/icon`.
+
 ## Leseni
 
 Chini ya **Leseni ya MIT** ([`LICENSE`](../../LICENSE)). Leseni zote za programu za wahusika wengine ziko katika [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).

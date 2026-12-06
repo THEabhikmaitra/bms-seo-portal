@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **Web 界面 JSON 备份/恢复与加密云上传**：完整 PostgreSQL 快照下载、事务级恢复及 AES-256 加密云备份上传。
 - **PWA 与跨平台桌面应用安装器**：支持 Windows (`.cmd`)、macOS (`.command`) 与 Linux (`.desktop`) 一键启动，配备专属 SVG 图标与 Favicon。
 
+- **v1.2.0 原生 Windows/macOS 应用与局域网 HTTPS (`bms.local:3443`)**：原生 `BMS-SEO-Portal.exe` 与安装向导 (`BMS-Setup.cmd`)、macOS `.app` / Swift 菜单栏 / `.dmg` (`install-mac-host.sh`)、`bms.local` mDNS HTTPS + 一键 CA 证书 (`/api/ca-cert`) 及 PostgreSQL 缓存的 `/api/icon` 代理。
+
 ## 开源协议
 
 本项目采用 **MIT License** ([`LICENSE`](../../LICENSE)) 开源。全部第三方依赖许可证清单见 [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md)。

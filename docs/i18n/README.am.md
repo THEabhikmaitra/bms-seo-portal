@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **ድር UI JSON ምትኬ / እነበረበት መመለስ እና የተመሰጠረ ደመና**: ሙሉ ዳታቤዝ ማውረድ/መመለስ + AES-256 የምትኬ ስቀላዎች።
 - **PWA እና ራስ-ሰር የዴስክቶፕ መተግበሪያ መጫኛ**: ለWindows (`.cmd`)፣ macOS (`.command`) እና Linux (`.desktop`) ብጁ SVG አዶ እና favicon።
 
+- **v1.2.0 ቤተኛ Windows/macOS መተግበሪያዎች + LAN HTTPS (`bms.local:3443`)**: ቤተኛ `BMS-SEO-Portal.exe` / Inno Setup ጫኚ (`BMS-Setup.cmd`)፣ macOS `.app` / Swift Menu Bar / `.dmg` (`install-mac-host.sh`)፣ `bms.local` mDNS HTTPS + 1-ጠቅታ CA የምስክር ወረቀት (`/api/ca-cert`) እና ከመስመር ውጭ የሚሸጎጥ `/api/icon` ፕሮክሲ።
+
 ## ፈቃድ (License)
 
 በ**MIT License** ([`LICENSE`](../../LICENSE)) ስር የቀረበ። ሙሉ የሶስተኛ ወገን ፈቃዶች በ[`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md) ውስጥ ይገኛሉ።

@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **ওয়েব UI JSON ব্যাকআপ / রিস্টোর ও এনক্রিপ্টেড ক্লাউড**: এক ক্লিকে সম্পূর্ণ ডেটাবেজ ডাউনলোড/রিস্টোর ও AES-256 ক্লাউড ব্যাকআপ আপলোড।
 - **PWA ও অটো ডেস্কটপ অ্যাপ ইনস্টলার**: Windows (`.cmd`), macOS (`.command`) ও Linux (`.desktop`)-এর জন্য নিজস্ব ব্র্যান্ড SVG লোগো ও favicon সহ অ্যাপ মোড।
 
+- **v1.2.0 নেটিভ Windows/macOS অ্যাপ ও LAN HTTPS (`bms.local:3443`)**: নেটিভ `BMS-SEO-Portal.exe` ও Windows সেটআপ (`BMS-Setup.cmd`), macOS `.app` / Swift মেনু বার / `.dmg` (`install-mac-host.sh`), `bms.local` mDNS HTTPS + ১-ক্লিক CA সার্টিফিকেট (`/api/ca-cert`) এবং PostgreSQL-এ ক্যাশড `/api/icon` প্রক্সি।
+
 ## লাইসেন্স
 
 **MIT License** ([`LICENSE`](../../LICENSE))-এর অধীনে প্রকাশিত। সকল থার্ড-পার্টি লাইসেন্স [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md)-এ দেখুন।

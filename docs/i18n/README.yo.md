@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **Ìpamọ́ / Ìmúpadàbọ̀ JSON Web UI & Àwọsánmọ̀ Tí A Fipamọ́**: Àwòrán PostgreSQL kíkún àti ìgbejade AES-256 sí àwọsánmọ̀.
 - **PWA & Olùfi-sínú App Kọ̀mpútà Aládàáni**: Fún Windows (`.cmd`), macOS (`.command`), àti Linux (`.desktop`) pẹ̀lú àmì SVG àti favicon àdáni.
 
+- **v1.2.0 Àwọn App Windows/macOS Àdáni & LAN HTTPS (`bms.local:3443`)**: `BMS-SEO-Portal.exe` Windows (`BMS-Setup.cmd`), macOS `.app` / Swift Menu Bar / `.dmg` (`install-mac-host.sh`), `bms.local` mDNS HTTPS + ìwé-ẹ̀rí CA (`/api/ca-cert`), àti àṣìkò `/api/icon`.
+
 ## Ìwé-àṣẹ
 
 Labẹ́ **MIT License** ([`LICENSE`](../../LICENSE)). Àwọn ìwé-àṣẹ mìíràn wà ní [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).

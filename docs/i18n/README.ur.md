@@ -63,6 +63,8 @@ chmod +x install.sh && ./install.sh
 - **ویب UI JSON بیک اپ / بحالی اور انکرپٹڈ کلاؤڈ**: مکمل PostgreSQL سنیپ شاٹ ڈاؤن لوڈ/بحالی اور AES-256 کلاؤڈ اپ لوڈ۔
 - **PWA اور آٹو ڈیسک ٹاپ ایپ انسٹالر**: Windows (`.cmd`)، macOS (`.command`) اور Linux (`.desktop`) کے لیے کسٹم SVG لوگو اور favicon کے ساتھ ایپ موڈ۔
 
+- **v1.2.0 مقامی Windows/macOS ایپس اور LAN HTTPS (`bms.local:3443`)**: مقامی `BMS-SEO-Portal.exe` اور انسٹالر (`BMS-Setup.cmd`)، macOS `.app` / Swift مینو بار / `.dmg` (`install-mac-host.sh`)، `bms.local` mDNS HTTPS + 1-کلک CA سرٹیفکیٹ (`/api/ca-cert`)، اور `/api/icon` کیشنگ۔
+
 ## لائسنس
 
 **MIT License** ([`LICENSE`](../../LICENSE)) کے تحت دستیاب ہے۔ تمام تھرڈ پارٹی لائسنس [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md) میں درج ہیں۔

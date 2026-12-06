@@ -63,6 +63,8 @@ Ouvrez `http://localhost:3000/setup` :
 - **Sauvegarde/Restauration JSON Web & Cloud Chiffré** : Export complet PostgreSQL, restauration transactionnelle et envoi cloud chiffré AES-256.
 - **PWA & Installateur Bureau Automatique** : Lanceurs dédiés pour Windows (`.cmd`), macOS (`.command`) et Linux (`.desktop`) avec logo SVG et favicon personnalisés.
 
+- **v1.2.0 Applications Natives Windows/macOS & HTTPS LAN (`bms.local:3443`)** : Exécutable `BMS-SEO-Portal.exe` & installateur (`BMS-Setup.cmd`), bundle macOS `.app` / barre Swift / `.dmg` (`install-mac-host.sh`), HTTPS `bms.local` mDNS + CA (`/api/ca-cert`) et cache d'icônes `/api/icon`.
+
 ## Licence
 
 Sous **Licence MIT** ([`LICENSE`](../../LICENSE)). Détails des dépendances tierces dans [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).

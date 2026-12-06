@@ -63,6 +63,8 @@ Buɗe `http://localhost:3000/setup`:
 - **Ajiyar JSON / Dawo da Bayanai a Web UI & Gajimare Mai Rufi**: Cikakken ajiyar PostgreSQL da ɗorawa zuwa gajimare mai rufin AES-256.
 - **PWA da Mai Shigar da App na Kwamfuta**: Manhajar tebur don Windows (`.cmd`), macOS (`.command`) da Linux (`.desktop`) tare da tambarin SVG da favicon.
 
+- **v1.2.0 Manhajojin Windows/macOS na Asali & LAN HTTPS (`bms.local:3443`)**: `BMS-SEO-Portal.exe` na Windows (`BMS-Setup.cmd`), macOS `.app` / Swift Menu Bar / `.dmg` (`install-mac-host.sh`), `bms.local` mDNS HTTPS + takardar shaida ta CA (`/api/ca-cert`), da ma'ajiyar gumaka `/api/icon`.
+
 ## Lasisi
 
 A ƙarƙashin **MIT License** ([`LICENSE`](../../LICENSE)). Cikakken jerin lasisin fakiti yana cikin [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md).

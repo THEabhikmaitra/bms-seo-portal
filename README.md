@@ -74,17 +74,20 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 
 | Layer | Technology |
 | --- | --- |
-| Frontend & PWA | Next.js 16 (App Router), React 19, TypeScript 5.8, Tailwind CSS v4, Web Manifest + Service Worker |
+| Frontend & PWA | Next.js 16 (App Router), React 19, TypeScript 7.0, Tailwind CSS v4, Web Manifest + Service Worker |
 | Database | PostgreSQL 17 (`pg` connection pool `max: 20` + Drizzle ORM) |
 | RBAC & Security | Permission Groups + Overrides (`rbac.ts`), AES-256-GCM (`crypto.ts`), Sliding Rate Limiter (`rate-limit.ts`), DLP Audit Logs |
-| Backup & Update | Safe JSON Snapshot Export/Restore (`/api/admin/backup`), `.next-staging` Updater (`updater.ts`), Prestart Promoter (`prestart.mjs`) |
+| Native Desktop & TLS/mDNS | `BMSDesktop.cs` (`.exe` / Inno Setup), `BMSDesktop.swift` (`.app` / `.dmg`), LAN TLS Proxy (`https-proxy.mjs` `:3443`) + `bms.local` mDNS + `/api/ca-cert` |
+| Backup, Icons & Update | Safe JSON Snapshot Export/Restore (`/api/admin/backup`), `/api/icon` DB Cache, `.next-staging` Updater (`updater.ts`), Prestart (`prestart.mjs`) |
 | Exports & Utilities | `exceljs`, `jspdf`, `jspdf-autotable`, `qrcode` (offline SVG), `jose`, `bcryptjs` |
 | Health Probe | `GET /api/health` (verifies live DB connectivity via `SELECT 1`) |
 
 ```mermaid
 flowchart LR
   LAN["Office Wi-Fi / LAN Users (HTTP :3000)"] --> NEXT["Next.js 16 Server"]
-  CADDY["Optional Caddy HTTPS Proxy"] --> NEXT
+  TLS["LAN HTTPS :3443 + mDNS (bms.local)"] --> NEXT
+  CADDY["Optional Caddy HTTPS Proxy (Domain)"] --> NEXT
+  NATIVE["Native Apps (Win .exe / Mac .dmg)"] --> NEXT
   NEXT --> AUTH["JWT + SessionVersion + IP/CIDR + AES-GCM + Rate Limiter"]
   AUTH --> RBAC["Admin RBAC Groups + URL Masking + Reveal Quota + DLP Audit"]
   RBAC --> PG["PostgreSQL 17 (Drizzle ORM + Advisory Lock)"]
