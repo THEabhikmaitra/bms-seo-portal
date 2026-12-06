@@ -390,17 +390,27 @@ export function startOneClickUpdate(adminUsername: string): UpdateJobState {
       });
       appendLog(job, 55, "Source updated cleanly", pullRes.stdout.trim().split("\n").pop() || "Code up to date");
 
-      // 3. Install dependencies (68%)
-      appendLog(job, 62, "Installing dependencies...", "Running npm install...");
+      // 3. Install dependencies including devDependencies (needed for tsc/tsx/tailwind/next build)
+      appendLog(job, 62, "Installing dependencies...", "Running npm install (--include=dev)...");
+      const devInstallEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        NODE_ENV: "development",
+      };
       if (process.platform === "win32") {
-        await execFileAsync("cmd.exe", ["/d", "/c", "npm.cmd", "install", "--no-audit", "--no-fund"], {
-          cwd: rootDir,
-          timeout: 180_000,
-        });
+        await execFileAsync(
+          "cmd.exe",
+          ["/d", "/c", "npm.cmd", "install", "--include=dev", "--no-audit", "--no-fund"],
+          {
+            cwd: rootDir,
+            timeout: 180_000,
+            env: devInstallEnv,
+          }
+        );
       } else {
-        await execFileAsync("npm", ["install", "--no-audit", "--no-fund"], {
+        await execFileAsync("npm", ["install", "--include=dev", "--no-audit", "--no-fund"], {
           cwd: rootDir,
           timeout: 180_000,
+          env: devInstallEnv,
         });
       }
       appendLog(job, 72, "Dependencies verified", "npm packages ready");
@@ -420,17 +430,20 @@ export function startOneClickUpdate(adminUsername: string): UpdateJobState {
       await execFileAsync(process.execPath, [tsxBin, "--test", ...testFiles], {
         cwd: rootDir,
         timeout: 90_000,
+        env: devInstallEnv,
       });
       appendLog(job, 85, "All unit tests passed", `Verified ${testFiles.length} test suites cleanly`);
 
       // 5. Stage build into .next-staging without locking running server (95%)
       appendLog(job, 90, "Building staged production bundle...", "Compiling Next.js into .next-staging (portal stays online)...");
+      fs.rmSync(path.join(rootDir, ".next-staging"), { recursive: true, force: true });
       const nextBin = path.join(rootDir, "node_modules", "next", "dist", "bin", "next");
       await execFileAsync(process.execPath, [nextBin, "build"], {
         cwd: rootDir,
         timeout: 300_000,
         env: {
           ...process.env,
+          NODE_ENV: "production",
           NEXT_DIST_DIR: ".next-staging",
         },
       });
