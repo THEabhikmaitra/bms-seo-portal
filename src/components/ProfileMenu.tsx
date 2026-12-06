@@ -116,41 +116,28 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
     a.click();
     a.remove();
 
+    handleInstallHint(os);
+  }
+
+  function handleInstallHint(os: string) {
     setPwaHint(
       os === "windows"
-        ? "Downloaded BMS-Desktop-App.cmd — open once to auto-create Desktop & Start Menu App icon."
+        ? "Downloaded BMS-Desktop-App.cmd (Host PC: auto-sets Boot + Tray + Firewall; Team PC: installs App shortcut). Got HTTP warning? Click Win+R → Ctrl+V → Enter (0 warnings)."
         : os === "mac"
         ? "Downloaded BMS-Desktop-App.command — open to create Desktop launcher & open App window."
         : "Downloaded bms-seo-portal.desktop — open or place in ~/.local/share/applications/."
     );
   }
 
-  function handleDownloadHostAutostart() {
-    const url = `/api/app-launcher?os=windows&mode=host&origin=${encodeURIComponent(
-      window.location.origin
-    )}`;
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setPwaHint(
-      "Downloaded BMS-Host-Autostart-Setup.cmd — run once on the Windows host PC (if Chrome warns, click Keep; or use Copy Win+R Setup below for zero warnings)."
-    );
-  }
-
-  async function handleCopyZeroWarningCommand(mode: "client" | "host") {
+  async function handleCopyZeroWarningCommand() {
     try {
-      const cmd = buildWindowsOneLineCommand(window.location.origin, mode);
+      const cmd = buildWindowsOneLineCommand(window.location.origin, "auto");
       await navigator.clipboard.writeText(cmd);
       setPwaHint(
-        mode === "host"
-          ? "Copied! Press Win + R → Ctrl + V → Enter on Host PC (Zero browser/SmartScreen warning)."
-          : "Copied! Press Win + R → Ctrl + V → Enter to install Desktop App (Zero browser/SmartScreen warning)."
+        "Copied! Press Win + R → Ctrl + V → Enter (0 Chrome/SmartScreen warnings; auto-configures Host or Client)."
       );
     } catch {
-      setPwaHint("Clipboard blocked — use Download button instead.");
+      setPwaHint("Clipboard blocked — run C:\\BMS\\BMS-Setup.cmd directly on the Host PC.");
     }
   }
 
@@ -334,30 +321,9 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
                   </button>
                   <button
                     type="button"
-                    title="Copy 1-line Win+R installer (zero Chrome/SmartScreen warning)"
-                    onClick={() => void handleCopyZeroWarningCommand("client")}
+                    title="Copy zero-warning Win+R setup (Host + Client auto-detect)"
+                    onClick={() => void handleCopyZeroWarningCommand()}
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-sky-700 hover:bg-sky-50"
-                  >
-                    <Copy className="h-3 w-3" aria-hidden="true" />
-                    Win+R
-                  </button>
-                </div>
-              )}
-              {profile.role === "admin" && (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={handleDownloadHostAutostart}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    Host Auto-Start + Tray
-                  </button>
-                  <button
-                    type="button"
-                    title="Copy zero-warning Host setup command (Win+R)"
-                    onClick={() => void handleCopyZeroWarningCommand("host")}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50"
                   >
                     <Copy className="h-3 w-3" aria-hidden="true" />
                     Win+R

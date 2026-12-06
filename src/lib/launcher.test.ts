@@ -23,6 +23,7 @@ test("validateLauncherOrigin normalizes clean origins and rejects injection atte
 test("buildDesktopLauncher generates OS-specific standalone --app shortcuts", () => {
   const win = buildDesktopLauncher("http://192.168.1.2:3000", "windows");
   assert.equal(win.filename, "BMS-Desktop-App.cmd");
+  assert.match(win.body, /BMS-Setup\.cmd/);
   assert.match(win.body, /--app=/);
   assert.match(win.body, /BMS SEO Portal\.lnk/);
 
@@ -34,23 +35,24 @@ test("buildDesktopLauncher generates OS-specific standalone --app shortcuts", ()
   assert.equal(linux.filename, "bms-seo-portal.desktop");
   assert.match(linux.body, /Name=BMS SEO Portal/);
 
-  const hostWin = buildDesktopLauncher(
+  const clientOnly = buildDesktopLauncher(
     "http://192.168.1.2:3000",
     "windows",
-    "host"
-  );
-  assert.equal(hostWin.filename, "BMS-Host-Autostart-Setup.cmd");
-  assert.match(hostWin.body, /Install-BMS-Host-Autostart\.cmd/);
-
-  const clientCmd = buildWindowsOneLineCommand(
-    "http://192.168.1.2:3000/login",
     "client"
   );
-  assert.match(clientCmd, /http:\/\/192\.168\.1\.2:3000/);
-  assert.match(clientCmd, /BMS\.lnk/);
-  assert.ok(clientCmd.length <= 259);
+  assert.equal(clientOnly.filename, "BMS-Desktop-App.cmd");
+  assert.doesNotMatch(clientOnly.body, /BMS-Setup\.cmd/);
+
+  const autoCmd = buildWindowsOneLineCommand(
+    "http://192.168.1.2:3000/login",
+    "auto"
+  );
+  assert.match(autoCmd, /BMS-Setup\.cmd/);
+  assert.match(autoCmd, /http:\/\/192\.168\.1\.2:3000/);
+  assert.match(autoCmd, /BMS\.lnk/);
+  assert.ok(autoCmd.length <= 259);
 
   const hostCmd = buildWindowsOneLineCommand("http://192.168.1.2:3000", "host");
-  assert.match(hostCmd, /Install-BMS-Host-Autostart\.cmd/);
+  assert.match(hostCmd, /BMS-Setup\.cmd/);
   assert.ok(hostCmd.length <= 259);
 });

@@ -409,7 +409,7 @@ function Open-BmsAppWindow {
 
   Start-TrayIfNotRunning
 
-  $url = "http://127.0.0.1:$appPort$PathSuffix"
+  $url = "http://localhost:$appPort$PathSuffix"
   $browser = Find-AppBrowser
   if ($browser) {
     Start-Process -FilePath $browser -ArgumentList @("--app=$url")

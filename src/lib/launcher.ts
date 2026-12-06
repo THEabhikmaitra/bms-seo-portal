@@ -1,7 +1,7 @@
 const SAFE_HOSTNAME_RE = /^[a-z0-9.-]{1,253}$/i;
 
 export type LauncherOs = "windows" | "mac" | "linux";
-export type LauncherMode = "client" | "host";
+export type LauncherMode = "auto" | "client" | "host";
 
 export function validateLauncherOrigin(raw: string): string {
   const trimmed = raw.trim();
@@ -31,39 +31,13 @@ export function validateLauncherOrigin(raw: string): string {
 export function buildDesktopLauncher(
   originRaw: string,
   os: LauncherOs,
-  mode: LauncherMode = "client"
+  mode: LauncherMode = "auto"
 ): {
   filename: string;
   contentType: string;
   body: string;
 } {
   const origin = validateLauncherOrigin(originRaw);
-
-  if (mode === "host" && os === "windows") {
-    const body = [
-      "@echo off",
-      "setlocal",
-      "title BMS SEO Portal - Host Auto-Start ^& System Tray Setup",
-      'set "BMS_DIR="',
-      'for %%D in ("%~dp0." "C:\\BMS" "%USERPROFILE%\\BMS" "%USERPROFILE%\\Desktop\\BMS") do (',
-      '  if not defined BMS_DIR if exist "%%~fD\\scripts\\Install-BMS-Host-Autostart.cmd" set "BMS_DIR=%%~fD"',
-      ")",
-      'if not defined BMS_DIR (',
-      '  echo [BMS] Could not locate the BMS host folder ^(scripts\\Install-BMS-Host-Autostart.cmd^).',
-      '  echo [BMS] Run scripts\\Install-BMS-Host-Autostart.cmd directly inside your BMS server directory.',
-      "  pause",
-      "  exit /b 1",
-      ")",
-      'call "%BMS_DIR%\\scripts\\Install-BMS-Host-Autostart.cmd"',
-      "exit /b %ERRORLEVEL%",
-      "",
-    ].join("\r\n");
-    return {
-      filename: "BMS-Host-Autostart-Setup.cmd",
-      contentType: "application/octet-stream",
-      body,
-    };
-  }
 
   if (os === "mac") {
     const body = [
@@ -119,6 +93,19 @@ export function buildDesktopLauncher(
   const body = [
     "@echo off",
     "setlocal",
+    'set "BMS_HOST_SETUP="',
+    ...(mode !== "client"
+      ? [
+          'for %%D in ("%~dp0." "C:\\BMS" "%USERPROFILE%\\BMS" "%USERPROFILE%\\Desktop\\BMS") do (',
+          '  if not defined BMS_HOST_SETUP if exist "%%~fD\\BMS-Setup.cmd" set "BMS_HOST_SETUP=%%~fD\\BMS-Setup.cmd"',
+          '  if not defined BMS_HOST_SETUP if exist "%%~fD\\scripts\\Install-BMS-Host-Autostart.cmd" set "BMS_HOST_SETUP=%%~fD\\scripts\\Install-BMS-Host-Autostart.cmd"',
+          ")",
+          'if defined BMS_HOST_SETUP (',
+          '  call "%BMS_HOST_SETUP%"',
+          "  exit /b %ERRORLEVEL%",
+          ")",
+        ]
+      : []),
     `set "BMS_URL=${origin}"`,
     'set "ICON_DIR=%LOCALAPPDATA%\\BMS"',
     'set "ICON_PATH=%ICON_DIR%\\bms.ico"',
@@ -149,11 +136,11 @@ export function buildDesktopLauncher(
 
 export function buildWindowsOneLineCommand(
   originRaw: string,
-  mode: LauncherMode = "client"
+  mode: LauncherMode = "auto"
 ): string {
   const origin = validateLauncherOrigin(originRaw);
   if (mode === "host") {
-    return 'cmd /c if exist "C:\\BMS\\scripts\\Install-BMS-Host-Autostart.cmd" (call "C:\\BMS\\scripts\\Install-BMS-Host-Autostart.cmd") else (echo BMS folder C:\\BMS not found && pause)';
+    return 'cmd /c if exist "C:\\BMS\\BMS-Setup.cmd" (call "C:\\BMS\\BMS-Setup.cmd") else (echo BMS folder C:\\BMS not found && pause)';
   }
-  return `powershell -c "$d=[Environment]::GetFolderPath('Desktop');$s=(New-Object -Com WScript.Shell).CreateShortcut(\\"$d\\BMS.lnk\\");$s.TargetPath='msedge';$s.Arguments='--app=${origin}';$s.Save();start msedge --app=${origin}"`;
+  return `powershell "if($x=gi C:\\BMS\\BMS-Setup.cmd -ea 0){&$x}else{$u='--app=${origin}';$s=(new-object -com wscript.shell).CreateShortcut(\\"$HOME\\Desktop\\BMS.lnk\\");$s.TargetPath='msedge';$s.Arguments=$u;$s.Save();start msedge $u}"`;
 }

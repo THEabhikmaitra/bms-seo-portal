@@ -21,8 +21,13 @@ export async function GET(request: Request) {
   const osParam = (searchParams.get("os") || "windows").toLowerCase();
   const os: LauncherOs =
     osParam === "mac" ? "mac" : osParam === "linux" ? "linux" : "windows";
-  const modeParam = (searchParams.get("mode") || "client").toLowerCase();
-  const mode: LauncherMode = modeParam === "host" ? "host" : "client";
+  const modeParam = (searchParams.get("mode") || "auto").toLowerCase();
+  const mode: LauncherMode =
+    modeParam === "host"
+      ? "host"
+      : modeParam === "client"
+      ? "client"
+      : "auto";
 
   if (mode === "host" && auth.user.role !== "admin") {
     return NextResponse.json(

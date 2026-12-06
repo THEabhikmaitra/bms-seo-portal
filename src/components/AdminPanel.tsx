@@ -1965,22 +1965,23 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     Copy Host Setup (Zero Warning)
                   </button>
                   <a
-                    href="/api/app-launcher?os=windows&mode=host"
+                    href="/api/app-launcher?os=windows"
                     download
                     className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Download Host Installer (.cmd)
+                    Download Unified Installer (.cmd)
                   </a>
                 </div>
               </div>
 
               <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-                <strong>No Browser/OS Warning Tip:</strong> Browsers show a security warning when downloading unsigned{" "}
-                <code className="font-mono">.cmd</code> files over plain{" "}
-                <code className="font-mono">http://192.168.x.x</code>. On the host PC, use{" "}
-                <strong>Copy Host Setup (Zero Warning)</strong> (<kbd className="rounded border bg-white px-1">Win+R</kbd> → Paste), run{" "}
-                <code className="font-mono">scripts\Install-BMS-Host-Autostart.cmd</code> directly, or enable HTTPS/domain for 1-click native PWA install.
+                <strong>No Browser/OS Warning Tip:</strong> Browsers block/warn on{" "}
+                <code className="font-mono">.cmd</code> downloads from plain{" "}
+                <code className="font-mono">http://192.168.x.x</code>. For zero warnings: press{" "}
+                <kbd className="rounded border bg-white px-1">Win+R</kbd> after clicking Copy Setup, double-click{" "}
+                <code className="font-mono">C:\BMS\BMS-Setup.cmd</code> directly, or open{" "}
+                <code className="font-mono">http://localhost:3000</code> / HTTPS domain for native 1-click PWA install.
               </p>
 
               <div className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
@@ -2010,10 +2011,10 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                 </div>
                 <div>
                   <div className="font-semibold text-slate-700">
-                    Host Local Script Path:
+                    Single Setup File (Host PC):
                   </div>
                   <code className="mt-1 inline-block rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-700 select-all">
-                    scripts\Install-BMS-Host-Autostart.cmd
+                    C:\BMS\BMS-Setup.cmd
                   </code>
                 </div>
               </div>
