@@ -30,7 +30,7 @@
     "dev": "next dev",
     "build": "next build",
     "prestart": "node scripts/prestart.mjs",
-    "start": "next start",
+    "start": "next start -H 0.0.0.0",
     "lint": "next lint",
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
