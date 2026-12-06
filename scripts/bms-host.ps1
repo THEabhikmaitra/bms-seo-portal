@@ -15,6 +15,7 @@ $BmsRoot = Split-Path -Parent $PSScriptRoot
 $LogDir = Join-Path $BmsRoot "logs"
 $HostConfigFile = Join-Path $BmsRoot ".host-paths.json"
 $StoppedSentinel = Join-Path $BmsRoot ".host-stopped"
+$UpdatingSentinel = Join-Path $BmsRoot ".bms-updating"
 $PidFile = Join-Path $LogDir "bms-server.pid"
 
 if (-not (Test-Path $LogDir)) {
@@ -120,11 +121,27 @@ function Test-TcpPort {
   }
 }
 
+function Test-BmsUpdateInProgress {
+  if (-not (Test-Path $UpdatingSentinel)) { return $false }
+  try {
+    $ageSec = ((Get-Date) - (Get-Item $UpdatingSentinel).LastWriteTime).TotalSeconds
+    if ($ageSec -gt 180) {
+      Remove-Item -Path $UpdatingSentinel -Force -ErrorAction SilentlyContinue
+      return $false
+    }
+    return $true
+  } catch {
+    return $false
+  }
+}
+
 function Test-BmsHealth {
   param([int]$AppPort = 3000)
   try {
     $resp = Invoke-WebRequest -Uri "http://127.0.0.1:$AppPort/api/health" -UseBasicParsing -TimeoutSec 2
-    return ($resp.StatusCode -eq 200)
+    if ($resp.StatusCode -ne 200) { return $false }
+    $body = $resp.Content | ConvertFrom-Json -ErrorAction SilentlyContinue
+    return ($null -ne $body -and $body.status -eq "ok")
   } catch {
     return $false
   }
@@ -202,6 +219,10 @@ function Start-BmsNextServer {
     try { $acquired = $mutex.WaitOne(15000) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
     if (Test-BmsHealth -AppPort $appPort) {
       return $true
+    }
+    if (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $appPort -TimeoutMs 400) {
+      Write-HostLog "Port $appPort is already occupied by another process (not responding to BMS /api/health)."
+      return $false
     }
 
     $nodeExe = $Cfg.nodeExe
@@ -287,6 +308,7 @@ function Stop-BmsServices {
     }
   } catch {}
 
+  $allStopped = $true
   foreach ($targetPid in $targetPids) {
     try {
       $p = Get-Process -Id $targetPid -ErrorAction SilentlyContinue
@@ -295,6 +317,7 @@ function Stop-BmsServices {
         Stop-Process -Id $targetPid -Force -ErrorAction Stop
       }
     } catch {
+      $allStopped = $false
       Write-HostLog "Could not stop PID $targetPid cleanly: $($_.Exception.Message)"
     }
   }
@@ -304,11 +327,16 @@ function Stop-BmsServices {
     $pgCtl = Join-Path $Cfg.pgBin "pg_ctl.exe"
     Write-HostLog "Stopping PostgreSQL 17 cleanly (fast mode)..."
     try {
-      Start-Process -FilePath $pgCtl -ArgumentList @("stop", "-D", $Cfg.pgData, "-m", "fast", "-w", "-t", "20") -WindowStyle Hidden -Wait | Out-Null
+      $pgProc = Start-Process -FilePath $pgCtl -ArgumentList @("stop", "-D", $Cfg.pgData, "-m", "fast", "-w", "-t", "20") -WindowStyle Hidden -Wait -PassThru
+      if ($pgProc.ExitCode -ne 0 -and (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $Cfg.pgPort -TimeoutMs 350)) {
+        $allStopped = $false
+      }
     } catch {
+      $allStopped = $false
       Write-HostLog "Could not stop PostgreSQL cleanly: $($_.Exception.Message)"
     }
   }
+  return $allStopped
 }
 
 function Start-TrayIfNotRunning {
@@ -399,7 +427,7 @@ function Invoke-BmsBootSupervisor {
   $appPort = [int]$Cfg.port
   while ($true) {
     Start-Sleep -Seconds 25
-    if (Test-Path $StoppedSentinel) { continue }
+    if ((Test-Path $StoppedSentinel) -or (Test-BmsUpdateInProgress)) { continue }
     try {
       if (-not (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $Cfg.pgPort)) {
         Write-HostLog "Boot supervisor: PostgreSQL down, restarting..."
@@ -511,14 +539,21 @@ function Invoke-BmsTrayApp {
       $notify.ShowBalloonTip(2500, "BMS SEO Portal", "PostgreSQL 17 and BMS Server are running.", [System.Windows.Forms.ToolTipIcon]::Info)
     })
     $restartItem.Add_Click({
-      Stop-BmsServices -Cfg $Cfg -MarkStopped:$false
-      Start-Sleep -Milliseconds 700
-      Start-BmsAll -Cfg $Cfg | Out-Null
+      $stoppedOk = Stop-BmsServices -Cfg $Cfg -MarkStopped:$false
+      if (-not $stoppedOk) {
+        Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile","-ExecutionPolicy","Bypass","-WindowStyle","Hidden","-File",$PSCommandPath,"-Action","restart","-Port","$appPort") -Verb RunAs -Wait
+      } else {
+        Start-Sleep -Milliseconds 700
+        Start-BmsAll -Cfg $Cfg | Out-Null
+      }
       & $refreshStatus
       $notify.ShowBalloonTip(2500, "BMS SEO Portal", "Server & Database restarted cleanly.", [System.Windows.Forms.ToolTipIcon]::Info)
     })
     $stopItem.Add_Click({
-      Stop-BmsServices -Cfg $Cfg -MarkStopped
+      $stoppedOk = Stop-BmsServices -Cfg $Cfg -MarkStopped
+      if (-not $stoppedOk) {
+        Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile","-ExecutionPolicy","Bypass","-WindowStyle","Hidden","-File",$PSCommandPath,"-Action","stop","-Port","$appPort") -Verb RunAs -Wait
+      }
       & $refreshStatus
       $notify.ShowBalloonTip(2500, "BMS SEO Portal", "All BMS services stopped cleanly.", [System.Windows.Forms.ToolTipIcon]::Warning)
     })
@@ -548,7 +583,10 @@ function Invoke-BmsTrayApp {
     })
     $exitStopItem.Add_Click({
       $timer.Stop()
-      Stop-BmsServices -Cfg $Cfg -MarkStopped
+      $stoppedOk = Stop-BmsServices -Cfg $Cfg -MarkStopped
+      if (-not $stoppedOk) {
+        Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile","-ExecutionPolicy","Bypass","-WindowStyle","Hidden","-File",$PSCommandPath,"-Action","stop","-Port","$appPort") -Verb RunAs -Wait
+      }
       $notify.Visible = $false
       $appCtx.ExitThread()
     })

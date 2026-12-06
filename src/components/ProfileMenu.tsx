@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Camera,
   Clock,
+  Copy,
   Edit3,
   Loader2,
   LogOut,
@@ -22,6 +23,7 @@ import {
   getDeferredInstallPrompt,
   subscribeInstallPrompt,
 } from "./PwaInstaller";
+import { buildWindowsOneLineCommand } from "@/lib/launcher";
 
 interface ProfileData {
   id: number;
@@ -134,8 +136,22 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
     a.click();
     a.remove();
     setPwaHint(
-      "Downloaded BMS-Host-Autostart-Setup.cmd — run once on the Windows host PC for Boot Autostart, Firewall, System Tray & Desktop App."
+      "Downloaded BMS-Host-Autostart-Setup.cmd — run once on the Windows host PC (if Chrome warns, click Keep; or use Copy Win+R Setup below for zero warnings)."
     );
+  }
+
+  async function handleCopyZeroWarningCommand(mode: "client" | "host") {
+    try {
+      const cmd = buildWindowsOneLineCommand(window.location.origin, mode);
+      await navigator.clipboard.writeText(cmd);
+      setPwaHint(
+        mode === "host"
+          ? "Copied! Press Win + R → Ctrl + V → Enter on Host PC (Zero browser/SmartScreen warning)."
+          : "Copied! Press Win + R → Ctrl + V → Enter to install Desktop App (Zero browser/SmartScreen warning)."
+      );
+    } catch {
+      setPwaHint("Clipboard blocked — use Download button instead.");
+    }
   }
 
   const [editName, setEditName] = useState(user.displayName);
@@ -307,24 +323,46 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
                 </Link>
               )}
               {!pwaStandalone && (
-                <button
-                  type="button"
-                  onClick={() => void handleInstallPwa()}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100"
-                >
-                  <MonitorDown className="h-3.5 w-3.5" aria-hidden="true" />
-                  {pwaPromptReady ? "Install App (PWA)" : "Install Desktop App"}
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallPwa()}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100"
+                  >
+                    <MonitorDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    {pwaPromptReady ? "Install App (PWA)" : "Install Desktop App"}
+                  </button>
+                  <button
+                    type="button"
+                    title="Copy 1-line Win+R installer (zero Chrome/SmartScreen warning)"
+                    onClick={() => void handleCopyZeroWarningCommand("client")}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-sky-700 hover:bg-sky-50"
+                  >
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                    Win+R
+                  </button>
+                </div>
               )}
               {profile.role === "admin" && (
-                <button
-                  type="button"
-                  onClick={handleDownloadHostAutostart}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  Host Auto-Start + Tray
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleDownloadHostAutostart}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                    Host Auto-Start + Tray
+                  </button>
+                  <button
+                    type="button"
+                    title="Copy zero-warning Host setup command (Win+R)"
+                    onClick={() => void handleCopyZeroWarningCommand("host")}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50"
+                  >
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                    Win+R
+                  </button>
+                </div>
               )}
               {pwaHint && (
                 <p className="rounded-lg bg-slate-50 px-2 py-1.5 text-[10px] leading-snug text-slate-600">

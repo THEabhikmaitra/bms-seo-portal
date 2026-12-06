@@ -8,6 +8,7 @@ backups/
 logs/
 .host-paths.json
 .host-stopped
+.bms-updating
 *.pid
 .env
 .env.local

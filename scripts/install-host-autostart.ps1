@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Installs BMS SEO Portal All-in-One Windows Boot Autostart, Firewall Rules, System Tray, and Desktop Shortcuts.
 #>
@@ -237,21 +237,33 @@ switch ($Phase) {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     $pr = New-Object Security.Principal.WindowsPrincipal($id)
     Invoke-PrepareUserPhase
+    $systemInstalled = $false
     if ($pr.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
       Invoke-InstallSystemPhase
+      $systemInstalled = $true
     } else {
       Write-Host "Requesting Windows Administrator permission for Boot Task & Firewall..." -ForegroundColor Cyan
-      $p = Start-Process -FilePath "powershell.exe" -ArgumentList @(
-        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MyInvocation.MyCommand.Path, "-Phase", "InstallSystem"
-      ) -Verb RunAs -Wait -PassThru
-      if ($p.ExitCode -ne 0) {
-        throw "System installation exited with code $($p.ExitCode)"
+      try {
+        $p = Start-Process -FilePath "powershell.exe" -ArgumentList @(
+          "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $MyInvocation.MyCommand.Path, "-Phase", "InstallSystem"
+        ) -Verb RunAs -Wait -PassThru
+        if ($p.ExitCode -eq 0) {
+          $systemInstalled = $true
+        } else {
+          Write-Host "[WARN] Admin step exited ($($p.ExitCode)). Startup Tray still runs after login." -ForegroundColor Yellow
+        }
+      } catch {
+        Write-Host "[WARN] UAC cancelled — pre-login Boot Task & Firewall skipped. Localhost + Startup Tray active." -ForegroundColor Yellow
       }
     }
-    Write-Host "Starting BMS Boot Task, Database, Server, System Tray, and App..." -ForegroundColor Cyan
-    try {
-      Start-ScheduledTask -TaskName "BMS-SEO-Portal-Boot" -ErrorAction Stop
-    } catch {
+    Write-Host "Starting BMS Database, Server, System Tray, and App..." -ForegroundColor Cyan
+    if ($systemInstalled) {
+      try {
+        Start-ScheduledTask -TaskName "BMS-SEO-Portal-Boot" -ErrorAction Stop
+      } catch {
+        & $HostPs1 -Action start
+      }
+    } else {
       & $HostPs1 -Action start
     }
     Start-Sleep -Seconds 2

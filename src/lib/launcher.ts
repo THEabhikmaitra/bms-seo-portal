@@ -146,3 +146,14 @@ export function buildDesktopLauncher(
     body,
   };
 }
+
+export function buildWindowsOneLineCommand(
+  originRaw: string,
+  mode: LauncherMode = "client"
+): string {
+  const origin = validateLauncherOrigin(originRaw);
+  if (mode === "host") {
+    return 'cmd /c if exist "C:\\BMS\\scripts\\Install-BMS-Host-Autostart.cmd" (call "C:\\BMS\\scripts\\Install-BMS-Host-Autostart.cmd") else (echo BMS folder C:\\BMS not found && pause)';
+  }
+  return `powershell -c "$d=[Environment]::GetFolderPath('Desktop');$s=(New-Object -Com WScript.Shell).CreateShortcut(\\"$d\\BMS.lnk\\");$s.TargetPath='msedge';$s.Arguments='--app=${origin}';$s.Save();start msedge --app=${origin}"`;
+}

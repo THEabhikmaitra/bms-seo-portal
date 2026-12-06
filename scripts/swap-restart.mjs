@@ -34,9 +34,16 @@ async function renameWithRetry(src, dest, maxAttempts = 15) {
   }
 }
 
+const nextDir = path.join(rootDir, ".next");
+const stagingDir = path.join(rootDir, ".next-staging");
+const prevDir = path.join(rootDir, ".next-prev");
+const updatingSentinel = path.join(rootDir, ".bms-updating");
+
 async function main() {
-  // Give HTTP response time to flush to browser
-  await sleep(700);
+  fs.writeFileSync(updatingSentinel, new Date().toISOString(), "utf8");
+  try {
+    // Give HTTP response time to flush to browser
+    await sleep(700);
 
   if (Number.isInteger(oldPid) && oldPid > 0 && isPidAlive(oldPid)) {
     try {
@@ -58,34 +65,33 @@ async function main() {
     }
   }
 
-  const nextDir = path.join(rootDir, ".next");
-  const stagingDir = path.join(rootDir, ".next-staging");
-  const prevDir = path.join(rootDir, ".next-prev");
+    if (fs.existsSync(stagingDir)) {
+      if (fs.existsSync(prevDir)) {
+        fs.rmSync(prevDir, { recursive: true, force: true });
+      }
+      if (fs.existsSync(nextDir)) {
+        await renameWithRetry(nextDir, prevDir);
+      }
+      await renameWithRetry(stagingDir, nextDir);
+    }
 
-  if (fs.existsSync(stagingDir)) {
-    if (fs.existsSync(prevDir)) {
-      fs.rmSync(prevDir, { recursive: true, force: true });
-    }
-    if (fs.existsSync(nextDir)) {
-      await renameWithRetry(nextDir, prevDir);
-    }
-    await renameWithRetry(stagingDir, nextDir);
+    const nextBin = path.join(rootDir, "node_modules", "next", "dist", "bin", "next");
+    fs.mkdirSync(path.join(rootDir, "backups"), { recursive: true });
+    const logFd = fs.openSync(path.join(rootDir, "backups", "server-restart.log"), "a");
+
+    const child = spawn(process.execPath, [nextBin, "start"], {
+      cwd: rootDir,
+      detached: true,
+      stdio: ["ignore", logFd, logFd],
+      env: {
+        ...process.env,
+        NEXT_DIST_DIR: "",
+      },
+    });
+    child.unref();
+  } finally {
+    fs.rmSync(updatingSentinel, { force: true });
   }
-
-  const nextBin = path.join(rootDir, "node_modules", "next", "dist", "bin", "next");
-  fs.mkdirSync(path.join(rootDir, "backups"), { recursive: true });
-  const logFd = fs.openSync(path.join(rootDir, "backups", "server-restart.log"), "a");
-
-  const child = spawn(process.execPath, [nextBin, "start"], {
-    cwd: rootDir,
-    detached: true,
-    stdio: ["ignore", logFd, logFd],
-    env: {
-      ...process.env,
-      NEXT_DIST_DIR: "",
-    },
-  });
-  child.unref();
 }
 
 main().catch((err) => {
