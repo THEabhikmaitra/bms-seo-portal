@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   Installs BMS SEO Portal All-in-One Windows Boot Autostart, Firewall Rules, System Tray, and Desktop Shortcuts.
 #>
@@ -253,7 +253,7 @@ switch ($Phase) {
           Write-Host "[WARN] Admin step exited ($($p.ExitCode)). Startup Tray still runs after login." -ForegroundColor Yellow
         }
       } catch {
-        Write-Host "[WARN] UAC cancelled — pre-login Boot Task & Firewall skipped. Localhost + Startup Tray active." -ForegroundColor Yellow
+        Write-Host "[WARN] UAC cancelled - pre-login Boot Task & Firewall skipped. Localhost + Startup Tray active." -ForegroundColor Yellow
       }
     }
     Write-Host "Starting BMS Database, Server, System Tray, and App..." -ForegroundColor Cyan

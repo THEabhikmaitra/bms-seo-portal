@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title BMS SEO Portal — Host Auto-Start ^& Desktop App Installer
+title BMS SEO Portal - Host Auto-Start ^& Desktop App Installer
 cd /d "%~dp0\.."
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-host-autostart.ps1" -Phase All
 if errorlevel 1 (

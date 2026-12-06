@@ -1,4 +1,4 @@
-' BMS SEO Portal — Silent Zero-Console Desktop Launcher
+' BMS SEO Portal - Silent Zero-Console Desktop Launcher
 ' Ensures PostgreSQL 17 + BMS Server + Tray are active and opens Desktop App window
 Option Explicit
 Dim fso, shell, scriptDir, hostScript, cmd
