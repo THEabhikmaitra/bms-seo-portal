@@ -94,6 +94,17 @@ function Invoke-PrepareUserPhase {
   $setupLnk.Save()
 
   Write-Host "[OK] Desktop, Start Menu, Quick-Start Tray, and Startup shortcuts created." -ForegroundColor Green
+
+  if (-not (Test-Path (Join-Path $BmsRoot "node_modules\next"))) {
+    Write-Host "[INFO] Installing dependencies (npm ci)..." -ForegroundColor Cyan
+    Push-Location $BmsRoot
+    try { & npm.cmd ci } finally { Pop-Location }
+  }
+  if (-not (Test-Path (Join-Path $BmsRoot ".next\BUILD_ID"))) {
+    Write-Host "[INFO] Building production bundle (npm run build)..." -ForegroundColor Cyan
+    Push-Location $BmsRoot
+    try { & npm.cmd run build } finally { Pop-Location }
+  }
 }
 
 function Invoke-InstallSystemPhase {
@@ -237,9 +248,15 @@ switch ($Phase) {
         throw "System installation exited with code $($p.ExitCode)"
       }
     }
-    Write-Host "Starting BMS Database, Server, and System Tray..." -ForegroundColor Cyan
-    & $HostPs1 -Action start
+    Write-Host "Starting BMS Boot Task, Database, Server, System Tray, and App..." -ForegroundColor Cyan
+    try {
+      Start-ScheduledTask -TaskName "BMS-SEO-Portal-Boot" -ErrorAction Stop
+    } catch {
+      & $HostPs1 -Action start
+    }
+    Start-Sleep -Seconds 2
     Start-Process -FilePath "wscript.exe" -ArgumentList @("//B", "//NoLogo", $TrayVbs) -WindowStyle Hidden
+    & $HostPs1 -Action open
     & $HostPs1 -Action status
   }
 }

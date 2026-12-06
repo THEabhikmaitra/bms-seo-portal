@@ -196,7 +196,7 @@ function Start-BmsNextServer {
   }
 
   $lockCreated = $false
-  $mutex = New-Object System.Threading.Mutex($false, "Global\BMS_SEO_Portal_Host_Start", [ref]$lockCreated)
+  $mutex = New-Object System.Threading.Mutex($false, "Local\BMS_SEO_Portal_Host_Start", [ref]$lockCreated)
   $acquired = $false
   try {
     try { $acquired = $mutex.WaitOne(15000) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
