@@ -1,0 +1,61 @@
+[English](../../README.md) | **বাংলা** | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | [日本語](./README.ja.md) | [简体中文](./README.zh-CN.md)
+
+# BMS SEO Portal — সেল্ফ-হোস্টেড অফ-পেজ SEO এবং ব্যাকলিংক ম্যানেজমেন্ট সিস্টেম
+
+**BMS SEO Portal** একটি দ্রুত, সেল্ফ-হোস্টেড **Off-Page SEO, Link Building CRM এবং Backlink QA পোর্টাল**, যা **Next.js 16**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM** এবং **PostgreSQL 17** দিয়ে তৈরি। এটি আপনার নিজের কম্পিউটার বা অফিস Wi-Fi/LAN নেটওয়ার্কে **কোনো মাসিক SaaS খরচ ছাড়াই** এবং **দৈনন্দিন কাজে ইন্টারনেট ছাড়াই** চলে।
+
+## মূল বৈশিষ্ট্য
+
+- **দৈনিক ব্যাকলিংক লগ (`/`)**: দ্রুত লিংক এন্ট্রি, বাল্ক CSV/Excel পেস্ট ইম্পোর্ট এবং তাৎক্ষণিক ফিল্টারিং।
+- **স্বয়ংক্রিয় Backlink QA ও Lost-Link ডিটেক্টর**: HTTP স্ট্যাটাস কোড, অ্যাঙ্কর টেক্সট, `rel` (`dofollow`/`nofollow`/`sponsored`), `noindex`, `robots.txt`, ক্যানোনিকাল চেক এবং ১-ক্লিক Google `site:` ইনডেক্স বাটন।
+- **টিম পারফরম্যান্স (`/ranking`)**: সোম–শুক্র কর্মদিবস অনুযায়ী লক্ষ্যমাত্রা ট্র্যাকিং।
+- **হোয়াইট-লেবেল ক্লায়েন্ট রিপোর্ট (`/report/[token]`)**: টোকেন-সুরক্ষিত CSV, Excel (`.xlsx`) এবং PDF এক্সপোর্ট।
+- **অ্যাডমিন কনসোল ও নিরাপত্তা (`/admin`)**: প্রোডাকশনে `JWT_SECRET` যাচাই, **AES-256-GCM এনক্রিপশন**, রেট লিমিটিং (`429`), অফলাইন TOTP 2FA QR কোড এবং `GET /api/health` চেক।
+
+## ১-কমান্ড সহজ ইনস্টলেশন
+
+### যা প্রয়োজন
+1. **Node.js 20 LTS বা তার নতুন** ([nodejs.org](https://nodejs.org/))
+2. **Docker Desktop** অথবা স্থানীয় **PostgreSQL 17**
+
+### Windows (PowerShell)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+### Linux / macOS
+```bash
+chmod +x install.sh && ./install.sh
+```
+
+## ১০০% অফলাইন (ইন্টারনেট ছাড়া) PC ইনস্টলেশন (USB গাইড)
+
+1. ইন্টারনেট আছে এমন একটি PC-তে একবার `npm install` এবং `npm run build` চালান।
+2. পুরো `BMS` ফোল্ডার (`node_modules/` এবং `.next/` সহ), Node.js 20+ ও PostgreSQL 17 ইনস্টলার USB-তে নিয়ে অফলাইন PC-তে কপি করুন।
+3. `.env.example` থেকে `.env` তৈরি করুন, `HTTP_WORKER_ENABLED=false` এবং ৩২+ অক্ষরের একটি `JWT_SECRET` দিন।
+4. PostgreSQL 17 চালু করে চালান: `npm run start`
+
+## প্রথমবার সেটআপ উইজার্ড (`/setup`)
+
+ব্রাউজারে `http://localhost:3000/setup` খুলুন:
+1. **PostgreSQL 17 সংযোগ**: Host `localhost`, Port `5432`, DB `bms_seo`, User `bms`, Password `bms_password` (Docker-এর জন্য) দিয়ে **Test Connection** ক্লিক করুন।
+2. **Transport Mode**: অফিস Wi-Fi/LAN-এর জন্য **`http`** বেছে নিন (পাবলিক ডোমেইন SSL-এর জন্য **`https`**)।
+3. **Primary Admin**: স্থায়ী অ্যাডমিন ইউজারনেম ও শক্তিশালী পাসওয়ার্ড সেট করুন।
+
+## অফিস Wi-Fi / LAN-এ অন্য টিম মেম্বাররা কীভাবে ব্যবহার করবেন
+
+1. সার্ভার চালু করার সময় টার্মিনালে `- Network: http://192.168.x.x:3000` দেখাবে (অথবা Windows-এ `ipconfig` / Linux-এ `hostname -I` চালান)।
+2. একই Wi-Fi-এ থাকা সবাইকে ব্রাউজারে **`http://<আপনার-IPv4>:3000`** খুলতে বলুন।
+3. **Windows Firewall ব্লক করলে** (Admin PowerShell-এ চালান):
+   ```powershell
+   New-NetFirewallRule -DisplayName "BMS SEO Portal 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
+   ```
+
+## IDE ও AI টুলস দিয়ে সেটআপ
+
+- **IDE**: **VS Code**, **Google Antigravity**, **Cursor**, **Windsurf**, **WebStorm** বা **Zed**-এ `BMS` ফোল্ডার খুলে টার্মিনাল থেকে `.\install.ps1` / `./install.sh` চালান।
+- **AI টুলস** (Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, Copilot, Cline/Ollama অফলাইন): মূল `README.md`-এর রেডিমেড প্রম্পট পেস্ট করলেই AI নিজে সেটআপ ও চালু করে দেবে।
+
+## লাইসেন্স
+
+**MIT License** ([`LICENSE`](../../LICENSE))-এর অধীনে প্রকাশিত। সকল থার্ড-পার্টি লাইসেন্স [`THIRD_PARTY_LICENSES.md`](../../THIRD_PARTY_LICENSES.md)-এ দেখুন।

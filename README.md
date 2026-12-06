@@ -1,4 +1,4 @@
-**English** | [हिन्दी](./docs/i18n/README.hi.md) | [Español](./docs/i18n/README.es.md) | [Français](./docs/i18n/README.fr.md) | [Deutsch](./docs/i18n/README.de.md) | [Português](./docs/i18n/README.pt-BR.md) | [日本語](./docs/i18n/README.ja.md) | [简体中文](./docs/i18n/README.zh-CN.md)
+**English** | [বাংলা](./docs/i18n/README.bn.md) | [हिन्दी](./docs/i18n/README.hi.md) | [اردو](./docs/i18n/README.ur.md) | [العربية](./docs/i18n/README.ar.md) | [Kiswahili](./docs/i18n/README.sw.md) | [Hausa](./docs/i18n/README.ha.md) | [Yorùbá](./docs/i18n/README.yo.md) | [አማርኛ](./docs/i18n/README.am.md) | [Español](./docs/i18n/README.es.md) | [Français](./docs/i18n/README.fr.md) | [Deutsch](./docs/i18n/README.de.md) | [Português](./docs/i18n/README.pt-BR.md) | [日本語](./docs/i18n/README.ja.md) | [简体中文](./docs/i18n/README.zh-CN.md)
 
 # BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink Management System
 

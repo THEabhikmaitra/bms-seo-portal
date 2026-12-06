@@ -1,4 +1,4 @@
-[English](../../README.md) | [हिन्दी](./README.hi.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | **日本語** | [简体中文](./README.zh-CN.md)
+[English](../../README.md) | [বাংলা](./README.bn.md) | [हिन्दी](./README.hi.md) | [اردو](./README.ur.md) | [العربية](./README.ar.md) | [Kiswahili](./README.sw.md) | [Hausa](./README.ha.md) | [Yorùbá](./README.yo.md) | [አማርኛ](./README.am.md) | [Español](./README.es.md) | [Français](./README.fr.md) | [Deutsch](./README.de.md) | [Português](./README.pt-BR.md) | **日本語** | [简体中文](./README.zh-CN.md)
 
 # BMS SEO Portal — セルフホスト型 オフページSEO・被リンク管理ポータル
 
