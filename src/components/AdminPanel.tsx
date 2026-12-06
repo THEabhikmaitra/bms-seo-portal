@@ -25,6 +25,7 @@ import {
   Tag,
   Target,
   Trash2,
+  Upload,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -269,6 +270,8 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [shownBackupCodes, setShownBackupCodes] = useState<string[] | null>(
     null
   );
+  const [restoreMode, setRestoreMode] = useState<"merge" | "replace">("merge");
+  const [restoring, setRestoring] = useState(false);
 
   const showBanner = (type: "ok" | "err", text: string) => {
     setBanner({ type, text });
@@ -710,6 +713,57 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     }
     showBanner("ok", "Security & 2FA settings updated");
     void loadAll();
+  }
+
+  async function handleRestoreBackupFile(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (
+      restoreMode === "replace" &&
+      !window.confirm(
+        "REPLACE MODE clears current projects, target links, backlinks, and KPI targets before loading the snapshot. Continue?"
+      )
+    ) {
+      return;
+    }
+
+    setRestoring(true);
+    try {
+      const text = await file.text();
+      const snapshot = JSON.parse(text) as unknown;
+      const res = await fetch("/api/admin/backup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: restoreMode, snapshot }),
+      });
+      const d = (await res.json()) as {
+        error?: string;
+        summary?: {
+          mode: string;
+          importedProjects: number;
+          importedTargetLinks: number;
+          importedBacklinks: number;
+        };
+      };
+      if (!res.ok) {
+        showBanner("err", d.error || "Failed to restore JSON snapshot");
+        return;
+      }
+      const s = d.summary;
+      showBanner(
+        "ok",
+        `Restore (${s?.mode ?? restoreMode}): +${s?.importedProjects ?? 0} projects, +${s?.importedTargetLinks ?? 0} targets, +${s?.importedBacklinks ?? 0} backlinks`
+      );
+      void loadAll();
+    } catch {
+      showBanner("err", "Invalid JSON backup file");
+    } finally {
+      setRestoring(false);
+    }
   }
 
   async function handleTestSmtp() {
@@ -1714,18 +1768,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Database Snapshot &amp; Own-Server Data Pull
+                    Database Backup, Restore &amp; Offsite Upload
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Export all projects, backlinks, targets, domains, and non-credential user metadata from this instance as JSON, or use{" "}
+                    Download or restore JSON snapshots directly here, or run{" "}
                     <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">
-                      scripts/backup.ps1
+                      scripts/upload-backup.ps1
                     </code>{" "}
-                    for full PostgreSQL dumps.
+                    for encrypted PostgreSQL dumps to NAS, USB, S3/R2, or Google Drive/OneDrive (rclone).
                   </p>
                 </div>
                 <a
@@ -1736,6 +1790,53 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                   <Download className="h-3.5 w-3.5" />
                   Download JSON Snapshot
                 </a>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-700">
+                    Restore JSON Snapshot:
+                  </span>
+                  <select
+                    value={restoreMode}
+                    disabled={!securityData?.me?.isPrimaryAdmin || restoring}
+                    onChange={(e) =>
+                      setRestoreMode(e.target.value as "merge" | "replace")
+                    }
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+                  >
+                    <option value="merge">Merge (Keep Existing Data)</option>
+                    <option value="replace">
+                      Replace All Operational Data
+                    </option>
+                  </select>
+                  {!securityData?.me?.isPrimaryAdmin && (
+                    <span className="text-[11px] text-amber-700">
+                      (Primary Admin required to upload/restore)
+                    </span>
+                  )}
+                </div>
+                <label
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                    !securityData?.me?.isPrimaryAdmin || restoring
+                      ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                      : "cursor-pointer border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                  }`}
+                >
+                  {restoring ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  {restoring ? "Restoring..." : "Upload & Restore JSON"}
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    disabled={!securityData?.me?.isPrimaryAdmin || restoring}
+                    onChange={handleRestoreBackupFile}
+                    className="sr-only"
+                  />
+                </label>
               </div>
             </div>
           </div>

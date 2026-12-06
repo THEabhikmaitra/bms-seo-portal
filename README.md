@@ -346,7 +346,20 @@ When exposing BMS on the public internet with a domain name (e.g., `https://seo.
 ## Daily Operations, Backups & Maintenance
 
 - **Health Check Endpoint:** `GET http://localhost:3000/api/health` returns `200 {"status":"ok","db":"up","uptimeSeconds":...,"latencyMs":...}` (or `503` if PostgreSQL is unreachable).
-- **1-Click Web UI JSON Snapshot:** Open **Admin Panel → Security & 2FA → Download JSON Snapshot** (`GET /api/admin/backup?download=1`) to pull all projects, backlinks, targets, domains, and non-credential user lists cleanly from your own server.
+- **1-Click Web UI JSON Snapshot & Restore:** Open **Admin Panel → Security & 2FA** to **Download JSON Snapshot** (`GET /api/admin/backup?download=1`) or **Upload & Restore JSON** (`POST /api/admin/backup` in safe `Merge` or `Replace` mode — Primary Admin only).
+- **Encrypted Offsite Cloud / NAS / USB Upload (Never push DB backups to public GitHub):**
+  ```powershell
+  # Windows: encrypt with $env:BACKUP_PASSPHRASE and upload to NAS / USB / S3 / Google Drive (rclone)
+  $env:BACKUP_PASSPHRASE = "your-strong-backup-passphrase"
+  powershell -ExecutionPolicy Bypass -File .\scripts\upload-backup.ps1 -Target nas -Destination "\\NAS\Backups\bms" -Encrypt
+  powershell -ExecutionPolicy Bypass -File .\scripts\upload-backup.ps1 -Target s3 -Destination "s3://your-private-bucket/bms/" -Encrypt
+  powershell -ExecutionPolicy Bypass -File .\scripts\upload-backup.ps1 -Target rclone -Destination "gdrive:bms-backups" -Encrypt
+  ```
+  ```bash
+  # Linux / macOS
+  export BACKUP_PASSPHRASE="your-strong-backup-passphrase"
+  chmod +x scripts/upload-backup.sh && ./scripts/upload-backup.sh s3 "s3://your-private-bucket/bms/" "" --encrypt
+  ```
 - **Automated Database Backup Scripts (with 14-day rotation):**
   ```powershell
   # Windows PowerShell
