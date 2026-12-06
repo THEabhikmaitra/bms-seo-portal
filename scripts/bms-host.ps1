@@ -196,9 +196,8 @@ function Start-BmsPostgres {
   $pgLog = Join-Path $LogDir "postgres.log"
   Rotate-LogIfNeeded -Path $pgLog
   Write-HostLog "Starting PostgreSQL 17 on port $($Cfg.pgPort)..."
-  $p = Start-Process -FilePath $pgCtl -ArgumentList @(
-    "start", "-D", $Cfg.pgData, "-l", $pgLog, "-o", "-p $($Cfg.pgPort)", "-w", "-t", "25"
-  ) -WindowStyle Hidden -Wait -PassThru
+  $pgArgs = "start -D `"$($Cfg.pgData)`" -l `"$pgLog`" -o `"-p$($Cfg.pgPort)`" -w -t 25"
+  $p = Start-Process -FilePath $pgCtl -ArgumentList $pgArgs -WindowStyle Hidden -Wait -PassThru
   if (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $Cfg.pgPort) {
     Write-HostLog "PostgreSQL 17 ready."
     return $true
@@ -223,6 +222,10 @@ function Start-BmsNextServer {
       return $true
     }
     if (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $appPort -TimeoutMs 400) {
+      for ($retry = 0; $retry -lt 6; $retry++) {
+        if (Test-BmsHealth -AppPort $appPort) { return $true }
+        Start-Sleep -Milliseconds 300
+      }
       Write-HostLog "Port $appPort is already occupied by another process (not responding to BMS /api/health)."
       return $false
     }
@@ -231,7 +234,7 @@ function Start-BmsNextServer {
     $prestart = Join-Path $Cfg.bmsRoot "scripts\prestart.mjs"
     if (Test-Path $prestart) {
       Write-HostLog "Running prestart staging promotion check..."
-      Start-Process -FilePath $nodeExe -ArgumentList @($prestart) -WorkingDirectory $Cfg.bmsRoot -WindowStyle Hidden -Wait | Out-Null
+      Start-Process -FilePath $nodeExe -ArgumentList "`"$prestart`"" -WorkingDirectory $Cfg.bmsRoot -WindowStyle Hidden -Wait | Out-Null
     }
 
     $nextBin = Join-Path $Cfg.bmsRoot "node_modules\next\dist\bin\next"
@@ -251,7 +254,7 @@ function Start-BmsNextServer {
 
     Write-HostLog "Starting Next.js production server on 0.0.0.0:$appPort..."
     $proc = Start-Process -FilePath $nodeExe `
-      -ArgumentList @($nextBin, "start", "-H", "0.0.0.0", "-p", "$appPort") `
+      -ArgumentList "`"$nextBin`" start -H 0.0.0.0 -p $appPort" `
       -WorkingDirectory $Cfg.bmsRoot `
       -WindowStyle Hidden `
       -RedirectStandardOutput $outLog `
@@ -309,7 +312,7 @@ function Start-BmsHttpsProxy {
   $env:BMS_HTTPS_PORT = "$HttpsPort"
   Write-HostLog "Starting LAN HTTPS/mDNS proxy on 0.0.0.0:$HttpsPort..."
   $p = Start-Process -FilePath $Cfg.nodeExe `
-    -ArgumentList @($proxyScript) `
+    -ArgumentList "`"$proxyScript`"" `
     -WorkingDirectory $Cfg.bmsRoot `
     -WindowStyle Hidden `
     -RedirectStandardOutput $outLog `
@@ -390,7 +393,7 @@ function Stop-BmsServices {
     $pgCtl = Join-Path $Cfg.pgBin "pg_ctl.exe"
     Write-HostLog "Stopping PostgreSQL 17 cleanly (fast mode)..."
     try {
-      $pgProc = Start-Process -FilePath $pgCtl -ArgumentList @("stop", "-D", $Cfg.pgData, "-m", "fast", "-w", "-t", "20") -WindowStyle Hidden -Wait -PassThru
+      $pgProc = Start-Process -FilePath $pgCtl -ArgumentList "stop -D `"$($Cfg.pgData)`" -m fast -w -t 20" -WindowStyle Hidden -Wait -PassThru
       if ($pgProc.ExitCode -ne 0 -and (Test-TcpPort -TargetHost "127.0.0.1" -TargetPort $Cfg.pgPort -TimeoutMs 350)) {
         $allStopped = $false
       }

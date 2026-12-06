@@ -228,6 +228,10 @@ function Invoke-InstallSystemPhase {
 
   # 2. Boot Autostart Task (Before Windows Sign-In)
   $bootTaskName = "BMS-SEO-Portal-Boot"
+  Stop-ScheduledTask -TaskName $bootTaskName -ErrorAction SilentlyContinue
+  Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match 'bms-host\.ps1.*-Action boot' -or $_.CommandLine -match 'BMS-SEO-Portal\.exe.*--boot' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Unregister-ScheduledTask -TaskName $bootTaskName -Confirm:$false -ErrorAction SilentlyContinue
 
   $bootExec = if ($useNativeExe) { $nativeExe } else { "powershell.exe" }
