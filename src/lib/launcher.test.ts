@@ -29,6 +29,8 @@ test("buildDesktopLauncher generates OS-specific standalone --app shortcuts", ()
 
   const mac = buildDesktopLauncher("http://192.168.1.2:3000", "mac");
   assert.equal(mac.filename, "BMS-Desktop-App.command");
+  assert.match(mac.body, /install-mac-host\.sh/);
+  assert.match(mac.body, /BMS SEO Portal\.app/);
   assert.match(mac.body, /--app=/);
 
   const linux = buildDesktopLauncher("http://192.168.1.2:3000", "linux");

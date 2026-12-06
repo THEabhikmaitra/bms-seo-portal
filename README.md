@@ -118,7 +118,7 @@ Employees and Admins can open BMS SEO Portal as a clean, standalone **Desktop Wi
 - **HTTPS / `localhost`:** Triggers the browser's built-in 1-click **PWA Install** (`beforeinstallprompt` + offline-safe Service Worker that never caches `/api/*` auth or data routes).
 - **Local Wi-Fi / LAN HTTP (`http://192.168.x.x:3000`):** Use either the **zero-warning `Win+R` setup button** (`Copy` → `Win+R` → Paste → Enter) or the unified OS launcher (`/api/app-launcher`):
   - **Windows (`BMS-Desktop-App.cmd`):** Smart unified launcher — if opened on the Host PC (`BMS-Setup.cmd` present), runs full Boot Auto-Start + Tray + Firewall + App setup; if opened on a team PC, downloads the BMS `.ico`, creates **Desktop** & **Start Menu** shortcuts (`BMS SEO Portal.lnk`), and opens the standalone app window immediately.
-  - **macOS (`BMS-Desktop-App.command`):** Double-click to create a `Desktop` standalone launcher opening Chrome/Edge `--app=`.
+  - **macOS (`BMS-Desktop-App.command` or `BMS-SEO-Portal-v1.2.0-macOS.dmg`):** Unified installer — builds a true native `~/Applications/BMS SEO Portal.app` bundle (with `.icns` icon, Spotlight/Dock support, zero Terminal popups, plus Menu Bar controller & `launchd` auto-start when run on a host Mac).
   - **Linux (`bms-seo-portal.desktop`):** Double-click or copy into `~/.local/share/applications/` for your application launcher menu.
 
 ---
@@ -340,6 +340,16 @@ Double-click **[`BMS-Setup.cmd`](./BMS-Setup.cmd)** (or download **`BMS-SEO-Port
 - Configures built-in **LAN HTTPS (`https://bms.local:3443`) + mDNS responder** via [`scripts/setup-lan-https.ps1`](./scripts/setup-lan-https.ps1) and [`scripts/https-proxy.mjs`](./scripts/https-proxy.mjs) + downloadable CA cert (`/api/ca-cert`) so all office devices unlock 1-click native PWA install with zero browser warnings.
 - Registers **`BMS-SEO-Portal-Boot`** in Task Scheduler (`AtStartup`, before Windows sign-in) to run PostgreSQL 17 + Next.js (`0.0.0.0:3000`) + LAN HTTPS proxy silently in the background via [`scripts/bms-host.ps1`](./scripts/bms-host.ps1) (automatically pausing during 1-click staging updates via `.bms-updating`).
 - Registers **`BMS-SEO-Portal-Tray`** (`AtLogon`) + Startup shortcut for the native System Tray controller (live DB/App/TLS status, Open App, Copy LAN HTTPS/HTTP URLs, Start/Restart/Stop, Logs, Repair).
+
+### macOS (`launchd` Auto-Start, Menu Bar App & Keychain HTTPS)
+
+Run once from the BMS folder on the macOS host:
+```bash
+chmod +x scripts/*.sh && ./scripts/install-mac-host.sh
+```
+- Compiles native Menu Bar controller **[`desktop/mac/BMSDesktop.swift`](./desktop/mac/BMSDesktop.swift)** + `~/Applications/BMS SEO Portal.app` (with `AppIcon.icns`).
+- Generates SAN Root CA + `.pfx` ([`scripts/setup-lan-https.sh`](./scripts/setup-lan-https.sh)), trusts CA in macOS Keychain, and starts `:3443` HTTPS + `bms.local` mDNS alongside PostgreSQL 17 & Next.js.
+- Installs `launchd` agents (`com.bms.seo-portal.boot.plist` & `com.bms.seo-portal.menubar.plist`) for automatic background startup on login/boot.
 - Opens **Windows Firewall** (`TCP 3000` inbound/outbound across all profiles + outbound `node.exe`) so all LAN/Wi-Fi users (and any configured router port-forward / domain) reach the portal without 3rd-party tunnels.
 - Creates a silent **Desktop & Start Menu App shortcut** (`BMS SEO Portal` backed by [`scripts/bms-launch.vbs`](./scripts/bms-launch.vbs)) that auto-starts PostgreSQL + Server if offline before opening the standalone App window.
 

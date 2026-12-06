@@ -84,3 +84,23 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $files = Get-ChildItem .\dist-desktop\* -Include "*.exe","*.zip" | Select-Object -ExpandProperty FullName
           gh release upload $tag @files --clobber
+
+  build-macos-desktop:
+    needs: [release]
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile Native macOS App (.app + Menu Bar + .dmg)
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          chmod +x ./scripts/build-mac-app.sh
+          ./scripts/build-mac-app.sh "$VER"
+      - name: Upload macOS Desktop App Assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release upload "$TAG" dist-desktop/*.dmg dist-desktop/*.zip --clobber
