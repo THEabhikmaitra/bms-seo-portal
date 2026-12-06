@@ -32,4 +32,5 @@ npm.cmd run build
 Write-Host ""
 Write-Host "Ready! Starting server on http://localhost:3000" -ForegroundColor Green
 Write-Host "Open http://localhost:3000/setup in your browser to complete First-Time Setup." -ForegroundColor Cyan
+Write-Host "Tip: Run .\BMS-Setup.cmd once for Boot Auto-Start, System Tray, Firewall TCP 3000 & Desktop App." -ForegroundColor Yellow
 npm.cmd run start

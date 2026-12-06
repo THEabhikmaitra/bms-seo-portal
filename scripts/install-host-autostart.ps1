@@ -95,6 +95,17 @@ function Invoke-PrepareUserPhase {
 
   Write-Host "[OK] Desktop, Start Menu, Quick-Start Tray, and Startup shortcuts created." -ForegroundColor Green
 
+  $envFile = Join-Path $BmsRoot ".env"
+  $envExample = Join-Path $BmsRoot ".env.example"
+  if ((-not (Test-Path $envFile)) -and (Test-Path $envExample)) {
+    $secretBytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($secretBytes)
+    $secretHex = ($secretBytes | ForEach-Object { $_.ToString("x2") }) -join ""
+    $rawEnv = (Get-Content -Raw -Path $envExample) -replace "JWT_SECRET=.*", "JWT_SECRET=$secretHex"
+    [System.IO.File]::WriteAllText($envFile, $rawEnv, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "[OK] Created .env with random JWT_SECRET." -ForegroundColor Green
+  }
+
   if (-not (Test-Path (Join-Path $BmsRoot "node_modules\next"))) {
     Write-Host "[INFO] Installing dependencies (npm ci)..." -ForegroundColor Cyan
     Push-Location $BmsRoot
