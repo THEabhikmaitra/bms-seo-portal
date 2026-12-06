@@ -39,7 +39,7 @@ jobs:
           mkdir -p dist
           STAGE="dist/bms-seo-portal-${TAG}"
           mkdir -p "${STAGE}"
-          cp -a .next node_modules src public scripts install.ps1 install.sh docker-compose.yml Dockerfile .dockerignore package.json package-lock.json next.config.ts tsconfig.json postcss.config.mjs drizzle.config.ts .env.example LICENSE AUTHORS.md PUBLISHER.json CITATION.cff THIRD_PARTY_LICENSES.md README.md docs "${STAGE}/" 2>/dev/null || true
+          cp -a .next node_modules src public scripts BMS-Setup.cmd install.ps1 install.sh docker-compose.yml Dockerfile .dockerignore package.json package-lock.json next.config.ts tsconfig.json postcss.config.mjs drizzle.config.ts .env.example LICENSE AUTHORS.md PUBLISHER.json CITATION.cff THIRD_PARTY_LICENSES.md README.md docs "${STAGE}/" 2>/dev/null || true
           tar -czf "dist/bms-seo-portal-${TAG}-prebuilt-linux.tar.gz" -C dist "bms-seo-portal-${TAG}"
           (cd dist && zip -qr "bms-seo-portal-${TAG}-prebuilt-bundle.zip" "bms-seo-portal-${TAG}")
           rm -rf "${STAGE}"

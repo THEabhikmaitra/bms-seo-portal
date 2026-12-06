@@ -56,7 +56,7 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 - **Workspace & Daily Link Log (`/`)**: Fast, low-bandwidth entry of off-page backlinks (`date`, `project`, `category`, `source URL`, `target URL`, `link type`, `notes`), 1-click **Paste URL** button with auto domain mapping, single-row/bulk tab-separated **Copy**, bulk CSV/Excel paste import, mobile auto-focus guard, and instant filtering across projects, domains, employees, and QA statuses.
 - **Automated Backlink QA & Lost-Link Detector**: Checks HTTP status codes, anchor text presence, `rel` attributes (`dofollow` / `nofollow` / `sponsored` / `ugc`), `noindex` meta tags, `robots.txt` blocks, canonical mismatches, lost links, and 1-click Google `site:` index checks.
 - **Employee Performance & Targets (`/ranking`)**: Working-day (Mon–Fri) target pacing, weekly / 1-month / 3-month / 6-month goals, and configurable scope (`off` / `self_only` / `full`).
-- **White-Label Client Reports (`/report/[token]`)**: Token-protected read-only project reports with CSV, Excel (`.xlsx`), and PDF export — plus Admin Monthly Reports builder.
+- **White-Label Client Reports (`/report/[token]`)**: Token-protected read-only project reports with CSV, Excel (`.xlsx`), and PDF export — plus Admin Monthly Reports builder and offline-cached project/domain icons via `/api/icon`.
 - **Unified Admin Console (`/admin`)**: Manage Backlinks, Projects, Monthly Reports, Employees, **Permission Groups**, **DLP Audit Logs**, **JSON Backup & Restore**, **1-Click Portal Updates**, Link Categories, and Security Settings in one panel.
 - **PWA & Auto Desktop App**: Profile menu includes 1-click **Install Desktop App** (native Chrome/Edge PWA on `HTTPS`/`localhost` + auto-creating `.cmd` / `.command` / `.desktop` standalone window installer on LAN `HTTP`) with custom SVG/ICO brand logo & favicon.
 - **1-Click Zero-Data-Loss Updater**: Primary Admin updater with automatic pre-update DB snapshot, `git pull`, `npm install`, unit tests, staged `.next-staging` build with **real `%` progress bar**, live log, team maintenance notice, and zero-loss restart/refresh.
@@ -116,8 +116,8 @@ All employee data-protection controls are managed centrally by Administrators in
 Employees and Admins can open BMS SEO Portal as a clean, standalone **Desktop Window** (no browser address bar or tabs) from their **Profile Menu → Install Desktop App**:
 
 - **HTTPS / `localhost`:** Triggers the browser's built-in 1-click **PWA Install** (`beforeinstallprompt` + offline-safe Service Worker that never caches `/api/*` auth or data routes).
-- **Local Wi-Fi / LAN HTTP (`http://192.168.x.x:3000`):** Browsers disallow silent JS PWA install over non-HTTPS LAN IPs, so clicking **Install Desktop App** automatically downloads a zero-setup native OS launcher (`/api/app-launcher`):
-  - **Windows (`BMS-Desktop-App.cmd`):** Double-click once to download the BMS `.ico` emblem, auto-create **Desktop** & **Start Menu** shortcuts (`BMS SEO Portal.lnk` launching Edge/Chrome `--app=`), and open the standalone app window immediately.
+- **Local Wi-Fi / LAN HTTP (`http://192.168.x.x:3000`):** Use either the **zero-warning `Win+R` setup button** (`Copy` → `Win+R` → Paste → Enter) or the unified OS launcher (`/api/app-launcher`):
+  - **Windows (`BMS-Desktop-App.cmd`):** Smart unified launcher — if opened on the Host PC (`BMS-Setup.cmd` present), runs full Boot Auto-Start + Tray + Firewall + App setup; if opened on a team PC, downloads the BMS `.ico`, creates **Desktop** & **Start Menu** shortcuts (`BMS SEO Portal.lnk`), and opens the standalone app window immediately.
   - **macOS (`BMS-Desktop-App.command`):** Double-click to create a `Desktop` standalone launcher opening Chrome/Edge `--app=`.
   - **Linux (`bms-seo-portal.desktop`):** Double-click or copy into `~/.local/share/applications/` for your application launcher menu.
 
@@ -334,10 +334,10 @@ Running `npm run start` inside a terminal window stops if you close the window o
 
 ### Windows (1-Click All-in-One Host Auto-Start, System Tray & Firewall)
 
-Double-click **`scripts\Install-BMS-Host-Autostart.cmd`** (or download **Host Auto-Start + Tray** from Profile / `/admin`) once on the Windows host PC:
+Double-click **[`BMS-Setup.cmd`](./BMS-Setup.cmd)** (or click **Copy Host Setup (Zero Warning)** → `Win+R` → Paste in `/admin` / Profile) once on the Windows host PC:
 
-- Registers **`BMS-SEO-Portal-Boot`** in Task Scheduler (`AtStartup`, before Windows sign-in) to run PostgreSQL 17 + Next.js (`0.0.0.0:3000`) silently in the background via [`scripts/bms-host.ps1`](./scripts/bms-host.ps1).
-- Registers **`BMS-SEO-Portal-Tray`** (`AtLogon`) + Startup shortcut (`wscript.exe` + [`scripts/bms-tray.vbs`](./scripts/bms-tray.vbs)) for a **System Tray Controller** (live DB/App status, Open App, Copy LAN URL, Start/Restart/Stop, Logs).
+- Registers **`BMS-SEO-Portal-Boot`** in Task Scheduler (`AtStartup`, before Windows sign-in) to run PostgreSQL 17 + Next.js (`0.0.0.0:3000`) silently in the background via [`scripts/bms-host.ps1`](./scripts/bms-host.ps1) (automatically pausing during 1-click staging updates via `.bms-updating`).
+- Registers **`BMS-SEO-Portal-Tray`** (`AtLogon`) + Startup shortcut (`wscript.exe` + [`scripts/bms-tray.vbs`](./scripts/bms-tray.vbs)) for a **System Tray Controller** (live DB/App status, Open App at `http://localhost:3000`, Copy LAN URL, Start/Restart/Stop, Logs, Repair).
 - Opens **Windows Firewall** (`TCP 3000` inbound/outbound across all profiles + outbound `node.exe`) so all LAN/Wi-Fi users (and any configured router port-forward / domain) reach the portal without 3rd-party tunnels.
 - Creates a silent **Desktop & Start Menu App shortcut** (`BMS SEO Portal` backed by [`scripts/bms-launch.vbs`](./scripts/bms-launch.vbs)) that auto-starts PostgreSQL + Server if offline before opening the standalone App window.
 

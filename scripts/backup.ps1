@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT
 # BMS SEO Portal - PostgreSQL Backup Script (Windows PowerShell)
 param(
   [string]$OutDir = "backups",
