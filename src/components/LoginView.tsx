@@ -3,13 +3,13 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { shouldAutoFocusInput } from "@/lib/clipboard";
+import { BmsLogo } from "./BmsLogo";
 import {
   CheckCircle2,
   Copy,
   Eye,
   EyeOff,
   KeyRound,
-  Link2,
   Loader2,
   Lock,
   MapPin,
@@ -291,9 +291,7 @@ export function LoginView({ transportMode = "http" }: LoginViewProps) {
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="mb-5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
-              <Link2 className="h-5 w-5" aria-hidden="true" />
-            </div>
+            <BmsLogo size={40} className="rounded-xl shadow-xs" />
             <div>
               <h1 className="text-lg font-semibold text-slate-900">
                 BMS Backlink Portal

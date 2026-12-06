@@ -1,6 +1,6 @@
 **English** | [বাংলা](./docs/i18n/README.bn.md) | [हिन्दी](./docs/i18n/README.hi.md) | [اردو](./docs/i18n/README.ur.md) | [العربية](./docs/i18n/README.ar.md) | [Kiswahili](./docs/i18n/README.sw.md) | [Hausa](./docs/i18n/README.ha.md) | [Yorùbá](./docs/i18n/README.yo.md) | [አማርኛ](./docs/i18n/README.am.md) | [Español](./docs/i18n/README.es.md) | [Français](./docs/i18n/README.fr.md) | [Deutsch](./docs/i18n/README.de.md) | [Português](./docs/i18n/README.pt-BR.md) | [日本語](./docs/i18n/README.ja.md) | [简体中文](./docs/i18n/README.zh-CN.md)
 
-# BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink Management System
+# <img src="./public/logo.svg" alt="BMS SEO Portal Logo" width="36" height="36" align="center" /> BMS SEO Portal — Self-Hosted Off-Page SEO & Backlink Management System
 
 [![CI](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/ci.yml/badge.svg)](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/codeql.yml/badge.svg)](https://github.com/THEabhikmaitra/bms-seo-portal/actions/workflows/codeql.yml)

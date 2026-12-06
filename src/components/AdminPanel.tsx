@@ -50,6 +50,7 @@ import { AdminMonthlyReportsTab } from "./AdminMonthlyReportsTab";
 import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
 import { SearchSelect } from "./SearchSelect";
+import { BmsLogo } from "./BmsLogo";
 import { TargetsProgressBar } from "./TargetsProgressBar";
 import {
   AdminDlpLogsTab,
@@ -919,7 +920,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               Portal
             </Link>
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-indigo-600" aria-hidden="true" />
+              <BmsLogo size={24} className="rounded-md" />
               <h1 className="text-sm font-bold text-slate-900">
                 Admin E2E Control Panel
               </h1>

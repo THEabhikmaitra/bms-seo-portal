@@ -2,12 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { BmsLogo } from "./BmsLogo";
 import {
   CheckCircle2,
   Database,
   Download,
   Globe,
-  Link2,
   Loader2,
   Lock,
   Shield,
@@ -239,9 +239,7 @@ export function SetupWizard() {
     <main className="flex min-h-screen items-center justify-center bg-slate-100 p-4 py-8">
       <section className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="mb-6 flex items-center gap-3 border-b border-slate-200 pb-4">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
-            <Link2 className="h-5 w-5" />
-          </div>
+          <BmsLogo size={40} className="rounded-xl shadow-xs" />
           <div>
             <h1 className="text-lg font-bold text-slate-900">
               BMS First-Time Initial Setup

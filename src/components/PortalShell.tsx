@@ -9,7 +9,6 @@ import {
   Download,
   FilterX,
   GitCompareArrows,
-  Link2,
   Search,
   ShieldCheck,
   Table2,
@@ -25,6 +24,7 @@ import type {
   TargetProgressSummary,
 } from "@/lib/types";
 import { BacklinksTable } from "./BacklinksTable";
+import { BmsLogo } from "./BmsLogo";
 import { BulkImportModal } from "./BulkImportModal";
 import { CalendarDayCell, CalendarView } from "./CalendarView";
 import { DiffHistoryModal } from "./DiffHistoryModal";
@@ -472,9 +472,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
           <div className="flex shrink-0 items-center gap-1.5">
-            <div className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-900 text-white">
-              <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </div>
+            <BmsLogo size={24} className="rounded-md" />
             <h1 className="text-xs font-bold tracking-tight text-slate-900">
               BMS
             </h1>
