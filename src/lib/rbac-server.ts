@@ -34,9 +34,19 @@ CREATE TABLE IF NOT EXISTS permission_groups (
   bind_session_to_ip BOOLEAN NOT NULL DEFAULT FALSE,
   allowed_cidrs TEXT,
   auto_revoke_on_scrape BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_agent BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_exchange BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_market BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_account BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_agent BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_exchange BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_market BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_account BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS group_id INTEGER REFERENCES permission_groups(id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS permission_overrides JSONB;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 1;
@@ -134,6 +144,11 @@ export async function getUserSecurityContext(
         bindSessionToIp: groupRow.bindSessionToIp,
         allowedCidrs: groupRow.allowedCidrs,
         autoRevokeOnScrape: groupRow.autoRevokeOnScrape,
+        canViewOutreach: groupRow.canViewOutreach,
+        canViewAgent: groupRow.canViewAgent,
+        canViewExchange: groupRow.canViewExchange,
+        canViewMarket: groupRow.canViewMarket,
+        canViewAccount: groupRow.canViewAccount,
       }
     : null;
 

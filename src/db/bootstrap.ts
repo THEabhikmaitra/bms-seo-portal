@@ -44,9 +44,20 @@ CREATE TABLE IF NOT EXISTS permission_groups (
   bind_session_to_ip BOOLEAN NOT NULL DEFAULT FALSE,
   allowed_cidrs TEXT,
   auto_revoke_on_scrape BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_agent BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_exchange BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_market BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_account BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_agent BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_exchange BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_market BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_account BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
@@ -282,6 +293,110 @@ CREATE TABLE IF NOT EXISTS targets (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_targets_dims ON targets (employee_id, project_id, backlink_type_id, backlink_domain, target_link_id);
+
+CREATE TABLE IF NOT EXISTS outreach_prospects (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  domain VARCHAR(255) NOT NULL,
+  contact_name VARCHAR(120) NOT NULL,
+  contact_email VARCHAR(255) NOT NULL,
+  dr INTEGER NOT NULL DEFAULT 50,
+  traffic VARCHAR(48) NOT NULL DEFAULT '10K/mo',
+  target_url TEXT NOT NULL,
+  anchor_text VARCHAR(200) NOT NULL,
+  stage VARCHAR(24) NOT NULL DEFAULT 'hitl_review',
+  ai_confidence INTEGER NOT NULL DEFAULT 90,
+  subject VARCHAR(255) NOT NULL,
+  draft_body TEXT NOT NULL,
+  thread JSONB NOT NULL,
+  smtp_message_id VARCHAR(255),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_outreach_stage ON outreach_prospects (stage, updated_at);
+
+CREATE TABLE IF NOT EXISTS agent_workers (
+  id VARCHAR(64) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  transport VARCHAR(24) NOT NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  concurrency INTEGER NOT NULL DEFAULT 4,
+  success_rate VARCHAR(24) NOT NULL DEFAULT '98.0%',
+  endpoint_hint VARCHAR(255) NOT NULL,
+  risk_threshold INTEGER NOT NULL DEFAULT 92,
+  zero_hitl BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS agent_logs (
+  id BIGSERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username VARCHAR(64) NOT NULL,
+  playbook VARCHAR(120) NOT NULL,
+  mode VARCHAR(32) NOT NULL,
+  level VARCHAR(16) NOT NULL DEFAULT 'info',
+  message TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_agent_logs_time ON agent_logs (created_at);
+
+CREATE TABLE IF NOT EXISTS exchange_listings (
+  id SERIAL PRIMARY KEY,
+  domain VARCHAR(255) NOT NULL UNIQUE,
+  niche VARCHAR(48) NOT NULL,
+  dr INTEGER NOT NULL DEFAULT 55,
+  traffic VARCHAR(48) NOT NULL DEFAULT '20K/mo',
+  mode VARCHAR(32) NOT NULL DEFAULT '3-Way ABC',
+  credits INTEGER NOT NULL DEFAULT 2,
+  trust_score INTEGER NOT NULL DEFAULT 95,
+  owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS exchange_swaps (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  partner_domain VARCHAR(255) NOT NULL,
+  my_domain VARCHAR(255) NOT NULL,
+  partner_page_url TEXT,
+  my_target_url TEXT,
+  mode VARCHAR(32) NOT NULL DEFAULT '3-Way ABC',
+  anchor VARCHAR(200) NOT NULL,
+  inbound_ok BOOLEAN NOT NULL DEFAULT FALSE,
+  outbound_ok BOOLEAN NOT NULL DEFAULT TRUE,
+  status VARCHAR(32) NOT NULL DEFAULT 'Pending',
+  last_checked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_exchange_swaps_status ON exchange_swaps (status, created_at);
+
+CREATE TABLE IF NOT EXISTS market_listings (
+  id SERIAL PRIMARY KEY,
+  domain VARCHAR(255) NOT NULL UNIQUE,
+  category VARCHAR(80) NOT NULL,
+  placement VARCHAR(32) NOT NULL,
+  dr INTEGER NOT NULL DEFAULT 60,
+  traffic VARCHAR(48) NOT NULL DEFAULT '35K/mo',
+  tat_days INTEGER NOT NULL DEFAULT 4,
+  price_usd INTEGER NOT NULL DEFAULT 180,
+  dofollow BOOLEAN NOT NULL DEFAULT TRUE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS market_orders (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  listing_id INTEGER REFERENCES market_listings(id) ON DELETE SET NULL,
+  domain VARCHAR(255) NOT NULL,
+  price_usd INTEGER NOT NULL,
+  target_url TEXT NOT NULL,
+  anchor VARCHAR(200) NOT NULL,
+  status VARCHAR(40) NOT NULL DEFAULT 'Escrow Held',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_market_orders_status ON market_orders (status, created_at);
 `;
 
 export async function ensureDatabaseCreated(connectionString: string): Promise<void> {

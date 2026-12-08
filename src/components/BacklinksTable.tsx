@@ -168,17 +168,17 @@ export function BacklinksTable({
   };
 
   return (
-    <section className="rounded-lg border border-slate-200 bg-white shadow-2xs">
+    <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-slate-200 bg-white shadow-2xs">
       {revealError && (
         <div
           role="alert"
-          className="border-b border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700"
+          className="shrink-0 border-b border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700"
         >
           {revealError}
         </div>
       )}
       {permissions.canBulkCopy && selectedRows.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-blue-200 bg-blue-50/90 px-2.5 py-1.5 text-xs">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-blue-200 bg-blue-50/90 px-2.5 py-1.5 text-xs">
           <span className="font-semibold text-blue-900 tabular-nums">
             {selectedRows.length} selected
           </span>
@@ -220,13 +220,13 @@ export function BacklinksTable({
         role="region"
         aria-label="Backlinks data table"
         tabIndex={0}
-        className="overflow-x-auto"
+        className="min-h-0 flex-1 overflow-auto"
       >
         <table className="w-full min-w-[980px] border-collapse text-left text-xs">
           <caption className="sr-only">
             Off-Page SEO Backlinks ({filteredCount} matching rows)
           </caption>
-          <thead>
+          <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_rgba(226,232,240,1)]">
             <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
               {permissions.canBulkCopy && (
                 <th scope="col" className="w-8 px-2 py-2 text-center">
@@ -677,7 +677,7 @@ export function BacklinksTable({
       </div>
 
       {/* Slim Pagination Footer */}
-      <div className="flex items-center justify-between border-t border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-500 tabular-nums">
+      <div className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-500 tabular-nums">
         <span className="inline-flex items-center gap-1.5">
           {loading && <Loader2 className="h-3 w-3 animate-spin text-blue-600" />}
           <span>

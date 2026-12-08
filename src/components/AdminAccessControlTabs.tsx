@@ -63,6 +63,11 @@ const DEFAULT_FORM: Omit<PermissionGroupRow, "id" | "memberCount"> = {
   bindSessionToIp: false,
   allowedCidrs: "",
   autoRevokeOnScrape: false,
+  canViewOutreach: false,
+  canViewAgent: false,
+  canViewExchange: false,
+  canViewMarket: false,
+  canViewAccount: true,
 };
 
 const BOOL_CONTROLS: Array<{
@@ -79,6 +84,11 @@ const BOOL_CONTROLS: Array<{
     | "disablePrint"
     | "bindSessionToIp"
     | "autoRevokeOnScrape"
+    | "canViewOutreach"
+    | "canViewAgent"
+    | "canViewExchange"
+    | "canViewMarket"
+    | "canViewAccount"
   >;
   label: string;
   hint: string;
@@ -94,6 +104,11 @@ const BOOL_CONTROLS: Array<{
   { key: "disablePrint", label: "Block Print / Save PDF", hint: "Hide workspace when printing" },
   { key: "bindSessionToIp", label: "Lock Cookie to Login IP", hint: "Reject copied session on other IP" },
   { key: "autoRevokeOnScrape", label: "Auto-Logout on Scrape Burst", hint: "Revoke JWT on 429 threshold" },
+  { key: "canViewOutreach", label: "Module: Outreach", hint: "AI + HITL email backlink acquisition" },
+  { key: "canViewAgent", label: "Module: Agent", hint: "Automated API/MCP/Browser workers" },
+  { key: "canViewExchange", label: "Module: Exchange", hint: "B2B reciprocal backlink exchange" },
+  { key: "canViewMarket", label: "Module: Market", hint: "Backlink marketplace & listings" },
+  { key: "canViewAccount", label: "Module: Account", hint: "Workspace account, seats & billing" },
 ];
 
 export function AdminGroupsTab({
@@ -136,6 +151,11 @@ export function AdminGroupsTab({
       bindSessionToIp: g.bindSessionToIp,
       allowedCidrs: g.allowedCidrs || "",
       autoRevokeOnScrape: g.autoRevokeOnScrape,
+      canViewOutreach: g.canViewOutreach ?? false,
+      canViewAgent: g.canViewAgent ?? false,
+      canViewExchange: g.canViewExchange ?? false,
+      canViewMarket: g.canViewMarket ?? false,
+      canViewAccount: g.canViewAccount ?? true,
     });
     setAssignUserIds(employees.filter((u) => u.groupId === g.id).map((u) => u.id));
   }

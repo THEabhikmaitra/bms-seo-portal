@@ -54,6 +54,8 @@ export async function GET() {
   return NextResponse.json({
     user: {
       ...profile,
+      groupName: session.groupName ?? null,
+      permissions: session.permissions ?? null,
       loginAt:
         session.loginAt ||
         latestSuccess?.loggedInAt?.toISOString() ||

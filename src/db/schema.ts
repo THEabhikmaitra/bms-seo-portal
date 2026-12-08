@@ -60,6 +60,11 @@ export const permissionGroups = pgTable("permission_groups", {
   bindSessionToIp: boolean("bind_session_to_ip").notNull().default(false),
   allowedCidrs: text("allowed_cidrs"),
   autoRevokeOnScrape: boolean("auto_revoke_on_scrape").notNull().default(false),
+  canViewOutreach: boolean("can_view_outreach").notNull().default(false),
+  canViewAgent: boolean("can_view_agent").notNull().default(false),
+  canViewExchange: boolean("can_view_exchange").notNull().default(false),
+  canViewMarket: boolean("can_view_market").notNull().default(false),
+  canViewAccount: boolean("can_view_account").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -378,4 +383,122 @@ export const targets = pgTable(
       table.targetLinkId
     ),
   ]
+);
+
+export const outreachProspects = pgTable(
+  "outreach_prospects",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    domain: varchar("domain", { length: 255 }).notNull(),
+    contactName: varchar("contact_name", { length: 120 }).notNull(),
+    contactEmail: varchar("contact_email", { length: 255 }).notNull(),
+    dr: integer("dr").notNull().default(50),
+    traffic: varchar("traffic", { length: 48 }).notNull().default("10K/mo"),
+    targetUrl: text("target_url").notNull(),
+    anchorText: varchar("anchor_text", { length: 200 }).notNull(),
+    stage: varchar("stage", { length: 24 }).notNull().default("hitl_review"),
+    aiConfidence: integer("ai_confidence").notNull().default(90),
+    subject: varchar("subject", { length: 255 }).notNull(),
+    draftBody: text("draft_body").notNull(),
+    thread: jsonb("thread")
+      .$type<Array<{ sender: "ai" | "prospect" | "human"; at: string; text: string }>>()
+      .notNull(),
+    smtpMessageId: varchar("smtp_message_id", { length: 255 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_outreach_stage").on(table.stage, table.updatedAt)]
+);
+
+export const agentWorkers = pgTable("agent_workers", {
+  id: varchar("id", { length: 64 }).primaryKey(),
+  name: varchar("name", { length: 120 }).notNull(),
+  transport: varchar("transport", { length: 24 }).notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  concurrency: integer("concurrency").notNull().default(4),
+  successRate: varchar("success_rate", { length: 24 }).notNull().default("98.0%"),
+  endpointHint: varchar("endpoint_hint", { length: 255 }).notNull(),
+  riskThreshold: integer("risk_threshold").notNull().default(92),
+  zeroHitl: boolean("zero_hitl").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const agentLogs = pgTable(
+  "agent_logs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    username: varchar("username", { length: 64 }).notNull(),
+    playbook: varchar("playbook", { length: 120 }).notNull(),
+    mode: varchar("mode", { length: 32 }).notNull(),
+    level: varchar("level", { length: 16 }).notNull().default("info"),
+    message: text("message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_agent_logs_time").on(table.createdAt)]
+);
+
+export const exchangeListings = pgTable("exchange_listings", {
+  id: serial("id").primaryKey(),
+  domain: varchar("domain", { length: 255 }).notNull().unique(),
+  niche: varchar("niche", { length: 48 }).notNull(),
+  dr: integer("dr").notNull().default(55),
+  traffic: varchar("traffic", { length: 48 }).notNull().default("20K/mo"),
+  mode: varchar("mode", { length: 32 }).notNull().default("3-Way ABC"),
+  credits: integer("credits").notNull().default(2),
+  trustScore: integer("trust_score").notNull().default(95),
+  ownerUserId: integer("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const exchangeSwaps = pgTable(
+  "exchange_swaps",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    partnerDomain: varchar("partner_domain", { length: 255 }).notNull(),
+    myDomain: varchar("my_domain", { length: 255 }).notNull(),
+    partnerPageUrl: text("partner_page_url"),
+    myTargetUrl: text("my_target_url"),
+    mode: varchar("mode", { length: 32 }).notNull().default("3-Way ABC"),
+    anchor: varchar("anchor", { length: 200 }).notNull(),
+    inboundOk: boolean("inbound_ok").notNull().default(false),
+    outboundOk: boolean("outbound_ok").notNull().default(true),
+    status: varchar("status", { length: 32 }).notNull().default("Pending"),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_exchange_swaps_status").on(table.status, table.createdAt)]
+);
+
+export const marketListings = pgTable("market_listings", {
+  id: serial("id").primaryKey(),
+  domain: varchar("domain", { length: 255 }).notNull().unique(),
+  category: varchar("category", { length: 80 }).notNull(),
+  placement: varchar("placement", { length: 32 }).notNull(),
+  dr: integer("dr").notNull().default(60),
+  traffic: varchar("traffic", { length: 48 }).notNull().default("35K/mo"),
+  tatDays: integer("tat_days").notNull().default(4),
+  priceUsd: integer("price_usd").notNull().default(180),
+  dofollow: boolean("dofollow").notNull().default(true),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const marketOrders = pgTable(
+  "market_orders",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    listingId: integer("listing_id").references(() => marketListings.id, { onDelete: "set null" }),
+    domain: varchar("domain", { length: 255 }).notNull(),
+    priceUsd: integer("price_usd").notNull(),
+    targetUrl: text("target_url").notNull(),
+    anchor: varchar("anchor", { length: 200 }).notNull(),
+    status: varchar("status", { length: 40 }).notNull().default("Escrow Held"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_market_orders_status").on(table.status, table.createdAt)]
 );

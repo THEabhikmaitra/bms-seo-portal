@@ -21,10 +21,12 @@ test("resolveEffectivePermissions grants full access to admin and merges group +
       maxPageSize: 50,
       historyDaysLimit: 30,
       maskUrls: true,
+      canViewOutreach: false,
     },
     {
       canExport: true,
       historyDaysLimit: 7,
+      canViewOutreach: true,
     }
   );
   assert.equal(empPerms.canExport, true);
@@ -32,6 +34,10 @@ test("resolveEffectivePermissions grants full access to admin and merges group +
   assert.equal(empPerms.maskUrls, true);
   assert.equal(empPerms.maxPageSize, 50);
   assert.equal(empPerms.historyDaysLimit, 7);
+  assert.equal(empPerms.canViewOutreach, true);
+  assert.equal(empPerms.canViewAgent, false);
+  assert.equal(empPerms.canViewAccount, true);
+  assert.equal(adminPerms.canViewAgent, true);
 });
 
 test("clampPageSize enforces group cap cleanly", () => {

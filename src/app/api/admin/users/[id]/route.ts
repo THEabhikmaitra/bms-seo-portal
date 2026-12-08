@@ -26,6 +26,11 @@ const overridesSchema = z
     bindSessionToIp: z.boolean().nullable().optional(),
     allowedCidrs: z.string().max(500).nullable().optional(),
     autoRevokeOnScrape: z.boolean().nullable().optional(),
+    canViewOutreach: z.boolean().nullable().optional(),
+    canViewAgent: z.boolean().nullable().optional(),
+    canViewExchange: z.boolean().nullable().optional(),
+    canViewMarket: z.boolean().nullable().optional(),
+    canViewAccount: z.boolean().nullable().optional(),
   })
   .nullable()
   .optional();

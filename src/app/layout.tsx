@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { PortalFooter } from "@/components/PortalFooter";
 import { PwaInstaller } from "@/components/PwaInstaller";
+import { getServerSession } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -26,17 +27,27 @@ export const viewport: Viewport = {
   themeColor: "#0f172a",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  let session = null;
+  try {
+    session = await getServerSession();
+  } catch {
+    session = null;
+  }
+
   return (
     <html lang="en">
-      <body className="flex min-h-screen flex-col bg-slate-50 text-slate-900 antialiased">
+      <body className="flex h-dvh flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
         <PwaInstaller />
-        <div className="flex-1">{children}</div>
-        <PortalFooter />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{children}</div>
+        <PortalFooter
+          initialAuthenticated={Boolean(session)}
+          initialPermissions={session?.permissions ?? null}
+        />
       </body>
     </html>
   );

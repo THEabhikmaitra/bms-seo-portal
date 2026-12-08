@@ -32,6 +32,11 @@ const groupSchema = z.object({
   bindSessionToIp: z.boolean().default(false),
   allowedCidrs: z.string().trim().max(500).nullable().optional(),
   autoRevokeOnScrape: z.boolean().default(false),
+  canViewOutreach: z.boolean().default(false),
+  canViewAgent: z.boolean().default(false),
+  canViewExchange: z.boolean().default(false),
+  canViewMarket: z.boolean().default(false),
+  canViewAccount: z.boolean().default(true),
   assignUserIds: z.array(z.number().int().positive()).optional(),
 });
 
@@ -109,6 +114,11 @@ export async function POST(request: Request) {
       bindSessionToIp: d.bindSessionToIp,
       allowedCidrs: d.allowedCidrs?.trim() || null,
       autoRevokeOnScrape: d.autoRevokeOnScrape,
+      canViewOutreach: d.canViewOutreach,
+      canViewAgent: d.canViewAgent,
+      canViewExchange: d.canViewExchange,
+      canViewMarket: d.canViewMarket,
+      canViewAccount: d.canViewAccount,
     })
     .onConflictDoNothing({ target: permissionGroups.name })
     .returning();

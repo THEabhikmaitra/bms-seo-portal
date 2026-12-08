@@ -179,6 +179,22 @@ export async function testSmtpConnection(cfg: SmtpConfig): Promise<void> {
   await transporter.verify();
 }
 
+export async function sendGenericEmail(
+  cfg: SmtpConfig,
+  toEmail: string,
+  subject: string,
+  text: string
+): Promise<string | null> {
+  const transporter = buildTransporter(cfg);
+  const info = await transporter.sendMail({
+    from: cfg.from,
+    to: toEmail,
+    subject,
+    text,
+  });
+  return typeof info?.messageId === "string" ? info.messageId : null;
+}
+
 export async function sendEmailOtp(
   cfg: SmtpConfig,
   toEmail: string,

@@ -450,7 +450,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
 
   return (
     <div
-      className={`relative min-h-screen bg-slate-50 ${
+      className={`relative flex min-h-0 flex-1 flex-col bg-slate-50 ${
         effectivePerms.watermarkEnabled ? "select-none" : ""
       } ${effectivePerms.disablePrint ? "print:hidden" : ""}`}
     >
@@ -469,7 +469,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
         </div>
       )}
       {/* Unified Top Nav + Creation Bar */}
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+      <header className="relative z-30 shrink-0 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
           <div className="flex shrink-0 items-center gap-1.5">
             <BmsLogo size={24} className="rounded-md" />
@@ -536,17 +536,17 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1600px] space-y-1 p-1">
+      <main className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col space-y-1 p-1">
         {meta.maintenanceMessage && (
           <div
             role="status"
-            className="flex items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900"
+            className="flex shrink-0 items-center justify-between rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900"
           >
             <span>⚠ {meta.maintenanceMessage}</span>
           </div>
         )}
         {/* Single-Line Inline Filter + Sort + Count + Download Bar */}
-        <search className="m-0 p-0">
+        <search className="relative z-20 m-0 shrink-0 p-0">
           <section className="m-0 space-y-1 p-0">
             <div className="flex flex-wrap items-center gap-1 xl:flex-nowrap">
               {/* Live Counts & Compare */}
@@ -1055,19 +1055,21 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
             onDelete={handleDelete}
           />
         ) : (
-          <CalendarView
-            month={calendarMonth}
-            today={meta.today}
-            days={calendarDays}
-            loading={calendarLoading}
-            onChangeMonth={(m) => setCalendarMonth(m)}
-            onSelectDay={(d) => {
-              setPreset("day");
-              setDayDate(d);
-              setPage(1);
-              setViewMode("table");
-            }}
-          />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <CalendarView
+              month={calendarMonth}
+              today={meta.today}
+              days={calendarDays}
+              loading={calendarLoading}
+              onChangeMonth={(m) => setCalendarMonth(m)}
+              onSelectDay={(d) => {
+                setPreset("day");
+                setDayDate(d);
+                setPage(1);
+                setViewMode("table");
+              }}
+            />
+          </div>
         )}
       </main>
 

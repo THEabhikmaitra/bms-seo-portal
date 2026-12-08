@@ -30,6 +30,11 @@ const updateGroupSchema = z.object({
   bindSessionToIp: z.boolean().optional(),
   allowedCidrs: z.string().trim().max(500).nullable().optional(),
   autoRevokeOnScrape: z.boolean().optional(),
+  canViewOutreach: z.boolean().optional(),
+  canViewAgent: z.boolean().optional(),
+  canViewExchange: z.boolean().optional(),
+  canViewMarket: z.boolean().optional(),
+  canViewAccount: z.boolean().optional(),
   assignUserIds: z.array(z.number().int().positive()).optional(),
 });
 
@@ -83,6 +88,11 @@ export async function PATCH(
   if (d.bindSessionToIp !== undefined) updates.bindSessionToIp = d.bindSessionToIp;
   if (d.allowedCidrs !== undefined) updates.allowedCidrs = d.allowedCidrs?.trim() || null;
   if (d.autoRevokeOnScrape !== undefined) updates.autoRevokeOnScrape = d.autoRevokeOnScrape;
+  if (d.canViewOutreach !== undefined) updates.canViewOutreach = d.canViewOutreach;
+  if (d.canViewAgent !== undefined) updates.canViewAgent = d.canViewAgent;
+  if (d.canViewExchange !== undefined) updates.canViewExchange = d.canViewExchange;
+  if (d.canViewMarket !== undefined) updates.canViewMarket = d.canViewMarket;
+  if (d.canViewAccount !== undefined) updates.canViewAccount = d.canViewAccount;
 
   const [updated] = await db
     .update(permissionGroups)

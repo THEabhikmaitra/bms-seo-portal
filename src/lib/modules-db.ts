@@ -1,0 +1,319 @@
+import { sql } from "drizzle-orm";
+import { db, pool } from "@/db";
+import {
+  agentLogs,
+  agentWorkers,
+  exchangeListings,
+  exchangeSwaps,
+  marketListings,
+  marketOrders,
+  outreachProspects,
+} from "@/db/schema";
+
+const globalModules = globalThis as unknown as {
+  bmsModulesSchemaReady?: boolean;
+};
+
+const MODULES_MIGRATION_SQL = `
+CREATE TABLE IF NOT EXISTS outreach_prospects (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  domain VARCHAR(255) NOT NULL,
+  contact_name VARCHAR(120) NOT NULL,
+  contact_email VARCHAR(255) NOT NULL,
+  dr INTEGER NOT NULL DEFAULT 50,
+  traffic VARCHAR(48) NOT NULL DEFAULT '10K/mo',
+  target_url TEXT NOT NULL,
+  anchor_text VARCHAR(200) NOT NULL,
+  stage VARCHAR(24) NOT NULL DEFAULT 'hitl_review',
+  ai_confidence INTEGER NOT NULL DEFAULT 90,
+  subject VARCHAR(255) NOT NULL,
+  draft_body TEXT NOT NULL,
+  thread JSONB NOT NULL,
+  smtp_message_id VARCHAR(255),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_outreach_stage ON outreach_prospects (stage, updated_at);
+
+CREATE TABLE IF NOT EXISTS agent_workers (
+  id VARCHAR(64) PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  transport VARCHAR(24) NOT NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  concurrency INTEGER NOT NULL DEFAULT 4,
+  success_rate VARCHAR(24) NOT NULL DEFAULT '98.0%',
+  endpoint_hint VARCHAR(255) NOT NULL,
+  risk_threshold INTEGER NOT NULL DEFAULT 92,
+  zero_hitl BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS agent_logs (
+  id BIGSERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  username VARCHAR(64) NOT NULL,
+  playbook VARCHAR(120) NOT NULL,
+  mode VARCHAR(32) NOT NULL,
+  level VARCHAR(16) NOT NULL DEFAULT 'info',
+  message TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_agent_logs_time ON agent_logs (created_at);
+
+CREATE TABLE IF NOT EXISTS exchange_listings (
+  id SERIAL PRIMARY KEY,
+  domain VARCHAR(255) NOT NULL UNIQUE,
+  niche VARCHAR(48) NOT NULL,
+  dr INTEGER NOT NULL DEFAULT 55,
+  traffic VARCHAR(48) NOT NULL DEFAULT '20K/mo',
+  mode VARCHAR(32) NOT NULL DEFAULT '3-Way ABC',
+  credits INTEGER NOT NULL DEFAULT 2,
+  trust_score INTEGER NOT NULL DEFAULT 95,
+  owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS exchange_swaps (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  partner_domain VARCHAR(255) NOT NULL,
+  my_domain VARCHAR(255) NOT NULL,
+  partner_page_url TEXT,
+  my_target_url TEXT,
+  mode VARCHAR(32) NOT NULL DEFAULT '3-Way ABC',
+  anchor VARCHAR(200) NOT NULL,
+  inbound_ok BOOLEAN NOT NULL DEFAULT FALSE,
+  outbound_ok BOOLEAN NOT NULL DEFAULT TRUE,
+  status VARCHAR(32) NOT NULL DEFAULT 'Pending',
+  last_checked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_exchange_swaps_status ON exchange_swaps (status, created_at);
+
+CREATE TABLE IF NOT EXISTS market_listings (
+  id SERIAL PRIMARY KEY,
+  domain VARCHAR(255) NOT NULL UNIQUE,
+  category VARCHAR(80) NOT NULL,
+  placement VARCHAR(32) NOT NULL,
+  dr INTEGER NOT NULL DEFAULT 60,
+  traffic VARCHAR(48) NOT NULL DEFAULT '35K/mo',
+  tat_days INTEGER NOT NULL DEFAULT 4,
+  price_usd INTEGER NOT NULL DEFAULT 180,
+  dofollow BOOLEAN NOT NULL DEFAULT TRUE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS market_orders (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  listing_id INTEGER REFERENCES market_listings(id) ON DELETE SET NULL,
+  domain VARCHAR(255) NOT NULL,
+  price_usd INTEGER NOT NULL,
+  target_url TEXT NOT NULL,
+  anchor VARCHAR(200) NOT NULL,
+  status VARCHAR(40) NOT NULL DEFAULT 'Escrow Held',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_market_orders_status ON market_orders (status, created_at);
+`;
+
+async function seedIfEmpty(): Promise<void> {
+  const [[outCount], [workerCount], [logCount], [exCount], [swapCount], [mktCount], [ordCount]] =
+    await Promise.all([
+      db.select({ cnt: sql<number>`COUNT(*)::int` }).from(outreachProspects),
+      db.select({ cnt: sql<number>`COUNT(*)::int` }).from(agentWorkers),
+      db.select({ cnt: sql<number>`COUNT(*)::int` }).from(agentLogs),
+      db.select({ cnt: sql<number>`COUNT(*)::int` }).from(exchangeListings),
+      db.select({ cnt: sql<number>`COUNT(*)::int` }).from(exchangeSwaps),
+      db.select({ cnt: sql<number>`COUNT(*)::int` }).from(marketListings),
+      db.select({ cnt: sql<number>`COUNT(*)::int` }).from(marketOrders),
+    ]);
+
+  if ((outCount?.cnt ?? 0) === 0) {
+    await db.insert(outreachProspects).values([
+      {
+        domain: "saasmetricsweekly.io",
+        contactName: "Elena Vance",
+        contactEmail: "elena@saasmetricsweekly.io",
+        dr: 72,
+        traffic: "48K/mo",
+        targetUrl: "/guides/b2b-churn-benchmarks",
+        anchorText: "B2B churn benchmarks",
+        stage: "hitl_review",
+        aiConfidence: 94,
+        subject: "Quick data addition for your 2026 SaaS Retention guide",
+        draftBody:
+          "Hi Elena,\n\nSaw your breakdown on Q3 net revenue retention on saasmetricsweekly.io. We compiled fresh telemetry across 420 B2B teams under B2B churn benchmarks.\n\nHappy to share the raw cohort chart or write a concise methodology inset for your readers.",
+        thread: [
+          {
+            sender: "ai",
+            at: "Seeded prospect",
+            text: "AI Prospecting Agent matched saasmetricsweekly.io (DR 72) and drafted personalized outreach awaiting HITL sign-off.",
+          },
+        ],
+      },
+      {
+        domain: "devtoolsdigest.com",
+        contactName: "Marcus Chen",
+        contactEmail: "editor@devtoolsdigest.com",
+        dr: 68,
+        traffic: "85K/mo",
+        targetUrl: "/docs/postgres-advisory-locks",
+        anchorText: "PostgreSQL advisory locks",
+        stage: "replied",
+        aiConfidence: 91,
+        subject: "Re: Technical resource on distributed cron locks",
+        draftBody:
+          "Thanks Marcus! Here is our canonical reference URL and a crisp 2-line architectural note on pg_try_advisory_lock safety for Thursday's issue.",
+        thread: [
+          {
+            sender: "human",
+            at: "Previous touch",
+            text: "Approved pitch sent to editor@devtoolsdigest.com.",
+          },
+          {
+            sender: "prospect",
+            at: "Latest reply",
+            text: "Looks genuinely useful — send over the exact link and snippet cleanly.",
+          },
+        ],
+      },
+      {
+        domain: "cloudinfra.report",
+        contactName: "Priya Nair",
+        contactEmail: "priya@cloudinfra.report",
+        dr: 64,
+        traffic: "31K/mo",
+        targetUrl: "/tools/local-ca-https-setup",
+        anchorText: "zero-warning LAN HTTPS setup",
+        stage: "hitl_review",
+        aiConfidence: 87,
+        subject: "Self-hosted TLS setup walkthrough for your DevSecOps roundup",
+        draftBody:
+          "Hi Priya,\n\nYour recent post on internal dev environments touched on self-signed cert friction. We documented a zero-warning LAN HTTPS setup using an automated local Root CA.",
+        thread: [
+          {
+            sender: "ai",
+            at: "HITL queue",
+            text: "Requires explicit HITL review before SMTP send.",
+          },
+        ],
+      },
+    ]);
+  }
+
+  if ((workerCount?.cnt ?? 0) === 0) {
+    await db
+      .insert(agentWorkers)
+      .values([
+        {
+          id: "mcp-directory",
+          name: "MCP Tooling Bridge",
+          transport: "MCP",
+          enabled: true,
+          concurrency: 4,
+          successRate: "98.4%",
+          endpointHint: "stdio://bms-mcp-directory-agent",
+          riskThreshold: 92,
+          zeroHitl: true,
+        },
+        {
+          id: "headless-chromium",
+          name: "Playwright Browser Pool",
+          transport: "Browser",
+          enabled: true,
+          concurrency: 6,
+          successRate: "94.1%",
+          endpointHint: "chromium-headless (SSRF-guarded)",
+          riskThreshold: 92,
+          zeroHitl: true,
+        },
+        {
+          id: "cms-rest-api",
+          name: "Partner CMS & Web 2.0 API",
+          transport: "API",
+          enabled: true,
+          concurrency: 12,
+          successRate: "99.2%",
+          endpointHint: "REST / GraphQL signed webhooks",
+          riskThreshold: 92,
+          zeroHitl: true,
+        },
+      ])
+      .onConflictDoNothing({ target: agentWorkers.id });
+  }
+
+  if ((logCount?.cnt ?? 0) === 0) {
+    await db.insert(agentLogs).values([
+      {
+        username: "system",
+        playbook: "bootstrap-guardrails",
+        mode: "0-HITL-AUTO",
+        level: "ok",
+        message: "Initialized API, MCP & headless browser transport registry in PostgreSQL 17.",
+      },
+    ]);
+  }
+
+  if ((exCount?.cnt ?? 0) === 0) {
+    await db
+      .insert(exchangeListings)
+      .values([
+        { domain: "stacktelemetry.dev", niche: "DevTools", dr: 67, traffic: "42K/mo", mode: "3-Way ABC", credits: 2, trustScore: 98 },
+        { domain: "revopsplaybook.io", niche: "SaaS", dr: 71, traffic: "64K/mo", mode: "3-Way ABC", credits: 3, trustScore: 96 },
+        { domain: "ledgerstack.co", niche: "FinTech", dr: 58, traffic: "22K/mo", mode: "2-Way Direct", credits: 1, trustScore: 94 },
+        { domain: "serpmechanics.com", niche: "Marketing", dr: 63, traffic: "39K/mo", mode: "3-Way ABC", credits: 2, trustScore: 97 },
+      ])
+      .onConflictDoNothing({ target: exchangeListings.domain });
+  }
+
+  if ((swapCount?.cnt ?? 0) === 0) {
+    await db.insert(exchangeSwaps).values([
+      {
+        partnerDomain: "stacktelemetry.dev",
+        myDomain: "zelmu.com",
+        mode: "3-Way ABC",
+        anchor: "cloud observability checklist",
+        inboundOk: true,
+        outboundOk: true,
+        status: "Verified Live",
+      },
+    ]);
+  }
+
+  if ((mktCount?.cnt ?? 0) === 0) {
+    await db
+      .insert(marketListings)
+      .values([
+        { domain: "enterprisecloudjournal.com", category: "Cloud & SaaS", placement: "Guest Post", dr: 74, traffic: "145K/mo", tatDays: 4, priceUsd: 240, dofollow: true },
+        { domain: "martechinsider.co", category: "Marketing & SEO", placement: "Niche Edit", dr: 68, traffic: "62K/mo", tatDays: 2, priceUsd: 165, dofollow: true },
+        { domain: "fintechwire.org", category: "FinTech", placement: "Digital PR", dr: 81, traffic: "310K/mo", tatDays: 7, priceUsd: 490, dofollow: true },
+        { domain: "devopsbriefing.io", category: "Developer Tools", placement: "Guest Post", dr: 65, traffic: "54K/mo", tatDays: 3, priceUsd: 185, dofollow: true },
+        { domain: "founderplaybook.net", category: "Startups", placement: "Niche Edit", dr: 59, traffic: "28K/mo", tatDays: 2, priceUsd: 120, dofollow: true },
+        { domain: "securityopsweekly.com", category: "Cybersecurity", placement: "Guest Post", dr: 72, traffic: "91K/mo", tatDays: 5, priceUsd: 275, dofollow: true },
+      ])
+      .onConflictDoNothing({ target: marketListings.domain });
+  }
+
+  if ((ordCount?.cnt ?? 0) === 0) {
+    await db.insert(marketOrders).values([
+      {
+        domain: "martechinsider.co",
+        priceUsd: 165,
+        targetUrl: "https://zelmu.com/seo-suite",
+        anchor: "enterprise backlink workflow",
+        status: "In Editorial Review",
+      },
+    ]);
+  }
+}
+
+export async function ensureModulesReady(): Promise<void> {
+  if (globalModules.bmsModulesSchemaReady) return;
+  await pool.query(MODULES_MIGRATION_SQL);
+  await seedIfEmpty();
+  globalModules.bmsModulesSchemaReady = true;
+}

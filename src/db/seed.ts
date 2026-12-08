@@ -43,6 +43,11 @@ export const DEFAULT_PERMISSION_GROUPS = [
     bindSessionToIp: false,
     allowedCidrs: null,
     autoRevokeOnScrape: false,
+    canViewOutreach: false,
+    canViewAgent: false,
+    canViewExchange: false,
+    canViewMarket: false,
+    canViewAccount: true,
   },
   {
     name: "Restricted / Intern (Max Security)",
@@ -64,6 +69,11 @@ export const DEFAULT_PERMISSION_GROUPS = [
     bindSessionToIp: true,
     allowedCidrs: null,
     autoRevokeOnScrape: true,
+    canViewOutreach: false,
+    canViewAgent: false,
+    canViewExchange: false,
+    canViewMarket: false,
+    canViewAccount: true,
   },
   {
     name: "Senior SEO Analyst",
@@ -85,6 +95,11 @@ export const DEFAULT_PERMISSION_GROUPS = [
     bindSessionToIp: false,
     allowedCidrs: null,
     autoRevokeOnScrape: false,
+    canViewOutreach: false,
+    canViewAgent: false,
+    canViewExchange: false,
+    canViewMarket: false,
+    canViewAccount: true,
   },
 ] as const;
 
@@ -131,6 +146,11 @@ export async function ensureSeeded(): Promise<void> {
         bindSessionToIp: g.bindSessionToIp,
         allowedCidrs: g.allowedCidrs,
         autoRevokeOnScrape: g.autoRevokeOnScrape,
+        canViewOutreach: g.canViewOutreach,
+        canViewAgent: g.canViewAgent,
+        canViewExchange: g.canViewExchange,
+        canViewMarket: g.canViewMarket,
+        canViewAccount: g.canViewAccount,
       }))
     )
     .onConflictDoNothing({ target: permissionGroups.name });
