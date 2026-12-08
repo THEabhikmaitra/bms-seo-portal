@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import type { SortColumn, SortMode } from "@/lib/backlinks-query";
 import { ADMIN_FULL_PERMISSIONS } from "@/lib/rbac";
+import { decodeMsgpack } from "@/lib/wire";
 import type {
   BacklinkRow,
   MetaPayload,
@@ -211,13 +212,21 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
           targetPage: opts?.targetPage ?? page,
           useCursor: opts?.useCursor,
         });
-        const res = await fetch(`/api/backlinks?${qs}`);
+        const res = await fetch(`/api/backlinks?${qs}`, {
+          headers:
+            pageSize >= 200
+              ? { Accept: "application/x-msgpack, application/json" }
+              : undefined,
+        });
         if (res.status === 401) {
           router.replace("/login");
           return;
         }
         if (!res.ok) return;
-        const data = (await res.json()) as {
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        const data = (ct.includes("x-msgpack")
+          ? decodeMsgpack(new Uint8Array(await res.arrayBuffer()))
+          : await res.json()) as {
           rows: BacklinkRow[];
           pagination: {
             page: number;

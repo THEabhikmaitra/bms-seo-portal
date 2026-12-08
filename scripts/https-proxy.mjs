@@ -7,6 +7,7 @@ import https from "node:https";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 
 const rootDir = process.cwd();
 const certDir = path.join(rootDir, ".bms-certs");
@@ -160,7 +161,54 @@ function startHttpsProxy() {
         headers,
       },
       (proxyRes) => {
-        res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+        const resHeaders = { ...proxyRes.headers };
+        const ct = String(resHeaders["content-type"] || "").toLowerCase();
+        const alreadyEncoded = Boolean(resHeaders["content-encoding"]);
+        const isStream =
+          ct.includes("text/event-stream") || ct.includes("application/x-ndjson");
+        const isCompressible =
+          !alreadyEncoded &&
+          !isStream &&
+          req.method !== "HEAD" &&
+          (proxyRes.statusCode || 502) === 200 &&
+          (ct.includes("application/json") ||
+            ct.includes("text/") ||
+            ct.includes("javascript") ||
+            ct.includes("svg+xml") ||
+            ct.includes("msgpack") ||
+            ct.includes("x-bms-sbe") ||
+            ct.includes("x-protobuf") ||
+            ct.includes("arrow"));
+
+        if (isCompressible) {
+          const ae = String(req.headers["accept-encoding"] || "").toLowerCase();
+          let encoder = null;
+          let encodingName = null;
+          if (ae.includes("zstd") && typeof zlib.createZstdCompress === "function") {
+            encodingName = "zstd";
+            encoder = zlib.createZstdCompress();
+          } else if (ae.includes("br")) {
+            encodingName = "br";
+            encoder = zlib.createBrotliCompress({
+              params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+            });
+          } else if (ae.includes("gzip")) {
+            encodingName = "gzip";
+            encoder = zlib.createGzip();
+          }
+          if (encoder && encodingName) {
+            delete resHeaders["content-length"];
+            resHeaders["content-encoding"] = encodingName;
+            resHeaders["vary"] = resHeaders["vary"]
+              ? `${resHeaders["vary"]}, Accept-Encoding`
+              : "Accept-Encoding";
+            res.writeHead(200, resHeaders);
+            proxyRes.pipe(encoder).pipe(res, { end: true });
+            return;
+          }
+        }
+
+        res.writeHead(proxyRes.statusCode || 502, resHeaders);
         proxyRes.pipe(res, { end: true });
       }
     );

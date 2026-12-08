@@ -11,6 +11,12 @@ import {
   getWeekBoundsMonSun,
   parseDateParts,
 } from "@/lib/dates";
+import {
+  encodeMsgpack,
+  encodeRankingColumnar,
+  resolveWireFormat,
+  WIRE_MIME,
+} from "@/lib/wire";
 
 export async function GET(request: Request) {
   const auth = await requireAuth();
@@ -152,11 +158,42 @@ export async function GET(request: Request) {
       ? ranked.filter((item) => item.isMe)
       : ranked;
 
-  return NextResponse.json({
+  const payload = {
     period,
     startDate,
     endDate,
     workingDays,
     rankings: visibleRankings,
-  });
+  };
+
+  const format = resolveWireFormat(request);
+  if (format === "columnar") {
+    const bin = encodeRankingColumnar(
+      visibleRankings.map((r) => ({
+        userId: r.userId,
+        displayName: r.displayName,
+        actualCount: r.totalLinks,
+        targetCount: r.periodTarget,
+        verifiedCount: r.liveLinks,
+      }))
+    );
+    return new NextResponse(Buffer.from(bin), {
+      status: 200,
+      headers: {
+        "Content-Type": WIRE_MIME.columnar,
+        "X-Wire-Format": "columnar",
+      },
+    });
+  }
+  if (format === "msgpack") {
+    return new NextResponse(Buffer.from(encodeMsgpack(payload)), {
+      status: 200,
+      headers: {
+        "Content-Type": WIRE_MIME.msgpack,
+        "X-Wire-Format": "msgpack",
+      },
+    });
+  }
+
+  return NextResponse.json(payload);
 }

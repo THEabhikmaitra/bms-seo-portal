@@ -34,6 +34,13 @@ import {
 } from "@/lib/rbac-server";
 import { enrichDomainMetadata } from "@/lib/site-meta";
 import { normalizeAndHashUrl } from "@/lib/url";
+import {
+  createNdjsonStream,
+  encodeBacklinkGridSbe,
+  encodeMsgpack,
+  resolveWireFormat,
+  WIRE_MIME,
+} from "@/lib/wire";
 
 const createBacklinkSchema = z
   .object({
@@ -169,6 +176,59 @@ export async function GET(request: Request) {
     compare,
     maskUrls: auth.user.role === "employee" && perms.maskUrls,
   });
+
+  const format = resolveWireFormat(request);
+  if (format === "msgpack") {
+    return new NextResponse(Buffer.from(encodeMsgpack(result)), {
+      status: 200,
+      headers: {
+        "Content-Type": WIRE_MIME.msgpack,
+        "X-Wire-Format": "msgpack",
+      },
+    });
+  }
+  if (format === "sbe") {
+    const sbeBytes = encodeBacklinkGridSbe(
+      result.rows.map((r) => ({
+        id: r.id,
+        projectId: r.projectId,
+        employeeId: r.employeeId,
+        publishDate: r.publishDate,
+        httpStatus: r.httpStatus,
+        qaStatus: r.qaStatus ?? "pending",
+        isVisibleInReport: r.isVisibleInReport,
+        linkFound: r.linkFound ?? null,
+        isNoindex: Boolean(r.isNoindex),
+        isRobotsBlocked: Boolean(r.isRobotsBlocked),
+        publishedUrl: r.publishedUrl,
+        backlinkDomain: r.backlinkDomain,
+        anchorText: r.anchorText ?? null,
+      })),
+      result.pagination.filteredCount
+    );
+    return new NextResponse(Buffer.from(sbeBytes), {
+      status: 200,
+      headers: {
+        "Content-Type": WIRE_MIME.sbe,
+        "X-Wire-Format": "sbe",
+      },
+    });
+  }
+  if (format === "ndjson") {
+    const stream = createNdjsonStream(async (emit) => {
+      emit({ type: "meta", pagination: result.pagination, comparison: result.comparison });
+      for (const row of result.rows) {
+        emit({ type: "row", row });
+      }
+    });
+    return new NextResponse(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": WIRE_MIME.ndjson,
+        "X-Wire-Format": "ndjson",
+      },
+    });
+  }
 
   return NextResponse.json(result);
 }

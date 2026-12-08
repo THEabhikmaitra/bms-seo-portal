@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package bms.telemetry;
+
+message AgentEvent {
+  uint32 id = 1;
+  uint32 http_status = 2;
+  string qa_status = 3;
+  string domain = 4;
+  uint64 checked_at_ms = 5;
+}
+
+message AgentTelemetryBatch {
+  repeated AgentEvent events = 1;
+}

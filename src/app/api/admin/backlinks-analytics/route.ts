@@ -16,6 +16,7 @@ import {
   buildBacklinkConditions,
 } from "@/lib/backlinks-query";
 import { toDomainIconSrc } from "@/lib/icon-url";
+import { encodeMsgpack, resolveWireFormat, WIRE_MIME } from "@/lib/wire";
 
 function parseIntOrNull(val: string | null): number | null {
   if (!val) return null;
@@ -241,11 +242,23 @@ export async function GET(request: Request) {
 
   const totalLinks = combined.reduce((acc, c) => acc + c.linksCount, 0);
 
-  return NextResponse.json({
+  const payload = {
     domainSummary: combined,
     totals: {
       uniqueDomains: combined.length,
       totalLinks,
     },
-  });
+  };
+
+  if (resolveWireFormat(request) === "msgpack") {
+    return new NextResponse(Buffer.from(encodeMsgpack(payload)), {
+      status: 200,
+      headers: {
+        "Content-Type": WIRE_MIME.msgpack,
+        "X-Wire-Format": "msgpack",
+      },
+    });
+  }
+
+  return NextResponse.json(payload);
 }

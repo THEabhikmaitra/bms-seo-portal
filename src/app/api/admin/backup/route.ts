@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { NextResponse } from "next/server";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -20,6 +21,7 @@ import { requireAdmin } from "@/lib/auth";
 import { mapBackupId, restoreRequestSchema } from "@/lib/backup";
 import { getTodayDateString } from "@/lib/dates";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { decodeMsgpack, encodeMsgpack } from "@/lib/wire";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +36,7 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const isDownload = searchParams.get("download") === "1";
+  const format = (searchParams.get("format") || "json").toLowerCase();
 
   const [
     settingsRows,
@@ -143,6 +146,16 @@ export async function GET(request: Request) {
   const headers: Record<string, string> = {
     "Cache-Control": "no-store",
   };
+  if (format === "bmsbak" || format === "msgpack") {
+    const packed = encodeMsgpack(payload);
+    const compressed = zlib.gzipSync(Buffer.from(packed));
+    headers["Content-Type"] = "application/octet-stream";
+    headers["X-Wire-Format"] = "msgpack+gzip";
+    if (isDownload) {
+      headers["Content-Disposition"] = `attachment; filename="bms-backup-${today}.bmsbak"`;
+    }
+    return new NextResponse(compressed, { status: 200, headers });
+  }
   if (isDownload) {
     headers["Content-Disposition"] = `attachment; filename="bms-backup-${today}.json"`;
   }
@@ -168,9 +181,18 @@ export async function POST(request: Request) {
 
   let body: unknown;
   try {
-    body = await request.json();
+    let rawBuf = Buffer.from(await request.arrayBuffer());
+    if (rawBuf.length >= 2 && rawBuf[0] === 0x1f && rawBuf[1] === 0x8b) {
+      rawBuf = zlib.gunzipSync(rawBuf);
+    }
+    const firstNonWs = rawBuf.find((b) => b !== 0x20 && b !== 0x09 && b !== 0x0a && b !== 0x0d);
+    if (firstNonWs === 0x7b || firstNonWs === 0x5b) {
+      body = JSON.parse(rawBuf.toString("utf8"));
+    } else {
+      body = decodeMsgpack(new Uint8Array(rawBuf));
+    }
   } catch {
-    return NextResponse.json({ error: "Invalid JSON backup payload" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid backup payload" }, { status: 400 });
   }
 
   const parsed = restoreRequestSchema.safeParse(body);
