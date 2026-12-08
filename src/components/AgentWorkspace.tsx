@@ -4,13 +4,13 @@ import React, { useState } from "react";
 import {
   Activity,
   Bot,
-  Cpu,
+  CheckCircle2,
   Globe2,
   Loader2,
   Pause,
   Play,
   ShieldCheck,
-  Terminal,
+  Trash2,
   Webhook,
   Zap,
 } from "lucide-react";
@@ -39,28 +39,10 @@ export interface AgentLogRow {
   createdAt: string;
 }
 
-const PLAYBOOKS = [
-  {
-    id: "citation",
-    title: "Citation & Directory Sync + QA Sweep",
-    channel: "API + Headless",
-    rate: "28 links/hr",
-    zeroHitl: true,
-  },
-  {
-    id: "web20",
-    title: "Technical Profile & Bio Links",
-    channel: "Browser Worker",
-    rate: "14 links/hr",
-    zeroHitl: true,
-  },
-  {
-    id: "broken",
-    title: "Broken Outbound Reclamation",
-    channel: "MCP + Webhook",
-    rate: "9 links/hr",
-    zeroHitl: false,
-  },
+const TASKS = [
+  { id: "citation", title: "Citations & Directories", rate: "28/hr", auto: true },
+  { id: "web20", title: "Profile Links", rate: "14/hr", auto: true },
+  { id: "broken", title: "Broken Link Check", rate: "9/hr", auto: false },
 ];
 
 export function AgentWorkspace({
@@ -77,7 +59,7 @@ export function AgentWorkspace({
   const [nodes, setNodes] = useState<AgentWorkerRow[]>(initialWorkers);
   const [zeroHitl, setZeroHitl] = useState(initialWorkers[0]?.zeroHitl ?? true);
   const [logs, setLogs] = useState<AgentLogRow[]>(initialLogs);
-  const [activePlaybook, setActivePlaybook] = useState("citation");
+  const [activeTask, setActiveTask] = useState("citation");
   const [riskThreshold, setRiskThreshold] = useState(initialWorkers[0]?.riskThreshold ?? 92);
   const [running, setRunning] = useState(false);
 
@@ -111,7 +93,7 @@ export function AgentWorkspace({
     if (running) return;
     setRunning(true);
     try {
-      const pb = PLAYBOOKS.find((p) => p.id === activePlaybook)?.title ?? "Automation";
+      const pb = TASKS.find((p) => p.id === activeTask)?.title ?? "Sweep";
       const res = await fetch("/api/modules/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -126,7 +108,7 @@ export function AgentWorkspace({
     }
   }
 
-  async function clearConsole() {
+  async function clearActivity() {
     const res = await fetch("/api/modules/agent", { method: "DELETE" });
     if (res.ok) {
       const data = (await res.json()) as { logs: AgentLogRow[] };
@@ -135,127 +117,107 @@ export function AgentWorkspace({
   }
 
   return (
-    <div className="flex min-h-full flex-col bg-slate-950 text-slate-100">
-      <div className="bg-white text-slate-900">
-        <ModuleHeader
-          user={user}
-          moduleName="Agent"
-          badgeClassName="border-emerald-200 bg-emerald-50 text-emerald-800"
-          subtitle="Autonomous 0-HITL backlink execution engine via API, MCP & Playwright"
-          rightSlot={
-            <button
-              type="button"
-              onClick={() => void toggleZeroHitl()}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-bold transition-colors ${
-                zeroHitl
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                  : "border-amber-300 bg-amber-50 text-amber-800"
-              }`}
-            >
-              <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{zeroHitl ? "Autonomous: 0-HITL" : "Guard: HITL Escalation"}</span>
-            </button>
-          }
-        />
-      </div>
+    <div className="flex min-h-full flex-col bg-slate-50">
+      <ModuleHeader
+        user={user}
+        moduleName="Agent"
+        badgeClassName="border-emerald-200 bg-emerald-50 text-emerald-800"
+        rightSlot={
+          <button
+            type="button"
+            onClick={() => void toggleZeroHitl()}
+            className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors ${
+              zeroHitl
+                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                : "border-amber-200 bg-amber-50 text-amber-800"
+            }`}
+          >
+            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{zeroHitl ? "Auto Mode" : "Review Mode"}</span>
+          </button>
+        }
+      />
 
-      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-3 p-3">
-        <section className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Active Connectors</span>
-              <Webhook className="h-3.5 w-3.5 text-emerald-400" />
+      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-2.5 p-2.5">
+        <section className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+              <span>Channels</span>
+              <Webhook className="h-3.5 w-3.5 text-emerald-600" />
             </div>
-            <div className="mt-1 text-xl font-bold tabular-nums text-white">
+            <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">
               {nodes.filter((n) => n.enabled).length} / {nodes.length}
             </div>
-            <div className="text-[11px] text-emerald-400">PostgreSQL persisted state</div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Zero-Human Autonomy</span>
-              <Bot className="h-3.5 w-3.5 text-cyan-400" />
+          <div className="rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+              <span>Autonomy</span>
+              <Bot className="h-3.5 w-3.5 text-blue-600" />
             </div>
-            <div className="mt-1 text-xl font-bold tabular-nums text-white">
-              {zeroHitl ? "100% Auto" : "Hybrid"}
-            </div>
-            <div className="text-[11px] text-slate-400">
-              Confidence gate &ge; {riskThreshold}%
+            <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">
+              {zeroHitl ? "100%" : `${riskThreshold}%`}
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Browser Nodes</span>
-              <Globe2 className="h-3.5 w-3.5 text-indigo-400" />
+          <div className="rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+              <span>Workers</span>
+              <Globe2 className="h-3.5 w-3.5 text-indigo-600" />
             </div>
-            <div className="mt-1 text-xl font-bold tabular-nums text-white">
-              {nodes.reduce((sum, n) => sum + (n.enabled ? n.concurrency : 0), 0)} Threads
-            </div>
-            <div className="text-[11px] text-slate-400">
-              QA: {initialQaSummary.verified} live / {initialQaSummary.pending} pending
+            <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">
+              {nodes.reduce((sum, n) => sum + (n.enabled ? n.concurrency : 0), 0)}
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-3">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
-              <span>Safety Guardrails</span>
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+          <div className="rounded-xl border border-slate-200 bg-white p-3">
+            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+              <span>Verified Links</span>
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
             </div>
-            <div className="mt-1 text-xl font-bold tabular-nums text-white">SSRF + Lock</div>
-            <div className="text-[11px] text-slate-400">pg_try_advisory_lock(884201)</div>
+            <div className="mt-1 text-xl font-bold tabular-nums text-slate-900">
+              {initialQaSummary.verified} / {initialQaSummary.total}
+            </div>
           </div>
         </section>
 
-        <div className="grid flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
-          <div className="space-y-3 lg:col-span-5">
-            <section className="rounded-xl border border-slate-800 bg-slate-900 p-3">
-              <div className="mb-2.5 flex items-center justify-between">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-200">
-                  <Cpu className="h-3.5 w-3.5 text-emerald-400" />
-                  Transport Connectors
-                </h2>
-                <span className="text-[11px] text-slate-400">API / MCP / Browser</span>
-              </div>
-              <div className="space-y-2">
+        <div className="grid flex-1 grid-cols-1 gap-2.5 lg:grid-cols-12">
+          <div className="space-y-2.5 lg:col-span-5">
+            <section className="rounded-xl border border-slate-200 bg-white p-3">
+              <h2 className="mb-2 text-xs font-bold text-slate-800">Connectors</h2>
+              <div className="space-y-1.5">
                 {nodes.map((n) => (
                   <div
                     key={n.id}
-                    className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/80 p-2.5"
+                    className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            n.enabled ? "bg-emerald-400" : "bg-slate-600"
-                          }`}
-                        />
-                        <span className="text-xs font-bold text-white">{n.name}</span>
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-mono text-cyan-300">
-                          {n.transport}
-                        </span>
-                      </div>
-                      <div className="mt-1 truncate font-mono text-[10px] text-slate-400">
-                        {n.endpointHint} · {n.successRate} ok
-                      </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          n.enabled ? "bg-emerald-500" : "bg-slate-300"
+                        }`}
+                      />
+                      <span className="text-xs font-semibold text-slate-900">{n.name}</span>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                        {n.transport}
+                      </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => void toggleNode(n)}
                       className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold ${
                         n.enabled
-                          ? "bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                          : "bg-slate-800 text-slate-400 hover:text-white"
+                          ? "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
                       }`}
                     >
                       {n.enabled ? (
                         <>
-                          <Pause className="h-3 w-3" /> Pause
+                          <Pause className="h-3 w-3" /> Active
                         </>
                       ) : (
                         <>
-                          <Play className="h-3 w-3" /> Enable
+                          <Play className="h-3 w-3" /> Paused
                         </>
                       )}
                     </button>
@@ -264,95 +226,99 @@ export function AgentWorkspace({
               </div>
             </section>
 
-            <section className="rounded-xl border border-slate-800 bg-slate-900 p-3">
-              <div className="mb-2.5 flex items-center justify-between">
-                <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-200">
-                  <Activity className="h-3.5 w-3.5 text-cyan-400" />
-                  Execution Playbooks & HITL Threshold
+            <section className="rounded-xl border border-slate-200 bg-white p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <Activity className="h-3.5 w-3.5 text-emerald-600" />
+                  Run Queue
                 </h2>
+                <span className="text-[11px] font-semibold tabular-nums text-slate-500">
+                  Min {riskThreshold}%
+                </span>
               </div>
               <div className="space-y-1.5">
-                {PLAYBOOKS.map((pb) => (
+                {TASKS.map((pb) => (
                   <button
                     key={pb.id}
                     type="button"
-                    onClick={() => setActivePlaybook(pb.id)}
-                    className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs ${
-                      activePlaybook === pb.id
-                        ? "border-emerald-500/60 bg-emerald-500/10 text-white"
-                        : "border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700"
+                    onClick={() => setActiveTask(pb.id)}
+                    className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs ${
+                      activeTask === pb.id
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                     }`}
                   >
-                    <div>
-                      <div className="font-semibold">{pb.title}</div>
-                      <div className="text-[10px] text-slate-400">{pb.channel}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-mono text-[11px] text-emerald-400">{pb.rate}</div>
-                      <div className="text-[10px] text-slate-400">
-                        {pb.zeroHitl ? "0-HITL" : "HITL Check"}
-                      </div>
-                    </div>
+                    <span className="font-semibold">{pb.title}</span>
+                    <span className="text-[11px] opacity-80">{pb.rate}</span>
                   </button>
                 ))}
               </div>
 
-              <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-300">
-                  <span>Auto-Approve Confidence Threshold</span>
-                  <span className="font-mono font-bold text-emerald-400">{riskThreshold}%</span>
-                </div>
-                <input
-                  type="range"
-                  min={75}
-                  max={99}
-                  value={riskThreshold}
-                  onChange={(e) => setRiskThreshold(Number(e.target.value))}
-                  className="mt-1.5 w-full accent-emerald-400"
-                />
-              </div>
+              <input
+                type="range"
+                aria-label="Confidence threshold"
+                min={75}
+                max={99}
+                value={riskThreshold}
+                onChange={(e) => setRiskThreshold(Number(e.target.value))}
+                className="mt-3 w-full accent-slate-900"
+              />
 
               <button
                 type="button"
                 disabled={running}
                 onClick={() => void runCycle()}
-                className="mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+                className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 {running ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <Play className="h-3.5 w-3.5" />
                 )}
-                {running ? "Running HTTP + QA Sweep..." : "Dispatch Autonomous Cycle"}
+                {running ? "Running..." : "Run Now"}
               </button>
             </section>
           </div>
 
-          <section className="flex flex-col rounded-xl border border-slate-800 bg-slate-900 p-3 lg:col-span-7">
-            <div className="mb-2 flex items-center justify-between border-b border-slate-800 pb-2">
-              <h2 className="flex items-center gap-1.5 font-mono text-xs font-bold text-emerald-400">
-                <Terminal className="h-3.5 w-3.5" />
-                live-agent-stream.log (PostgreSQL)
-              </h2>
+          <section className="flex flex-col rounded-xl border border-slate-200 bg-white p-3 lg:col-span-7">
+            <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
+              <h2 className="text-xs font-bold text-slate-800">Recent Activity</h2>
               <button
                 type="button"
-                onClick={() => void clearConsole()}
-                className="rounded border border-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-300 hover:bg-slate-800"
+                onClick={() => void clearActivity()}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
               >
-                Clear Console
+                <Trash2 className="h-3 w-3" />
+                Clear
               </button>
             </div>
-            <div className="flex-1 rounded-lg border border-slate-800 bg-black/70 p-3 font-mono text-[11px] leading-6 text-slate-300">
+            <div className="divide-y divide-slate-100">
               {logs.map((row) => {
-                const ts = new Date(row.createdAt).toTimeString().slice(0, 8);
+                const ts = new Date(row.createdAt).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                });
                 return (
                   <div
                     key={row.id}
-                    className={
-                      row.level === "ok" ? "text-emerald-300" : "text-cyan-200"
-                    }
+                    className="flex items-center justify-between gap-2 py-2 text-xs"
                   >
-                    [{ts}] [{row.mode}] {row.message}
+                    <div className="flex min-w-0 items-center gap-2">
+                      <CheckCircle2
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          row.level === "ok" ? "text-emerald-600" : "text-slate-400"
+                        }`}
+                      />
+                      <span className="truncate font-medium text-slate-800">
+                        {row.playbook}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2 text-[11px] text-slate-500 tabular-nums">
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">
+                        {row.level === "ok" ? "Done" : "Queued"}
+                      </span>
+                      <span>{ts}</span>
+                    </div>
                   </div>
                 );
               })}

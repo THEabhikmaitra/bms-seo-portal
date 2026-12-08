@@ -11,7 +11,6 @@ import {
   Plus,
   Search,
   Send,
-  ShieldAlert,
   Sparkles,
   UserCheck,
 } from "lucide-react";
@@ -38,19 +37,19 @@ export interface OutreachProspectRow {
 
 const STAGE_META: Record<OutreachStage, { label: string; badge: string }> = {
   hitl_review: {
-    label: "HITL Approval",
+    label: "Review",
     badge: "border-amber-200 bg-amber-50 text-amber-800",
   },
   queued: {
-    label: "Queued Send",
+    label: "Queued",
     badge: "border-blue-200 bg-blue-50 text-blue-700",
   },
   replied: {
-    label: "Prospect Replied",
+    label: "Replied",
     badge: "border-violet-200 bg-violet-50 text-violet-700",
   },
   placed: {
-    label: "Link Placed",
+    label: "Placed",
     badge: "border-emerald-200 bg-emerald-50 text-emerald-700",
   },
 };
@@ -129,17 +128,16 @@ export function OutreachWorkspace({
       });
       const data = (await res.json()) as {
         prospect?: OutreachProspectRow;
-        deliveryNote?: string;
         error?: string;
       };
       if (!res.ok || !data.prospect) {
-        setNotice(data.error || "Update failed");
+        setNotice(data.error || "Failed");
         return;
       }
       setProspects((prev) =>
         prev.map((p) => (p.id === data.prospect!.id ? data.prospect! : p))
       );
-      if (data.deliveryNote) setNotice(data.deliveryNote);
+      setNotice(dispatchEmail ? (smtpConfigured ? "Sent" : "Queued") : "Saved");
     } finally {
       setBusy(false);
     }
@@ -148,7 +146,7 @@ export function OutreachWorkspace({
   function regenerateDraft() {
     if (!active) return;
     updateLocalDraft({
-      draftBody: `Hi ${active.contactName.split(" ")[0]},\n\nLoved the editorial depth on ${active.domain}. We updated our benchmark research around "${active.anchorText}" (${active.targetUrl}) with verified 2026 metrics.\n\nIf you would like the concise summary table for your readers, I can send it right over.\n\nCheers,\n${user.displayName}`,
+      draftBody: `Hi ${active.contactName.split(" ")[0]},\n\nReached out regarding "${active.anchorText}" (${active.targetUrl}) for ${active.domain}.\n\nBest,\n${user.displayName}`,
     });
   }
 
@@ -171,7 +169,7 @@ export function OutreachWorkspace({
         error?: string;
       };
       if (!res.ok || !data.prospect) {
-        setNotice(data.error || "Failed to add prospect");
+        setNotice(data.error || "Failed");
         return;
       }
       setProspects((prev) => [data.prospect!, ...prev]);
@@ -180,7 +178,6 @@ export function OutreachWorkspace({
       setNewDomain("");
       setNewEmail("");
       setShowAdd(false);
-      setNotice(`Added ${data.prospect.domain} to HITL queue.`);
     } finally {
       setBusy(false);
     }
@@ -192,22 +189,24 @@ export function OutreachWorkspace({
         user={user}
         moduleName="Outreach"
         badgeClassName="border-amber-200 bg-amber-50 text-amber-800"
-        subtitle={`AI-assisted email link acquisition + HITL gate · SMTP: ${
-          smtpConfigured ? "Connected" : "DB Queue Only"
-        }`}
         rightSlot={
           <div className="flex items-center gap-1.5">
+            {notice && (
+              <span className="rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+                {notice}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setAutoFollowUp((v) => !v)}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors ${
+              className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold ${
                 autoFollowUp
                   ? "border-emerald-300 bg-emerald-50 text-emerald-800"
                   : "border-amber-200 bg-amber-50 text-amber-800"
               }`}
             >
               <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{autoFollowUp ? "Follow-ups: Auto" : "Gate: Full HITL"}</span>
+              <span>{autoFollowUp ? "Auto" : "HITL"}</span>
             </button>
             <button
               type="button"
@@ -215,58 +214,51 @@ export function OutreachWorkspace({
               className="inline-flex h-7 items-center gap-1 rounded-md bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>New Prospect</span>
+              <span>Add</span>
             </button>
           </div>
         }
       />
 
-      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-2.5 p-2.5">
-        {notice && (
-          <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-900">
-            {notice}
-          </div>
-        )}
-
+      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-2 p-2.5">
         {showAdd && (
           <form
             onSubmit={handleAddProspect}
-            className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-white p-2.5 shadow-2xs"
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-white p-2 shadow-2xs"
           >
             <input
               required
               value={newDomain}
               onChange={(e) => setNewDomain(e.target.value)}
-              placeholder="Target publisher domain (e.g. techradar.example)"
-              className="h-8 min-w-[220px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs outline-none focus:border-slate-400"
+              placeholder="Domain"
+              className="h-8 min-w-[180px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs outline-none focus:border-slate-400"
             />
             <input
               required
               type="email"
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
-              placeholder="Editor email (e.g. editor@domain.com)"
-              className="h-8 min-w-[220px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs outline-none focus:border-slate-400"
+              placeholder="Email"
+              className="h-8 min-w-[200px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs outline-none focus:border-slate-400"
             />
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-600 px-3 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Save AI Draft
+              Create
             </button>
           </form>
         )}
 
-        {/* Stage Summary Strip */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {(
             [
-              ["hitl_review", "HITL Approval", Clock],
-              ["queued", "Queued Send", Send],
-              ["replied", "Replied Inbox", Inbox],
-              ["placed", "Live Placements", CheckCircle2],
+              ["hitl_review", "Review", Clock],
+              ["queued", "Queued", Send],
+              ["replied", "Replied", Inbox],
+              ["placed", "Placed", CheckCircle2],
             ] as const
           ).map(([key, label, Icon]) => {
             const selected = stageFilter === key;
@@ -275,16 +267,16 @@ export function OutreachWorkspace({
                 key={key}
                 type="button"
                 onClick={() => setStageFilter(key)}
-                className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
+                className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors ${
                   selected
                     ? "border-slate-900 bg-slate-900 text-white"
                     : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="text-xs font-semibold">{label}</span>
-                </div>
+                <span className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  {label}
+                </span>
                 <span className="tabular-nums text-sm font-bold">{counts[key]}</span>
               </button>
             );
@@ -292,19 +284,18 @@ export function OutreachWorkspace({
           <button
             type="button"
             onClick={() => setStageFilter("all")}
-            className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
+            className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors ${
               stageFilter === "all"
                 ? "border-slate-900 bg-slate-900 text-white"
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             }`}
           >
-            <span className="text-xs font-semibold">All Campaigns</span>
+            <span className="text-xs font-semibold">All</span>
             <span className="tabular-nums text-sm font-bold">{prospects.length}</span>
           </button>
         </div>
 
-        {/* 3-Pane Split Email CRM */}
-        <div className="grid flex-1 grid-cols-1 gap-2.5 lg:grid-cols-12">
+        <div className="grid flex-1 grid-cols-1 gap-2 lg:grid-cols-12">
           <section className="flex flex-col rounded-xl border border-slate-200 bg-white lg:col-span-4">
             <div className="border-b border-slate-100 p-2">
               <div className="relative">
@@ -312,7 +303,7 @@ export function OutreachWorkspace({
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Filter domains, editors, anchors..."
+                  placeholder="Search..."
                   className="h-7.5 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 text-xs outline-none focus:border-slate-400 focus:bg-white"
                 />
               </div>
@@ -343,7 +334,6 @@ export function OutreachWorkspace({
                       DR {p.dr} · {p.traffic}
                     </span>
                   </div>
-                  <div className="truncate text-[11px] text-slate-600">{p.subject}</div>
                 </button>
               ))}
             </div>
@@ -356,27 +346,23 @@ export function OutreachWorkspace({
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h2 className="text-sm font-bold text-slate-900">{active.domain}</h2>
-                      <p className="text-[11px] text-slate-500">
-                        {active.contactName} &lt;{active.contactEmail}&gt;
-                      </p>
+                      <p className="text-[11px] text-slate-500">{active.contactEmail}</p>
                     </div>
-                    <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold tabular-nums text-slate-700">
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700">
                       DR {active.dr}
                     </span>
                   </div>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-lg border border-slate-100 bg-slate-50 p-2 text-[11px]">
-                    <div>
-                      <span className="text-slate-400">Target:</span>{" "}
-                      <span className="font-mono text-slate-700">{active.targetUrl}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400">Anchor:</span>{" "}
-                      <span className="font-semibold text-slate-800">{active.anchorText}</span>
-                    </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
+                      {active.targetUrl}
+                    </span>
+                    <span className="rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
+                      {active.anchorText}
+                    </span>
                   </div>
                 </div>
 
-                <div className="flex-1 space-y-2.5 p-3">
+                <div className="flex-1 space-y-2 p-3">
                   {active.thread.map((msg, i) => (
                     <div
                       key={i}
@@ -388,13 +374,13 @@ export function OutreachWorkspace({
                           : "border-slate-200 bg-slate-50"
                       }`}
                     >
-                      <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase text-slate-500">
+                      <div className="mb-1 flex items-center justify-between text-[10px] font-semibold text-slate-500">
                         <span>
                           {msg.sender === "prospect"
                             ? active.contactName
                             : msg.sender === "human"
-                            ? "HITL Operator"
-                            : "AI Outreach Agent"}
+                            ? "Approved"
+                            : "Draft"}
                         </span>
                         <span>{msg.at}</span>
                       </div>
@@ -410,48 +396,28 @@ export function OutreachWorkspace({
             {active && (
               <>
                 <div className="flex items-center justify-between border-b border-slate-100 p-3">
-                  <div className="flex items-center gap-1.5">
-                    <Sparkles className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                    <h2 className="text-xs font-bold uppercase tracking-wide text-slate-800">
-                      AI Draft & HITL Gate
-                    </h2>
-                  </div>
-                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                    {active.aiConfidence}% match
+                  <span className="text-xs font-bold text-slate-800">Email Draft</span>
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    {active.aiConfidence}%
                   </span>
                 </div>
 
                 <div className="flex flex-1 flex-col gap-2.5 p-3">
-                  <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
-                      Email Subject
-                    </label>
-                    <input
-                      value={active.subject}
-                      onChange={(e) => updateLocalDraft({ subject: e.target.value })}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-slate-400"
-                    />
-                  </div>
-                  <div className="flex flex-1 flex-col">
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">
-                      Pitch Body (Persisted in PostgreSQL)
-                    </label>
-                    <textarea
-                      rows={8}
-                      value={active.draftBody}
-                      onChange={(e) => updateLocalDraft({ draftBody: e.target.value })}
-                      className="w-full flex-1 resize-none rounded-lg border border-slate-200 p-2.5 text-xs leading-relaxed text-slate-700 outline-none focus:border-slate-400"
-                    />
-                  </div>
+                  <input
+                    aria-label="Subject"
+                    value={active.subject}
+                    onChange={(e) => updateLocalDraft({ subject: e.target.value })}
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-slate-400"
+                  />
+                  <textarea
+                    aria-label="Message body"
+                    rows={9}
+                    value={active.draftBody}
+                    onChange={(e) => updateLocalDraft({ draftBody: e.target.value })}
+                    className="w-full flex-1 resize-none rounded-lg border border-slate-200 p-2.5 text-xs leading-relaxed text-slate-700 outline-none focus:border-slate-400"
+                  />
 
-                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-2 text-[11px] text-amber-900">
-                    <ShieldAlert className="mr-1 inline h-3.5 w-3.5 text-amber-600" />
-                    {smtpConfigured
-                      ? "Approving sends immediately via configured SMTP relay."
-                      : "Approving queues in DB; configure SMTP in /admin for live dispatch."}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       disabled={busy}
@@ -459,7 +425,7 @@ export function OutreachWorkspace({
                       className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                     >
                       <MailCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{smtpConfigured ? "Approve & Send" : "Approve & Queue"}</span>
+                      <span>{smtpConfigured ? "Send" : "Approve"}</span>
                     </button>
                     <button
                       type="button"
@@ -468,7 +434,7 @@ export function OutreachWorkspace({
                       className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                     >
                       <Sparkles className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                      <span>Regenerate</span>
+                      <span>Rewrite</span>
                     </button>
                     <button
                       type="button"
@@ -477,7 +443,7 @@ export function OutreachWorkspace({
                       className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Mark Placed</span>
+                      <span>Placed</span>
                     </button>
                     <button
                       type="button"
@@ -486,7 +452,7 @@ export function OutreachWorkspace({
                       className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                     >
                       <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Save Draft</span>
+                      <span>Save</span>
                     </button>
                   </div>
                 </div>

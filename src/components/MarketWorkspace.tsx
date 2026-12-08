@@ -7,10 +7,7 @@ import {
   Loader2,
   Plus,
   Search,
-  ShieldCheck,
   ShoppingBag,
-  SlidersHorizontal,
-  Store,
   Trash2,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
@@ -54,12 +51,12 @@ export function MarketWorkspace({
   const [minDr, setMinDr] = useState(40);
   const [cart, setCart] = useState<MarketListingRow[]>([]);
   const [targetUrl, setTargetUrl] = useState("https://zelmu.com/platform");
-  const [anchor, setAnchor] = useState("cloud telemetry platform");
+  const [anchor, setAnchor] = useState("cloud telemetry");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [newDomain, setNewDomain] = useState("");
-  const [newCategory, setNewCategory] = useState("SaaS & Cloud");
+  const [newCategory, setNewCategory] = useState("SaaS");
   const [newPrice, setNewPrice] = useState("220");
 
   const listings = useMemo(() => {
@@ -93,7 +90,7 @@ export function MarketWorkspace({
           action: "checkout",
           listingIds: cart.map((c) => c.id),
           targetUrl: targetUrl.trim() || "https://zelmu.com",
-          anchor: anchor.trim() || "brand resource",
+          anchor: anchor.trim() || "resource",
         }),
       });
       const data = (await res.json()) as {
@@ -103,7 +100,7 @@ export function MarketWorkspace({
       if (res.ok && data.orders) {
         setOrders((prev) => [...data.orders!, ...prev]);
         setCart([]);
-        setNotice(`Created ${data.orders.length} escrow order(s) in PostgreSQL.`);
+        setNotice("Ordered");
       } else if (data.error) {
         setNotice(data.error);
       }
@@ -156,7 +153,6 @@ export function MarketWorkspace({
       setListingsState((prev) => [data.listing!, ...prev]);
       setNewDomain("");
       setShowAdd(false);
-      setNotice(`Published ${data.listing.domain} ($${data.listing.priceUsd}).`);
     } else if (data.error) {
       setNotice(data.error);
     }
@@ -168,13 +164,17 @@ export function MarketWorkspace({
         user={user}
         moduleName="Market"
         badgeClassName="border-emerald-200 bg-emerald-50 text-emerald-700"
-        subtitle="Vetted publisher backlink marketplace with server-priced escrow checkout"
         rightSlot={
           <div className="flex items-center gap-1.5">
-            <span className="inline-flex h-7 items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-bold text-emerald-800">
+            {notice && (
+              <span className="rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+                {notice}
+              </span>
+            )}
+            <span className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-800">
               <ShoppingBag className="h-3.5 w-3.5" />
               <span>
-                Brief: {cart.length} (${cartTotal})
+                {cart.length} (${cartTotal})
               </span>
             </span>
             {user.role === "admin" && (
@@ -184,37 +184,31 @@ export function MarketWorkspace({
                 className="inline-flex h-7 items-center gap-1 rounded-md bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Add Slot</span>
+                <span>Add</span>
               </button>
             )}
           </div>
         }
       />
 
-      <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-12">
-        {notice && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-900 lg:col-span-12">
-            {notice}
-          </div>
-        )}
-
+      <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-2.5 p-2.5 lg:grid-cols-12">
         {showAdd && user.role === "admin" && (
           <form
             onSubmit={handlePublishListing}
-            className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-white p-2.5 shadow-2xs lg:col-span-12"
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-white p-2 shadow-2xs lg:col-span-12"
           >
             <input
               required
               value={newDomain}
               onChange={(e) => setNewDomain(e.target.value)}
-              placeholder="Publisher domain (e.g. cloudnews.example)"
+              placeholder="Domain"
               className="h-8 min-w-[200px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
             />
             <input
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
-              placeholder="Category"
-              className="h-8 w-44 rounded-lg border border-slate-200 px-2.5 text-xs"
+              placeholder="Niche"
+              className="h-8 w-40 rounded-lg border border-slate-200 px-2.5 text-xs"
             />
             <input
               type="number"
@@ -229,52 +223,42 @@ export function MarketWorkspace({
               type="submit"
               className="h-8 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
             >
-              Publish Listing
+              Publish
             </button>
           </form>
         )}
 
-        <aside className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs lg:col-span-3">
-          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-800">
-            <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-600" />
-            <span>Marketplace Filters</span>
-          </div>
-
+        <aside className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs lg:col-span-3">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search publisher or niche..."
+              placeholder="Search..."
               className="h-8 w-full rounded-lg border border-slate-200 pl-8 pr-2.5 text-xs outline-none focus:border-slate-400"
             />
           </div>
 
-          <div>
-            <div className="mb-1.5 text-[11px] font-semibold text-slate-600">
-              Placement Type
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(["All", "Guest Post", "Niche Edit", "Digital PR"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setPlacement(t)}
-                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
-                    placement === t
-                      ? "border-emerald-600 bg-emerald-600 text-white"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(["All", "Guest Post", "Niche Edit", "Digital PR"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setPlacement(t)}
+                className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                  placement === t
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
           </div>
 
           <div>
             <div className="mb-1 flex justify-between text-[11px] font-semibold text-slate-600">
-              <span>Max Price</span>
+              <span>Max</span>
               <span className="tabular-nums text-emerald-700">${maxPrice}</span>
             </div>
             <input
@@ -290,8 +274,8 @@ export function MarketWorkspace({
 
           <div>
             <div className="mb-1 flex justify-between text-[11px] font-semibold text-slate-600">
-              <span>Min Domain Rating</span>
-              <span className="tabular-nums text-slate-800">DR {minDr}+</span>
+              <span>DR</span>
+              <span className="tabular-nums text-slate-800">{minDr}+</span>
             </div>
             <input
               type="range"
@@ -303,25 +287,25 @@ export function MarketWorkspace({
             />
           </div>
 
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-emerald-900">
-              <CreditCard className="h-3.5 w-3.5" />
-              <span>Brief & Escrow Checkout</span>
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+              <CreditCard className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Checkout</span>
             </div>
             <div className="space-y-1.5">
               <input
                 value={targetUrl}
                 onChange={(e) => setTargetUrl(e.target.value)}
-                aria-label="Target destination URL"
-                placeholder="Destination URL"
-                className="h-7 w-full rounded border border-emerald-200 bg-white px-2 text-[11px]"
+                aria-label="Target URL"
+                placeholder="URL"
+                className="h-7 w-full rounded border border-slate-200 bg-white px-2 text-[11px]"
               />
               <input
                 value={anchor}
                 onChange={(e) => setAnchor(e.target.value)}
-                aria-label="Anchor text"
-                placeholder="Preferred anchor text"
-                className="h-7 w-full rounded border border-emerald-200 bg-white px-2 text-[11px]"
+                aria-label="Anchor"
+                placeholder="Anchor"
+                className="h-7 w-full rounded border border-slate-200 bg-white px-2 text-[11px]"
               />
             </div>
 
@@ -358,7 +342,7 @@ export function MarketWorkspace({
               className="mt-2.5 inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Hold in Escrow (${cartTotal})
+              Place Order (${cartTotal})
             </button>
           </div>
         </aside>
@@ -370,67 +354,49 @@ export function MarketWorkspace({
               return (
                 <article
                   key={item.id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs transition-shadow hover:shadow-sm"
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3 shadow-2xs"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                          <Store className="h-3 w-3 text-emerald-600" />
-                          {item.placement}
-                        </span>
-                        <h3 className="mt-1.5 text-sm font-bold text-slate-900">
-                          {item.domain}
-                        </h3>
-                        <p className="text-[11px] text-slate-500">{item.category}</p>
-                      </div>
-                      <span className="rounded-lg bg-emerald-50 px-2 py-1 text-sm font-extrabold tabular-nums text-emerald-700">
-                        ${item.priceUsd}
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                        {item.placement}
                       </span>
+                      <h3 className="mt-1 text-sm font-bold text-slate-900">
+                        {item.domain}
+                      </h3>
+                      <p className="text-[11px] text-slate-500">{item.category}</p>
                     </div>
-
-                    <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-lg bg-slate-50 p-2 text-center text-[11px]">
-                      <div>
-                        <div className="text-slate-400">DR</div>
-                        <div className="font-bold text-slate-800">{item.dr}</div>
-                      </div>
-                      <div>
-                        <div className="text-slate-400">Traffic</div>
-                        <div className="font-bold text-slate-800">{item.traffic}</div>
-                      </div>
-                      <div>
-                        <div className="text-slate-400">TAT</div>
-                        <div className="font-bold text-slate-800">{item.tatDays}d</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
-                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                      {item.dofollow ? "DoFollow · 90d Warranty" : "Editorial"}
+                    <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-sm font-bold tabular-nums text-emerald-700">
+                      ${item.priceUsd}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => addToCart(item)}
-                      className={`h-7 rounded-lg px-3 text-[11px] font-semibold ${
-                        inCart
-                          ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
-                          : "bg-slate-900 text-white hover:bg-slate-800"
-                      }`}
-                    >
-                      {inCart ? "In Brief ✓" : "Select Slot"}
-                    </button>
                   </div>
+
+                  <div className="mt-2.5 flex items-center justify-between text-xs text-slate-600 tabular-nums">
+                    <span>DR {item.dr}</span>
+                    <span>{item.traffic}</span>
+                    <span>{item.tatDays}d</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => addToCart(item)}
+                    className={`mt-2.5 h-7 w-full rounded-lg text-[11px] font-semibold ${
+                      inCart
+                        ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : "bg-slate-900 text-white hover:bg-slate-800"
+                    }`}
+                  >
+                    {inCart ? "Selected ✓" : "Select"}
+                  </button>
                 </article>
               );
             })}
           </div>
 
-          <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
-            <h2 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-700">
+          <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+            <h2 className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-800">
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              Active Marketplace Escrow Orders ({orders.length})
+              Orders ({orders.length})
             </h2>
             <div className="divide-y divide-slate-100">
               {orders.map((ord) => (
@@ -438,15 +404,9 @@ export function MarketWorkspace({
                   key={ord.id}
                   className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
                 >
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-slate-900">{ord.domain}</span>
-                    <span className="mx-2 text-slate-300">·</span>
-                    <span className="font-mono text-[11px] text-slate-600">
-                      {ord.targetUrl}
-                    </span>
-                    <span className="ml-2 text-[11px] text-slate-500">
-                      (&quot;{ord.anchor}&quot;)
-                    </span>
+                    <span className="text-[11px] text-slate-500">{ord.targetUrl}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold tabular-nums text-slate-800">
@@ -461,7 +421,7 @@ export function MarketWorkspace({
                         onClick={() => void advanceOrderStatus(ord)}
                         className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
                       >
-                        Advance
+                        Next
                       </button>
                     )}
                   </div>
