@@ -385,11 +385,51 @@ export const targets = pgTable(
   ]
 );
 
+export const outreachMailboxes = pgTable(
+  "outreach_mailboxes",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    label: varchar("label", { length: 80 }).notNull(),
+    provider: varchar("provider", { length: 24 }).notNull().default("custom"),
+    email: varchar("email", { length: 255 }).notNull(),
+    fromName: varchar("from_name", { length: 120 }).notNull(),
+    smtpHost: varchar("smtp_host", { length: 255 }).notNull(),
+    smtpPort: integer("smtp_port").notNull().default(465),
+    smtpSecure: boolean("smtp_secure").notNull().default(true),
+    imapHost: varchar("imap_host", { length: 255 }).notNull(),
+    imapPort: integer("imap_port").notNull().default(993),
+    imapSecure: boolean("imap_secure").notNull().default(true),
+    username: varchar("username", { length: 255 }).notNull(),
+    encryptedPassword: text("encrypted_password").notNull(),
+    dailyLimit: integer("daily_limit").notNull().default(30),
+    sentToday: integer("sent_today").notNull().default(0),
+    sentDate: varchar("sent_date", { length: 10 }),
+    status: varchar("status", { length: 24 }).notNull().default("connected"),
+    lastError: varchar("last_error", { length: 255 }),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    isDefault: boolean("is_default").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_outreach_mailboxes_user").on(table.userId, table.status),
+  ]
+);
+
 export const outreachProspects = pgTable(
   "outreach_prospects",
   {
     id: serial("id").primaryKey(),
     userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    mailboxId: integer("mailbox_id").references(() => outreachMailboxes.id, {
+      onDelete: "set null",
+    }),
+    projectId: integer("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
     domain: varchar("domain", { length: 255 }).notNull(),
     contactName: varchar("contact_name", { length: 120 }).notNull(),
     contactEmail: varchar("contact_email", { length: 255 }).notNull(),
@@ -405,6 +445,8 @@ export const outreachProspects = pgTable(
       .$type<Array<{ sender: "ai" | "prospect" | "human"; at: string; text: string }>>()
       .notNull(),
     smtpMessageId: varchar("smtp_message_id", { length: 255 }),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+    followUpCount: integer("follow_up_count").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

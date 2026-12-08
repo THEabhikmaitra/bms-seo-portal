@@ -45,7 +45,7 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  serverExternalPackages: ["pg", "bcryptjs", "exceljs", "jspdf", "jspdf-autotable"],
+  serverExternalPackages: ["pg", "bcryptjs", "exceljs", "jspdf", "jspdf-autotable", "imapflow"],
   async headers() {
     return [
       {

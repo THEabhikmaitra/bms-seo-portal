@@ -6,9 +6,11 @@ import {
   Clock,
   Inbox,
   Loader2,
+  Mail,
   MailCheck,
   PauseCircle,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Sparkles,
@@ -16,11 +18,16 @@ import {
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import { ModuleHeader } from "./ModuleHeader";
+import {
+  OutreachMailboxesModal,
+  type OutreachMailboxRow,
+} from "./OutreachMailboxesModal";
 
 export type OutreachStage = "hitl_review" | "queued" | "replied" | "placed";
 
 export interface OutreachProspectRow {
   id: number;
+  mailboxId?: number | null;
   domain: string;
   contactName: string;
   contactEmail: string;
@@ -57,22 +64,32 @@ const STAGE_META: Record<OutreachStage, { label: string; badge: string }> = {
 export function OutreachWorkspace({
   user,
   initialProspects,
+  initialMailboxes,
   smtpConfigured,
 }: {
   user: SessionUser;
   initialProspects: OutreachProspectRow[];
+  initialMailboxes: OutreachMailboxRow[];
   smtpConfigured: boolean;
 }) {
   const [prospects, setProspects] = useState<OutreachProspectRow[]>(initialProspects);
+  const [mailboxes, setMailboxes] = useState<OutreachMailboxRow[]>(initialMailboxes);
+  const [mailboxesOpen, setMailboxesOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [stageFilter, setStageFilter] = useState<"all" | OutreachStage>("hitl_review");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number>(initialProspects[0]?.id ?? 0);
+  const [selectedMailboxId, setSelectedMailboxId] = useState<number | "">(
+    initialMailboxes.find((m) => m.isDefault)?.id ?? initialMailboxes[0]?.id ?? ""
+  );
   const [autoFollowUp, setAutoFollowUp] = useState(false);
   const [newDomain, setNewDomain] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const canSendLive = mailboxes.some((m) => m.status === "connected") || smtpConfigured;
 
   const counts = useMemo(() => {
     const map: Record<OutreachStage, number> = {
@@ -115,6 +132,10 @@ export function OutreachWorkspace({
     setBusy(true);
     setNotice(null);
     try {
+      const boxId =
+        typeof selectedMailboxId === "number"
+          ? selectedMailboxId
+          : active.mailboxId ?? undefined;
       const res = await fetch("/api/modules/outreach", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -123,6 +144,7 @@ export function OutreachWorkspace({
           subject: active.subject,
           draftBody: active.draftBody,
           stage: targetStage,
+          mailboxId: boxId,
           dispatchEmail,
         }),
       });
@@ -137,9 +159,47 @@ export function OutreachWorkspace({
       setProspects((prev) =>
         prev.map((p) => (p.id === data.prospect!.id ? data.prospect! : p))
       );
-      setNotice(dispatchEmail ? (smtpConfigured ? "Sent" : "Queued") : "Saved");
+      if (dispatchEmail) {
+        const refreshed = await fetch("/api/modules/outreach/mailboxes");
+        if (refreshed.ok) {
+          const mb = (await refreshed.json()) as { mailboxes: OutreachMailboxRow[] };
+          setMailboxes(mb.mailboxes);
+        }
+      }
+      setNotice(dispatchEmail ? (canSendLive ? "Sent" : "Queued") : "Saved");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function syncReplies() {
+    if (syncing) return;
+    setSyncing(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/outreach/mailboxes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "sync" }),
+      });
+      const data = (await res.json()) as {
+        matchedReplies?: number;
+        mailboxes?: OutreachMailboxRow[];
+        errors?: string[];
+      };
+      if (data.mailboxes) setMailboxes(data.mailboxes);
+      const listRes = await fetch("/api/modules/outreach");
+      if (listRes.ok) {
+        const listData = (await listRes.json()) as { prospects: OutreachProspectRow[] };
+        setProspects(listData.prospects);
+      }
+      setNotice(
+        data.errors?.length
+          ? data.errors[0]
+          : `${data.matchedReplies ?? 0} new`
+      );
+    } finally {
+      setSyncing(false);
     }
   }
 
@@ -162,6 +222,7 @@ export function OutreachWorkspace({
         body: JSON.stringify({
           domain: newDomain.trim(),
           contactEmail: newEmail.trim(),
+          mailboxId: typeof selectedMailboxId === "number" ? selectedMailboxId : null,
         }),
       });
       const data = (await res.json()) as {
@@ -195,6 +256,29 @@ export function OutreachWorkspace({
               <span className="rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
                 {notice}
               </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setMailboxesOpen(true)}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Mail className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+              <span>Emails ({mailboxes.length})</span>
+            </button>
+            {mailboxes.length > 0 && (
+              <button
+                type="button"
+                disabled={syncing}
+                onClick={() => void syncReplies()}
+                title="Sync Replies"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>Sync</span>
+              </button>
             )}
             <button
               type="button"
@@ -379,7 +463,7 @@ export function OutreachWorkspace({
                           {msg.sender === "prospect"
                             ? active.contactName
                             : msg.sender === "human"
-                            ? "Approved"
+                            ? "Sent / Note"
                             : "Draft"}
                         </span>
                         <span>{msg.at}</span>
@@ -396,10 +480,33 @@ export function OutreachWorkspace({
             {active && (
               <>
                 <div className="flex items-center justify-between border-b border-slate-100 p-3">
-                  <span className="text-xs font-bold text-slate-800">Email Draft</span>
-                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                    {active.aiConfidence}%
-                  </span>
+                  <span className="text-xs font-bold text-slate-800">Draft</span>
+                  {mailboxes.length > 0 ? (
+                    <select
+                      aria-label="Send from email"
+                      value={selectedMailboxId}
+                      onChange={(e) =>
+                        setSelectedMailboxId(
+                          e.target.value ? Number(e.target.value) : ""
+                        )
+                      }
+                      className="h-6 max-w-[200px] rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-medium text-slate-700"
+                    >
+                      {mailboxes.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.email} ({m.sentToday}/{m.dailyLimit})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setMailboxesOpen(true)}
+                      className="text-[11px] font-semibold text-amber-700 hover:underline"
+                    >
+                      + Connect Email
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex flex-1 flex-col gap-2.5 p-3">
@@ -425,7 +532,7 @@ export function OutreachWorkspace({
                       className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                     >
                       <MailCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{smtpConfigured ? "Send" : "Approve"}</span>
+                      <span>{canSendLive ? "Send" : "Approve"}</span>
                     </button>
                     <button
                       type="button"
@@ -461,6 +568,20 @@ export function OutreachWorkspace({
           </section>
         </div>
       </main>
+
+      <OutreachMailboxesModal
+        open={mailboxesOpen}
+        onClose={() => setMailboxesOpen(false)}
+        mailboxes={mailboxes}
+        onChanged={(next) => {
+          setMailboxes(next);
+          if (next.length > 0 && !next.some((m) => m.id === selectedMailboxId)) {
+            setSelectedMailboxId(next.find((m) => m.isDefault)?.id ?? next[0].id);
+          } else if (next.length === 0) {
+            setSelectedMailboxId("");
+          }
+        }}
+      />
     </div>
   );
 }

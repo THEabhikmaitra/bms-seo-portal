@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { outreachProspects } from "@/db/schema";
+import { outreachMailboxes, outreachProspects } from "@/db/schema";
 import { decryptSecret } from "@/lib/crypto";
+import { getTodayDateString } from "@/lib/dates";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
+import { sendViaMailbox } from "@/lib/outreach-mail";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getSystemSettings } from "@/lib/setup-state";
 import { sendGenericEmail } from "@/lib/two-factor";
@@ -19,6 +21,7 @@ const createProspectSchema = z.object({
   targetUrl: z.string().trim().min(1).max(500).default("/resources/seo-telemetry"),
   anchorText: z.string().trim().min(1).max(200).optional(),
   dr: z.coerce.number().int().min(1).max(100).default(60),
+  mailboxId: z.coerce.number().int().positive().nullable().optional(),
 });
 
 const patchProspectSchema = z.object({
@@ -26,6 +29,7 @@ const patchProspectSchema = z.object({
   subject: z.string().trim().min(1).max(255).optional(),
   draftBody: z.string().trim().min(1).max(8000).optional(),
   stage: z.enum(["hitl_review", "queued", "replied", "placed"]).optional(),
+  mailboxId: z.coerce.number().int().positive().nullable().optional(),
   dispatchEmail: z.boolean().optional(),
   note: z.string().trim().max(500).optional(),
 });
@@ -35,14 +39,37 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   await ensureModulesReady();
-  const [prospects, { settings }] = await Promise.all([
+  const today = getTodayDateString();
+  const [prospects, boxes, { settings }] = await Promise.all([
     db.select().from(outreachProspects).orderBy(desc(outreachProspects.updatedAt)),
+    db
+      .select()
+      .from(outreachMailboxes)
+      .where(eq(outreachMailboxes.userId, auth.user.id))
+      .orderBy(desc(outreachMailboxes.isDefault), desc(outreachMailboxes.id)),
     getSystemSettings(),
   ]);
 
   return NextResponse.json({
     prospects,
-    smtpConfigured: Boolean(settings?.smtpHost && settings?.smtpFrom),
+    mailboxes: boxes.map((b) => ({
+      id: b.id,
+      label: b.label,
+      provider: b.provider,
+      email: b.email,
+      fromName: b.fromName,
+      smtpHost: b.smtpHost,
+      smtpPort: b.smtpPort,
+      imapHost: b.imapHost,
+      imapPort: b.imapPort,
+      dailyLimit: b.dailyLimit,
+      sentToday: b.sentDate === today ? b.sentToday : 0,
+      status: b.status,
+      lastError: b.lastError,
+      lastSyncedAt: b.lastSyncedAt ? b.lastSyncedAt.toISOString() : null,
+      isDefault: b.isDefault,
+    })),
+    smtpConfigured: Boolean(settings?.smtpHost && settings?.smtpFrom) || boxes.length > 0,
   });
 }
 
@@ -65,7 +92,7 @@ export async function POST(request: Request) {
   const parsed = createProspectSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Invalid prospect payload", details: parsed.error.flatten() },
+      { error: "Check domain and email.", details: parsed.error.flatten() },
       { status: 400 }
     );
   }
@@ -79,6 +106,7 @@ export async function POST(request: Request) {
     .insert(outreachProspects)
     .values({
       userId: auth.user.id,
+      mailboxId: d.mailboxId ?? null,
       domain: cleanDomain,
       contactName,
       contactEmail: d.contactEmail,
@@ -88,13 +116,13 @@ export async function POST(request: Request) {
       anchorText: anchor,
       stage: "hitl_review",
       aiConfidence: 90,
-      subject: `Editorial data contribution for ${cleanDomain}`,
-      draftBody: `Hi ${contactName},\n\nPutting together a data-backed resource for ${cleanDomain} covering "${anchor}" (${d.targetUrl}).\n\nPlease review before approving dispatch.\n\nBest,\n${auth.user.displayName}`,
+      subject: `Editorial contribution for ${cleanDomain}`,
+      draftBody: `Hi ${contactName},\n\nPutting together a data resource for ${cleanDomain} covering "${anchor}" (${d.targetUrl}).\n\nBest,\n${auth.user.displayName}`,
       thread: [
         {
           sender: "ai",
           at: new Date().toLocaleTimeString(),
-          text: `Prospect added by @${auth.user.username}; AI draft awaiting HITL review.`,
+          text: `Added by ${auth.user.displayName}`,
         },
       ],
     })
@@ -121,10 +149,7 @@ export async function PATCH(request: Request) {
 
   const parsed = patchProspectSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Invalid outreach update", details: parsed.error.flatten() },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Invalid outreach update" }, { status: 400 });
   }
 
   const d = parsed.data;
@@ -140,41 +165,71 @@ export async function PATCH(request: Request) {
 
   const nextSubject = d.subject ?? existing.subject;
   const nextBody = d.draftBody ?? existing.draftBody;
-  const nextStage = d.stage ?? existing.stage;
+  let nextStage = d.stage ?? existing.stage;
+  const nextMailboxId = d.mailboxId !== undefined ? d.mailboxId : existing.mailboxId;
   const nextThread = Array.isArray(existing.thread) ? [...existing.thread] : [];
   let smtpMessageId = existing.smtpMessageId;
+  let lastSentAt = existing.lastSentAt;
   let deliveryNote = "";
 
   if (d.dispatchEmail) {
-    const { settings } = await getSystemSettings();
-    if (settings?.smtpHost && settings?.smtpFrom) {
+    const userBoxes = await db
+      .select()
+      .from(outreachMailboxes)
+      .where(eq(outreachMailboxes.userId, auth.user.id))
+      .orderBy(desc(outreachMailboxes.isDefault), desc(outreachMailboxes.id));
+
+    const chosenBox =
+      (nextMailboxId ? userBoxes.find((b) => b.id === nextMailboxId) : undefined) ??
+      userBoxes.find((b) => b.status === "connected");
+
+    if (chosenBox) {
       try {
-        const msgId = await sendGenericEmail(
-          {
-            host: settings.smtpHost,
-            port: settings.smtpPort ?? 587,
-            secure: Boolean(settings.smtpSecure),
-            user: settings.smtpUser,
-            pass: settings.smtpPass ? decryptSecret(settings.smtpPass) : null,
-            from: settings.smtpFrom,
-          },
-          existing.contactEmail,
-          nextSubject,
-          nextBody
-        );
-        smtpMessageId = msgId;
-        deliveryNote = `HITL approved & sent via SMTP by @${auth.user.username}${msgId ? ` (${msgId})` : ""}.`;
+        const res = await sendViaMailbox(chosenBox.id, auth.user.id, {
+          to: existing.contactEmail,
+          subject: nextSubject,
+          text: nextBody,
+          inReplyTo: existing.smtpMessageId,
+        });
+        smtpMessageId = res.messageId;
+        lastSentAt = new Date();
+        deliveryNote = `Sent from ${chosenBox.email} (${res.sentToday}/${res.dailyLimit})`;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "SMTP error";
-        deliveryNote = `HITL queued in DB by @${auth.user.username}; SMTP relay failed (${msg.slice(0, 120)}).`;
+        const msg = err instanceof Error ? err.message : "Send failed";
+        return NextResponse.json({ error: msg }, { status: 400 });
       }
     } else {
-      deliveryNote = `HITL approved & queued in PostgreSQL by @${auth.user.username} (configure SMTP in /admin for live send).`;
+      const { settings } = await getSystemSettings();
+      if (settings?.smtpHost && settings?.smtpFrom) {
+        try {
+          const msgId = await sendGenericEmail(
+            {
+              host: settings.smtpHost,
+              port: settings.smtpPort ?? 587,
+              secure: Boolean(settings.smtpSecure),
+              user: settings.smtpUser,
+              pass: settings.smtpPass ? decryptSecret(settings.smtpPass) : null,
+              from: settings.smtpFrom,
+            },
+            existing.contactEmail,
+            nextSubject,
+            nextBody
+          );
+          smtpMessageId = msgId;
+          lastSentAt = new Date();
+          deliveryNote = `Sent via ${settings.smtpFrom}`;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Mail server error";
+          return NextResponse.json({ error: msg }, { status: 400 });
+        }
+      } else {
+        deliveryNote = "Approved & queued (connect an email to send)";
+      }
     }
   } else if (d.note) {
     deliveryNote = d.note;
   } else if (d.stage && d.stage !== existing.stage) {
-    deliveryNote = `Stage updated to ${d.stage} by @${auth.user.username}.`;
+    deliveryNote = `Moved to ${d.stage}`;
   }
 
   if (deliveryNote) {
@@ -185,14 +240,20 @@ export async function PATCH(request: Request) {
     });
   }
 
+  if (d.dispatchEmail && !d.stage) {
+    nextStage = "queued";
+  }
+
   const [updated] = await db
     .update(outreachProspects)
     .set({
       subject: nextSubject,
       draftBody: nextBody,
       stage: nextStage,
+      mailboxId: nextMailboxId ?? null,
       thread: nextThread,
       smtpMessageId,
+      lastSentAt,
       updatedAt: new Date(),
     })
     .where(eq(outreachProspects.id, d.id))

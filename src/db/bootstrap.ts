@@ -294,9 +294,38 @@ CREATE TABLE IF NOT EXISTS targets (
 );
 CREATE INDEX IF NOT EXISTS idx_targets_dims ON targets (employee_id, project_id, backlink_type_id, backlink_domain, target_link_id);
 
+CREATE TABLE IF NOT EXISTS outreach_mailboxes (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  label VARCHAR(80) NOT NULL,
+  provider VARCHAR(24) NOT NULL DEFAULT 'custom',
+  email VARCHAR(255) NOT NULL,
+  from_name VARCHAR(120) NOT NULL,
+  smtp_host VARCHAR(255) NOT NULL,
+  smtp_port INTEGER NOT NULL DEFAULT 465,
+  smtp_secure BOOLEAN NOT NULL DEFAULT TRUE,
+  imap_host VARCHAR(255) NOT NULL,
+  imap_port INTEGER NOT NULL DEFAULT 993,
+  imap_secure BOOLEAN NOT NULL DEFAULT TRUE,
+  username VARCHAR(255) NOT NULL,
+  encrypted_password TEXT NOT NULL,
+  daily_limit INTEGER NOT NULL DEFAULT 30,
+  sent_today INTEGER NOT NULL DEFAULT 0,
+  sent_date VARCHAR(10),
+  status VARCHAR(24) NOT NULL DEFAULT 'connected',
+  last_error VARCHAR(255),
+  last_synced_at TIMESTAMPTZ,
+  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_outreach_mailboxes_user ON outreach_mailboxes (user_id, status);
+
 CREATE TABLE IF NOT EXISTS outreach_prospects (
   id SERIAL PRIMARY KEY,
   user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  mailbox_id INTEGER REFERENCES outreach_mailboxes(id) ON DELETE SET NULL,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
   domain VARCHAR(255) NOT NULL,
   contact_name VARCHAR(120) NOT NULL,
   contact_email VARCHAR(255) NOT NULL,
@@ -310,9 +339,15 @@ CREATE TABLE IF NOT EXISTS outreach_prospects (
   draft_body TEXT NOT NULL,
   thread JSONB NOT NULL,
   smtp_message_id VARCHAR(255),
+  last_sent_at TIMESTAMPTZ,
+  follow_up_count INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS mailbox_id INTEGER REFERENCES outreach_mailboxes(id) ON DELETE SET NULL;
+ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS last_sent_at TIMESTAMPTZ;
+ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS follow_up_count INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_outreach_stage ON outreach_prospects (stage, updated_at);
 
 CREATE TABLE IF NOT EXISTS agent_workers (
