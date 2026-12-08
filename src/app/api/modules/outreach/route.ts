@@ -173,6 +173,11 @@ export async function PATCH(request: Request) {
   let deliveryNote = "";
 
   if (d.dispatchEmail) {
+    const sendSubject =
+      existing.smtpMessageId && !/^re:/i.test(nextSubject)
+        ? `Re: ${nextSubject}`
+        : nextSubject;
+
     const userBoxes = await db
       .select()
       .from(outreachMailboxes)
@@ -187,7 +192,7 @@ export async function PATCH(request: Request) {
       try {
         const res = await sendViaMailbox(chosenBox.id, auth.user.id, {
           to: existing.contactEmail,
-          subject: nextSubject,
+          subject: sendSubject,
           text: nextBody,
           inReplyTo: existing.smtpMessageId,
         });
@@ -212,7 +217,7 @@ export async function PATCH(request: Request) {
               from: settings.smtpFrom,
             },
             existing.contactEmail,
-            nextSubject,
+            sendSubject,
             nextBody
           );
           smtpMessageId = msgId;

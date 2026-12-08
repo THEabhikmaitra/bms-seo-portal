@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import {
   CheckCircle2,
+  Info,
   Loader2,
   Mail,
   Pause,
@@ -12,6 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { OutreachEmailGuideModal } from "./OutreachEmailGuideModal";
 import {
   EMAIL_PROVIDER_PRESETS,
   inferProviderFromEmail,
@@ -70,6 +72,7 @@ export function OutreachMailboxesModal({
   const [imapPort, setImapPort] = useState(993);
   const [imapSecure, setImapSecure] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -206,6 +209,15 @@ export function OutreachMailboxesModal({
           <div className="flex items-center gap-2">
             <Mail className="h-4 w-4 text-amber-600" />
             <h2 className="text-sm font-bold text-slate-900">Email Accounts</h2>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              aria-label="How to get email details"
+              title="Setup Guide"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-500 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700"
+            >
+              <Info className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
           <button
             type="button"
@@ -445,6 +457,12 @@ export function OutreachMailboxesModal({
           </div>
         </form>
       </div>
+
+      <OutreachEmailGuideModal
+        open={guideOpen}
+        initialProvider={provider}
+        onClose={() => setGuideOpen(false)}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
+import PostalMime from "postal-mime";
 import { db } from "@/db";
 import { outreachMailboxes, outreachProspects } from "@/db/schema";
 import { decryptSecret } from "./crypto";
@@ -157,16 +158,25 @@ export async function sendViaMailbox(
   };
 }
 
-function extractReadableSnippet(rawSource: Buffer): string {
-  const str = rawSource.toString("utf8");
-  const sep = str.indexOf("\r\n\r\n");
-  const bodyPart = sep >= 0 ? str.slice(sep + 4) : str;
-  const cleaned = bodyPart
-    .replace(/=\r?\n/g, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return cleaned.slice(0, 420) || "Reply received.";
+async function extractReadableSnippet(rawSource: Buffer): Promise<string> {
+  try {
+    const parsed = await PostalMime.parse(rawSource);
+    const raw =
+      parsed.text?.trim() ||
+      (parsed.html ? parsed.html.replace(/<[^>]+>/g, " ") : "");
+    // Trim common quoted reply lines cleanly so thread stays concise
+    const lines = raw.split(/\r?\n/);
+    const kept: string[] = [];
+    for (const line of lines) {
+      if (/^On .+ wrote:\s*$/i.test(line.trim())) break;
+      if (line.trim().startsWith(">")) continue;
+      kept.push(line);
+    }
+    const cleaned = kept.join(" ").replace(/\s+/g, " ").trim();
+    return cleaned.slice(0, 420) || "Reply received.";
+  } catch {
+    return "Reply received.";
+  }
 }
 
 export async function syncUserMailboxReplies(userId: number): Promise<{
@@ -235,7 +245,7 @@ export async function syncUserMailboxReplies(userId: number): Promise<{
             if (!prospect) continue;
 
             const snippet = msg.source
-              ? extractReadableSnippet(msg.source)
+              ? await extractReadableSnippet(msg.source)
               : msg.envelope?.subject || "Reply received";
             const msgDate = msg.envelope?.date
               ? new Date(msg.envelope.date).toLocaleString()
