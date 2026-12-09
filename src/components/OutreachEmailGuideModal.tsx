@@ -10,8 +10,7 @@ import {
 interface ProviderGuide {
   title: string;
   steps: string[];
-  linkLabel?: string;
-  linkUrl?: string;
+  links: Array<{ label: string; url: string }>;
   tip?: string;
 }
 
@@ -19,80 +18,143 @@ const PROVIDER_GUIDES: Record<EmailProviderId, ProviderGuide> = {
   gmail: {
     title: "Gmail / Google Workspace",
     steps: [
-      "Open your Google Account security page and turn on 2-Step Verification.",
-      "Search for 'App passwords' inside Google Account settings.",
-      "Enter app name 'BMS', click Create, and copy the 16-letter password.",
-      "Paste that 16-letter password (without your regular Gmail password) here and click Test.",
+      "Open 2-Step Verification and turn it ON.",
+      "Open App Passwords → enter name 'BMS' → Create.",
+      "Copy the 16-letter password and paste in Email Accounts.",
     ],
-    linkLabel: "Google App Passwords",
-    linkUrl: "https://myaccount.google.com/apppasswords",
-    tip: "Server: smtp.gmail.com (465) & imap.gmail.com (993)",
+    links: [
+      {
+        label: "2-Step Verification",
+        url: "https://myaccount.google.com/signinoptions/two-step-verification",
+      },
+      {
+        label: "App Passwords",
+        url: "https://myaccount.google.com/apppasswords",
+      },
+      {
+        label: "IMAP Settings",
+        url: "https://mail.google.com/mail/u/0/#settings/fwdandpop",
+      },
+    ],
+    tip: "smtp.gmail.com (465) · imap.gmail.com (993)",
   },
   outlook: {
     title: "Outlook / Hotmail / Live",
     steps: [
-      "Sign in to Microsoft Account Security settings.",
-      "Turn on Two-Step Verification if enabled for your account.",
-      "Under Security → Additional security options, create a new App Password (or use normal password if 2FA is off).",
-      "Enter email + password here and click Test.",
+      "Open Microsoft Security → turn on Two-Step Verification.",
+      "Click 'Create a new app password' under Additional security.",
+      "Paste the generated password here and click Test.",
     ],
-    linkLabel: "Microsoft Security",
-    linkUrl: "https://account.live.com/proofs/manage/additional",
-    tip: "Server: smtp-mail.outlook.com (587) & outlook.office365.com (993)",
+    links: [
+      {
+        label: "App Passwords & Security",
+        url: "https://account.live.com/proofs/manage/additional",
+      },
+      {
+        label: "Outlook Sync Settings",
+        url: "https://outlook.live.com/mail/0/options/mail/accounts",
+      },
+    ],
+    tip: "smtp-mail.outlook.com (587) · outlook.office365.com (993)",
   },
   m365: {
     title: "Microsoft 365 (Work Email)",
     steps: [
-      "Ask your workspace admin to allow Authenticated SMTP & IMAP for your mailbox in Microsoft 365 Admin Center.",
-      "If MFA/2FA is turned on, create an App Password in My Sign-Ins → Security info.",
-      "Enter your work email + password here and click Test.",
+      "Admin enables Authenticated SMTP & IMAP in M365 Admin Center.",
+      "Open Security Info → Add method → App password.",
+      "Paste email + app password and click Test.",
     ],
-    linkLabel: "Microsoft Security Info",
-    linkUrl: "https://mysignins.microsoft.com/security-info",
-    tip: "Server: smtp.office365.com (587) & outlook.office365.com (993)",
+    links: [
+      {
+        label: "Security Info (App Password)",
+        url: "https://mysignins.microsoft.com/security-info",
+      },
+      {
+        label: "M365 Admin Users",
+        url: "https://admin.microsoft.com/Adminportal/Home#/users",
+      },
+    ],
+    tip: "smtp.office365.com (587) · outlook.office365.com (993)",
   },
   zoho: {
     title: "Zoho Mail",
     steps: [
-      "Open Zoho Mail → Settings → Mail Accounts → enable IMAP Access.",
-      "If Zoho Two-Factor Auth is ON, open Zoho Accounts → Security → App Passwords and generate one for BMS.",
-      "Use your full email address + App Password here and click Test.",
+      "Open Zoho Mail Settings → enable IMAP Access.",
+      "Open Zoho Security → App Passwords → Generate.",
+      "Paste full email + App Password and click Test.",
     ],
-    linkLabel: "Zoho Security",
-    linkUrl: "https://accounts.zoho.com/home#security/security_pwd",
-    tip: "Server: smtp.zoho.com (465) & imap.zoho.com (993) (.in for India region)",
+    links: [
+      {
+        label: "Zoho App Passwords",
+        url: "https://accounts.zoho.com/home#security/security_pwd",
+      },
+      {
+        label: "Zoho Mail Settings",
+        url: "https://mail.zoho.com/zm/#settings/all/mailaccounts",
+      },
+    ],
+    tip: "smtp.zoho.com (465) · imap.zoho.com (993)",
   },
   yahoo: {
     title: "Yahoo Mail",
     steps: [
-      "Go to Yahoo Account Security settings.",
-      "Turn on Two-Step Verification if not already active.",
-      "Click Generate App Password, pick Other App → 'BMS', and copy the code.",
-      "Paste the App Password here and click Test.",
+      "Open Yahoo Security → turn on 2-Step Verification.",
+      "Click Generate App Password → select Other ('BMS').",
+      "Paste the password here and click Test.",
     ],
-    linkLabel: "Yahoo Security",
-    linkUrl: "https://login.yahoo.com/account/security",
-    tip: "Server: smtp.mail.yahoo.com (465) & imap.mail.yahoo.com (993)",
+    links: [
+      {
+        label: "Yahoo Security",
+        url: "https://login.yahoo.com/account/security",
+      },
+      {
+        label: "Yahoo IMAP/SMTP Help",
+        url: "https://help.yahoo.com/kb/SLN4075.html",
+      },
+    ],
+    tip: "smtp.mail.yahoo.com (465) · imap.mail.yahoo.com (993)",
   },
   icloud: {
     title: "iCloud Mail",
     steps: [
-      "Sign in at Apple Account settings.",
-      "Go to Sign-In and Security → App-Specific Passwords → Generate.",
-      "Use your full @icloud.com email and the generated password here.",
+      "Open Apple Account → Sign-In and Security.",
+      "Click App-Specific Passwords → Generate.",
+      "Use full @icloud.com email + generated password.",
     ],
-    linkLabel: "Apple Account",
-    linkUrl: "https://account.apple.com",
-    tip: "Server: smtp.mail.me.com (587) & imap.mail.me.com (993)",
+    links: [
+      {
+        label: "Apple Account Security",
+        url: "https://account.apple.com/account/manage",
+      },
+      {
+        label: "iCloud Mail Help",
+        url: "https://support.apple.com/en-us/102525",
+      },
+    ],
+    tip: "smtp.mail.me.com (587) · imap.mail.me.com (993)",
   },
   custom: {
-    title: "Custom / cPanel / Hostinger / Business Domain",
+    title: "Other / Hostinger / cPanel / PrivateEmail",
     steps: [
-      "Open your hosting panel (Hostinger, cPanel, Namecheap, Fastmail, Titan, Plesk) → Email Accounts → Connect Devices / Manual Settings.",
-      "Copy Outgoing Server + Port (usually 465 SSL or 587) and Incoming Inbox Server + Port (usually 993 SSL).",
-      "Click 'Server' in the Email Accounts form to fill those hosts & ports, then click Test.",
+      "Open your hosting panel → Email Accounts → Manual / Devices.",
+      "Copy Outgoing Server + Port (465/587) and Inbox Server + Port (993).",
+      "Click 'Server' in the Email Accounts form, fill details, and click Test.",
     ],
-    tip: "Hostinger: smtp.hostinger.com:465 & imap.hostinger.com:993 · cPanel: mail.yourdomain.com",
+    links: [
+      {
+        label: "Hostinger Emails",
+        url: "https://hpanel.hostinger.com/emails",
+      },
+      {
+        label: "Namecheap PrivateEmail",
+        url: "https://privateemail.com/",
+      },
+      {
+        label: "Fastmail App Keys",
+        url: "https://app.fastmail.com/settings/security/devicekeys",
+      },
+    ],
+    tip: "Hostinger: smtp.hostinger.com:465 · imap.hostinger.com:993",
   },
 };
 
@@ -180,16 +242,21 @@ export function OutreachEmailGuideModal({
             </div>
           )}
 
-          {guide.linkUrl && guide.linkLabel && (
-            <a
-              href={guide.linkUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 hover:underline"
-            >
-              <span>Open {guide.linkLabel}</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+          {guide.links.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {guide.links.map((item) => (
+                <a
+                  key={item.url}
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50"
+                >
+                  <span>{item.label}</span>
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+              ))}
+            </div>
           )}
         </div>
 
