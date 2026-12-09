@@ -28,10 +28,11 @@ import {
 } from "@/lib/voice-commands";
 import {
   type BrowserSpeechRecognition,
-  detectDeviceHasMicrophone,
+  detectMicrophoneState,
   dispatchVoiceAction,
   extractTranscriptAlternatives,
   getSpeechRecognitionCtor,
+  type MicAvailabilityState,
 } from "@/lib/voice-browser";
 import { ModalDialog } from "./ModalDialog";
 import { VoiceSettingsModal } from "./VoiceSettingsModal";
@@ -167,7 +168,8 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
   const [saving, setSaving] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
-  const [hasMic, setHasMic] = useState(false);
+  const [micState, setMicState] = useState<MicAvailabilityState>("unsupported");
+  const hasMic = micState === "ready";
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -230,8 +232,8 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
   useEffect(() => {
     let active = true;
     const refreshMic = () => {
-      void detectDeviceHasMicrophone().then((ok) => {
-        if (active) setHasMic(ok);
+      void detectMicrophoneState().then((st) => {
+        if (active) setMicState(st);
       });
     };
     refreshMic();
@@ -474,35 +476,67 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
     ? new Date(profile.loginAt).toLocaleString()
     : "Active session";
 
+  function openHttpsForMic() {
+    if (typeof window === "undefined") return;
+    const target = `https://${window.location.hostname}:3443${window.location.pathname}${window.location.search}`;
+    window.location.href = target;
+  }
+
   return (
     <>
       <div className="flex items-center gap-1">
-        {hasMic && voiceSettings.enabled && (
+        {micState === "ready" && (
           <button
             type="button"
             onClick={() => void handleToggleVoice()}
             title={
-              voiceArmed
-                ? "Listening for command..."
-                : voiceSettings.wakeWordEnabled
-                ? `Voice ready (say "${voiceSettings.wakeWords[0] || "bms"} ...") — click to pause`
-                : "Voice ready — click to pause"
+              voiceSettings.enabled
+                ? voiceArmed
+                  ? "Listening for command..."
+                  : voiceSettings.wakeWordEnabled
+                  ? `Voice ON (say "${voiceSettings.wakeWords[0] || "bms"} ...") — click to pause`
+                  : "Voice ON — click to pause"
+                : "Enable Voice Command (hover Profile to customize)"
             }
-            aria-label="Voice listening active — click to pause"
-            className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-semibold ${
-              voiceArmed
-                ? "border-amber-300 bg-amber-50 text-amber-800"
-                : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+            aria-label={
+              voiceSettings.enabled
+                ? "Voice listening active — click to pause"
+                : "Enable Voice Command"
+            }
+            className={`inline-flex h-7 items-center justify-center gap-1 rounded-full border transition ${
+              voiceSettings.enabled
+                ? voiceArmed
+                  ? "border-amber-300 bg-amber-50 px-2 text-[10px] font-semibold text-amber-800"
+                  : "border-emerald-200 bg-emerald-50 px-2 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100"
+                : "w-7 border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
             }`}
           >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                voiceArmed
-                  ? "animate-ping bg-amber-500"
-                  : "bg-emerald-500"
-              }`}
-            />
-            <Mic className="h-3 w-3" aria-hidden="true" />
+            {voiceSettings.enabled ? (
+              <>
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    voiceArmed
+                      ? "animate-ping bg-amber-500"
+                      : "bg-emerald-500"
+                  }`}
+                />
+                <Mic className="h-3 w-3" aria-hidden="true" />
+              </>
+            ) : (
+              <MicOff className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+            )}
+          </button>
+        )}
+        {micState === "needs_https" && (
+          <button
+            type="button"
+            onClick={openHttpsForMic}
+            title="Voice requires HTTPS — switch to https://...:3443"
+            aria-label="Open HTTPS for Voice Command"
+            className="inline-flex h-7 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-100"
+          >
+            <MicOff className="h-3 w-3" aria-hidden="true" />
+            <span>HTTPS</span>
           </button>
         )}
 
@@ -624,6 +658,21 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
                 <p className="rounded-lg bg-slate-50 px-2 py-1.5 text-[10px] leading-snug text-slate-600">
                   {pwaHint}
                 </p>
+              )}
+              {micState === "needs_https" && (
+                <button
+                  type="button"
+                  onClick={openHttpsForMic}
+                  className="inline-flex w-full items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    Voice needs HTTPS
+                  </span>
+                  <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-bold">
+                    :3443
+                  </span>
+                </button>
               )}
               {hasMic && (
                 <div className="space-y-1">

@@ -68,20 +68,39 @@ export function getSpeechRecognitionCtor(): BrowserSpeechRecognitionCtor | null 
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
-export async function detectDeviceHasMicrophone(): Promise<boolean> {
+export type MicAvailabilityState =
+  | "ready"
+  | "needs_https"
+  | "no_mic"
+  | "unsupported";
+
+export async function detectMicrophoneState(): Promise<MicAvailabilityState> {
   if (typeof window === "undefined" || typeof navigator === "undefined") {
-    return false;
+    return "unsupported";
   }
-  if (!window.isSecureContext) return false;
-  if (!getSpeechRecognitionCtor()) return false;
-  if (!navigator.mediaDevices?.enumerateDevices) return false;
+  if (!window.isSecureContext) {
+    return "needs_https";
+  }
+  if (!getSpeechRecognitionCtor()) {
+    return "unsupported";
+  }
+  if (!navigator.mediaDevices?.enumerateDevices) {
+    return "ready";
+  }
 
   try {
     const devices = await navigator.mediaDevices.enumerateDevices();
-    return devices.some((d) => d.kind === "audioinput");
+    if (devices.some((d) => d.kind === "audioinput")) return "ready";
+    // Before permission grant some browsers return empty device list even when a mic exists
+    if (devices.length === 0) return "ready";
+    return "no_mic";
   } catch {
-    return false;
+    return "ready";
   }
+}
+
+export async function detectDeviceHasMicrophone(): Promise<boolean> {
+  return (await detectMicrophoneState()) === "ready";
 }
 
 export function extractTranscriptAlternatives(
