@@ -24,6 +24,7 @@ interface SearchSelectProps {
   ariaLabel?: string;
   title?: string;
   dropdownWidthClass?: string;
+  wrapSubLabel?: boolean;
   buttonRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
@@ -39,6 +40,7 @@ export function SearchSelect({
   ariaLabel,
   title,
   dropdownWidthClass = "min-w-[240px] w-full max-w-[360px]",
+  wrapSubLabel = false,
   buttonRef,
 }: SearchSelectProps) {
   const [open, setOpen] = useState(false);
@@ -295,11 +297,21 @@ export function SearchSelect({
                         />
                       ) : null}
                       <span className="min-w-0">
-                        <span className="block truncate font-medium">
+                        <span
+                          className={`block font-medium ${
+                            wrapSubLabel ? "break-words whitespace-normal" : "truncate"
+                          }`}
+                        >
                           {opt.label}
                         </span>
                         {opt.subLabel && (
-                          <span className="block truncate text-[10px] text-slate-400">
+                          <span
+                            className={`block text-[10px] text-slate-400 ${
+                              wrapSubLabel
+                                ? "break-all whitespace-normal leading-snug"
+                                : "truncate"
+                            }`}
+                          >
                             {opt.subLabel}
                           </span>
                         )}

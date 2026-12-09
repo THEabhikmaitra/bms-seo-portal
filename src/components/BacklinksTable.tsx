@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ChevronLeft,
@@ -14,6 +14,7 @@ import {
   Loader2,
   RefreshCw,
   Trash2,
+  X,
 } from "lucide-react";
 import type { SortColumn, SortMode } from "@/lib/backlinks-query";
 import {
@@ -51,6 +52,52 @@ interface BacklinksTableProps {
   onDelete: (row: BacklinkRow) => Promise<void>;
 }
 
+type ColKey =
+  | "select"
+  | "publish_date"
+  | "project"
+  | "backlink_type"
+  | "target_link"
+  | "published_url"
+  | "backlink_domain"
+  | "employee"
+  | "http_status"
+  | "vis"
+  | "ver"
+  | "act";
+
+const COL_WIDTHS_STORAGE_KEY = "bms_backlinks_col_widths_v1";
+
+const DEFAULT_COL_WIDTHS: Record<ColKey, number> = {
+  select: 34,
+  publish_date: 96,
+  project: 140,
+  backlink_type: 150,
+  target_link: 190,
+  published_url: 280,
+  backlink_domain: 150,
+  employee: 110,
+  http_status: 165,
+  vis: 46,
+  ver: 54,
+  act: 108,
+};
+
+const MIN_COL_WIDTHS: Record<ColKey, number> = {
+  select: 30,
+  publish_date: 72,
+  project: 76,
+  backlink_type: 76,
+  target_link: 84,
+  published_url: 100,
+  backlink_domain: 76,
+  employee: 72,
+  http_status: 90,
+  vis: 36,
+  ver: 42,
+  act: 82,
+};
+
 export function BacklinksTable({
   rows,
   loading,
@@ -82,6 +129,156 @@ export function BacklinksTable({
   const [revealedUrls, setRevealedUrls] = useState<Record<number, string>>({});
   const [revealingId, setRevealingId] = useState<number | null>(null);
   const [revealError, setRevealError] = useState<string | null>(null);
+  const [colWidths, setColWidths] = useState<Record<ColKey, number>>(
+    DEFAULT_COL_WIDTHS
+  );
+  const [resizingCol, setResizingCol] = useState<ColKey | null>(null);
+  const [targetPopover, setTargetPopover] = useState<{
+    rowId: number;
+    url: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [targetCopied, setTargetCopied] = useState(false);
+  const targetPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(COL_WIDTHS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<Record<ColKey, unknown>>;
+      setColWidths((prev) => {
+        const next = { ...prev };
+        for (const k of Object.keys(DEFAULT_COL_WIDTHS) as ColKey[]) {
+          const v = parsed[k];
+          if (typeof v === "number" && Number.isFinite(v)) {
+            next[k] = Math.max(MIN_COL_WIDTHS[k], Math.min(900, Math.round(v)));
+          }
+        }
+        return next;
+      });
+    } catch {
+      // Ignore malformed stored column widths
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!targetPopover) return;
+    const onDown = (e: MouseEvent) => {
+      if (
+        targetPopoverRef.current &&
+        !targetPopoverRef.current.contains(e.target as Node)
+      ) {
+        setTargetPopover(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTargetPopover(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [targetPopover]);
+
+  const visibleCols = useMemo<ColKey[]>(() => {
+    const cols: ColKey[] = [];
+    if (permissions.canBulkCopy) cols.push("select");
+    cols.push(
+      "publish_date",
+      "project",
+      "backlink_type",
+      "target_link",
+      "published_url",
+      "backlink_domain"
+    );
+    if (user.role === "admin") cols.push("employee");
+    cols.push("http_status", "vis", "ver", "act");
+    return cols;
+  }, [permissions.canBulkCopy, user.role]);
+
+  const totalTableWidth = useMemo(
+    () => visibleCols.reduce((sum, key) => sum + colWidths[key], 0),
+    [visibleCols, colWidths]
+  );
+
+  function startColResize(col: ColKey, e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startW = colWidths[col];
+    let latestW = startW;
+    setResizingCol(col);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const onMove = (ev: PointerEvent) => {
+      latestW = Math.max(
+        MIN_COL_WIDTHS[col],
+        Math.min(900, Math.round(startW + (ev.clientX - startX)))
+      );
+      setColWidths((prev) => ({ ...prev, [col]: latestW }));
+    };
+
+    const onUp = () => {
+      setResizingCol(null);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setColWidths((prev) => {
+        const next = { ...prev, [col]: latestW };
+        try {
+          localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
+        return next;
+      });
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  }
+
+  function resetColWidth(col: ColKey, e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setColWidths((prev) => {
+      const next = { ...prev, [col]: DEFAULT_COL_WIDTHS[col] };
+      try {
+        localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }
+
+  function renderResizeHandle(col: ColKey) {
+    const active = resizingCol === col;
+    return (
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        title="Drag to resize column (double-click to reset)"
+        onPointerDown={(e) => startColResize(col, e)}
+        onDoubleClick={(e) => resetColWidth(col, e)}
+        onClick={(e) => e.stopPropagation()}
+        className="group/resizer absolute right-0 top-0 z-10 flex h-full w-2.5 cursor-col-resize items-center justify-end"
+      >
+        <span
+          className={`h-4 w-0.5 rounded-full transition-colors ${
+            active
+              ? "bg-blue-600"
+              : "bg-transparent group-hover/resizer:bg-blue-400"
+          }`}
+        />
+      </div>
+    );
+  }
 
   const handleRevealUrl = async (rowId: number) => {
     setRevealingId(rowId);
@@ -220,16 +417,27 @@ export function BacklinksTable({
         role="region"
         aria-label="Backlinks data table"
         tabIndex={0}
+        onScroll={() => {
+          if (targetPopover) setTargetPopover(null);
+        }}
         className="min-h-0 flex-1 overflow-auto"
       >
-        <table className="w-full min-w-[980px] border-collapse text-left text-xs">
+        <table
+          className="table-fixed border-collapse text-left text-xs"
+          style={{ width: `${totalTableWidth}px` }}
+        >
+          <colgroup>
+            {visibleCols.map((key) => (
+              <col key={key} style={{ width: `${colWidths[key]}px` }} />
+            ))}
+          </colgroup>
           <caption className="sr-only">
             Off-Page SEO Backlinks ({filteredCount} matching rows)
           </caption>
           <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_rgba(226,232,240,1)]">
             <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
               {permissions.canBulkCopy && (
-                <th scope="col" className="w-8 px-2 py-2 text-center">
+                <th scope="col" className="relative px-2 py-2 text-center">
                   <input
                     type="checkbox"
                     checked={allVisibleSelected}
@@ -238,96 +446,107 @@ export function BacklinksTable({
                   />
                 </th>
               )}
-              <th scope="col" aria-sort={getAriaSort("publish_date")} className="p-0">
+              <th scope="col" aria-sort={getAriaSort("publish_date")} className="relative p-0">
                 <button
                   type="button"
                   aria-description="Sortable"
                   onClick={() => handleHeaderSort("publish_date")}
-                  className="flex w-full items-center px-2.5 py-2 text-left hover:bg-slate-100"
+                  className="flex w-full items-center truncate px-2.5 py-2 pr-3 text-left hover:bg-slate-100"
                 >
                   Date
                 </button>
+                {renderResizeHandle("publish_date")}
               </th>
-              <th scope="col" aria-sort={getAriaSort("project")} className="p-0">
+              <th scope="col" aria-sort={getAriaSort("project")} className="relative p-0">
                 <button
                   type="button"
                   aria-description="Sortable"
                   onClick={() => handleHeaderSort("project")}
-                  className="flex w-full items-center px-2.5 py-2 text-left hover:bg-slate-100"
+                  className="flex w-full items-center truncate px-2.5 py-2 pr-3 text-left hover:bg-slate-100"
                 >
                   Project
                 </button>
+                {renderResizeHandle("project")}
               </th>
-              <th scope="col" aria-sort={getAriaSort("backlink_type")} className="p-0">
+              <th scope="col" aria-sort={getAriaSort("backlink_type")} className="relative p-0">
                 <button
                   type="button"
                   aria-description="Sortable"
                   onClick={() => handleHeaderSort("backlink_type")}
-                  className="flex w-full items-center px-2.5 py-2 text-left hover:bg-slate-100"
+                  className="flex w-full items-center truncate px-2.5 py-2 pr-3 text-left hover:bg-slate-100"
                 >
                   Type
                 </button>
+                {renderResizeHandle("backlink_type")}
               </th>
-              <th scope="col" aria-sort={getAriaSort("target_link")} className="p-0">
+              <th scope="col" aria-sort={getAriaSort("target_link")} className="relative p-0">
                 <button
                   type="button"
                   aria-description="Sortable"
                   onClick={() => handleHeaderSort("target_link")}
-                  className="flex w-full items-center px-2.5 py-2 text-left hover:bg-slate-100"
+                  className="flex w-full items-center truncate px-2.5 py-2 pr-3 text-left hover:bg-slate-100"
                 >
                   Target
                 </button>
+                {renderResizeHandle("target_link")}
               </th>
-              <th scope="col" aria-sort={getAriaSort("published_url")} className="p-0">
+              <th scope="col" aria-sort={getAriaSort("published_url")} className="relative p-0">
                 <button
                   type="button"
                   aria-description="Sortable"
                   onClick={() => handleHeaderSort("published_url")}
-                  className="flex w-full items-center px-2.5 py-2 text-left hover:bg-slate-100"
+                  className="flex w-full items-center truncate px-2.5 py-2 pr-3 text-left hover:bg-slate-100"
                 >
                   Published URL
                 </button>
+                {renderResizeHandle("published_url")}
               </th>
-              <th scope="col" aria-sort={getAriaSort("backlink_domain")} className="p-0">
+              <th scope="col" aria-sort={getAriaSort("backlink_domain")} className="relative p-0">
                 <button
                   type="button"
                   aria-description="Sortable"
                   onClick={() => handleHeaderSort("backlink_domain")}
-                  className="flex w-full items-center px-2.5 py-2 text-left hover:bg-slate-100"
+                  className="flex w-full items-center truncate px-2.5 py-2 pr-3 text-left hover:bg-slate-100"
                 >
                   Domain
                 </button>
+                {renderResizeHandle("backlink_domain")}
               </th>
               {user.role === "admin" && (
-                <th scope="col" aria-sort={getAriaSort("employee")} className="p-0">
+                <th scope="col" aria-sort={getAriaSort("employee")} className="relative p-0">
                   <button
                     type="button"
                     aria-description="Sortable"
                     onClick={() => handleHeaderSort("employee")}
-                    className="flex w-full items-center px-2.5 py-2 text-left hover:bg-slate-100"
+                    className="flex w-full items-center truncate px-2.5 py-2 pr-3 text-left hover:bg-slate-100"
                   >
                     User
                   </button>
+                  {renderResizeHandle("employee")}
                 </th>
               )}
-              <th scope="col" aria-sort={getAriaSort("http_status")} className="p-0">
+              <th scope="col" aria-sort={getAriaSort("http_status")} className="relative p-0">
                 <button
                   type="button"
                   aria-description="Sortable"
                   onClick={() => handleHeaderSort("http_status")}
-                  className="flex w-full items-center px-2.5 py-2 text-left hover:bg-slate-100"
+                  className="flex w-full items-center truncate px-2.5 py-2 pr-3 text-left hover:bg-slate-100"
                 >
                   HTTP
                 </button>
+                {renderResizeHandle("http_status")}
               </th>
-              <th scope="col" className="px-2 py-2 text-center" title="Report Visibility">
+              <th scope="col" className="relative px-2 py-2 text-center" title="Report Visibility">
                 <Eye className="mx-auto h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                {renderResizeHandle("vis")}
               </th>
-              <th scope="col" className="px-2 py-2 text-center" title="Version History">
+              <th scope="col" className="relative px-2 py-2 text-center" title="Version History">
                 Ver
+                {renderResizeHandle("ver")}
               </th>
-              <th scope="col" className="px-2.5 py-2 text-right">
+              <th scope="col" className="relative px-2.5 py-2 text-right">
                 Act
+                {renderResizeHandle("act")}
               </th>
             </tr>
           </thead>
@@ -365,12 +584,12 @@ export function BacklinksTable({
                       />
                     </td>
                   )}
-                  <td className="whitespace-nowrap px-2.5 py-1.5 tabular-nums font-medium text-slate-700">
+                  <td className="overflow-hidden whitespace-nowrap px-2.5 py-1.5 tabular-nums font-medium text-slate-700">
                     {r.publishDate}
                   </td>
 
                   <td
-                    className="max-w-[140px] px-2.5 py-1.5 font-medium text-slate-900"
+                    className="overflow-hidden px-2.5 py-1.5 font-medium text-slate-900"
                     title={`${r.projectName} (${r.projectDomain})`}
                   >
                     <div className="flex items-center gap-1.5">
@@ -387,7 +606,7 @@ export function BacklinksTable({
                     </div>
                   </td>
 
-                  <td className="px-2.5 py-1.5">
+                  <td className="overflow-hidden px-2.5 py-1.5">
                     <div className="flex flex-wrap gap-1">
                       {(r.types && r.types.length > 0
                         ? r.types
@@ -401,7 +620,7 @@ export function BacklinksTable({
                       ).map((t) => (
                         <span
                           key={t.id}
-                          className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getPillClass(
+                          className={`inline-block max-w-full truncate rounded-full border px-2 py-0.5 text-[10px] font-semibold ${getPillClass(
                             t.color
                           )}`}
                         >
@@ -411,14 +630,44 @@ export function BacklinksTable({
                     </div>
                   </td>
 
-                  <td
-                    className="max-w-[170px] truncate px-2.5 py-1.5 text-slate-600"
-                    title={r.targetUrl}
-                  >
-                    {r.targetUrl}
+                  <td className="overflow-hidden px-2.5 py-1.5">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        if (targetPopover?.rowId === r.id) {
+                          setTargetPopover(null);
+                          return;
+                        }
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const maxLeft =
+                          typeof window !== "undefined"
+                            ? window.innerWidth - 380
+                            : rect.left;
+                        const top =
+                          typeof window !== "undefined" &&
+                          rect.bottom + 115 > window.innerHeight
+                            ? Math.max(12, rect.top - 96)
+                            : rect.bottom + 4;
+                        setTargetCopied(false);
+                        setTargetPopover({
+                          rowId: r.id,
+                          url: r.targetUrl,
+                          top,
+                          left: Math.max(12, Math.min(rect.left, maxLeft)),
+                        });
+                      }}
+                      title={`${r.targetUrl} (click for full URL)`}
+                      className={`block w-full truncate text-left transition hover:text-blue-700 ${
+                        targetPopover?.rowId === r.id
+                          ? "font-medium text-blue-700"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      {r.targetUrl}
+                    </button>
                   </td>
 
-                  <td className="max-w-[260px] px-2.5 py-1.5">
+                  <td className="overflow-hidden px-2.5 py-1.5">
                     {r.urlMasked && !revealedUrls[r.id] ? (
                       <div className="flex items-center gap-1.5">
                         <span
@@ -461,10 +710,10 @@ export function BacklinksTable({
                     )}
                   </td>
 
-                  <td className="whitespace-nowrap px-2.5 py-1.5">
+                  <td className="overflow-hidden whitespace-nowrap px-2.5 py-1.5">
                     <span
                       title={r.domainSiteName || r.backlinkDomain}
-                      className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
+                      className="inline-flex max-w-full items-center gap-1 overflow-hidden rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-700"
                     >
                       {r.domainFaviconData && (
                         <img
@@ -475,20 +724,20 @@ export function BacklinksTable({
                           className="h-3 w-3 shrink-0 rounded-xs object-contain"
                         />
                       )}
-                      {r.backlinkDomain}
+                      <span className="truncate">{r.backlinkDomain}</span>
                     </span>
                   </td>
 
                   {user.role === "admin" && (
                     <td
-                      className="whitespace-nowrap px-2.5 py-1.5 text-slate-700"
+                      className="overflow-hidden truncate whitespace-nowrap px-2.5 py-1.5 text-slate-700"
                       title={`@${r.employeeUsername}`}
                     >
                       {r.employeeName}
                     </td>
                   )}
 
-                  <td className="whitespace-nowrap px-2.5 py-1.5">
+                  <td className="overflow-hidden whitespace-nowrap px-2.5 py-1.5">
                     <div className="inline-flex items-center gap-1">
                       <span
                         title={
@@ -675,6 +924,68 @@ export function BacklinksTable({
           </tbody>
         </table>
       </div>
+
+      {/* Floating Full Target URL Popover on Target Click */}
+      {targetPopover && (
+        <div
+          ref={targetPopoverRef}
+          role="dialog"
+          aria-label="Full target URL"
+          style={{
+            top: `${targetPopover.top}px`,
+            left: `${targetPopover.left}px`,
+          }}
+          className="fixed z-50 w-[360px] max-w-[calc(100vw-24px)] space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-2xl"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <a
+              href={targetPopover.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="break-all select-all text-xs font-medium leading-snug text-blue-700 hover:underline"
+            >
+              {targetPopover.url}
+            </a>
+            <button
+              type="button"
+              onClick={() => setTargetPopover(null)}
+              aria-label="Close"
+              className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 border-t border-slate-100 pt-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await copyTextToClipboard(targetPopover.url);
+                if (ok) {
+                  setTargetCopied(true);
+                  setTimeout(() => setTargetCopied(false), 1500);
+                }
+              }}
+              className="inline-flex h-6 items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              {targetCopied ? (
+                <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3 w-3" aria-hidden="true" />
+              )}
+              {targetCopied ? "Copied" : "Copy"}
+            </button>
+            <a
+              href={targetPopover.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-6 items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+            >
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              Open
+            </a>
+          </div>
+        </div>
+      )}
 
       {/* Slim Pagination Footer */}
       <div className="flex shrink-0 items-center justify-between border-t border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-500 tabular-nums">

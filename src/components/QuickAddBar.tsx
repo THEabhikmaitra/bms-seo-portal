@@ -403,6 +403,8 @@ export function QuickAddBar({
       >
         <SearchSelect
           compact
+          wrapSubLabel
+          dropdownWidthClass="min-w-[300px] w-max max-w-[90vw] sm:max-w-[520px]"
           ariaLabel="Target Link"
           placeholder="Target..."
           searchPlaceholder="Search target URLs..."

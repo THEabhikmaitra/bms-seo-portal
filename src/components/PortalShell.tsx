@@ -676,6 +676,8 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
               <div className="w-[125px] shrink-0">
                 <SearchSelect
                   compact
+                  wrapSubLabel
+                  dropdownWidthClass="min-w-[300px] w-max max-w-[90vw] sm:max-w-[520px]"
                   ariaLabel="Filter by target link"
                   placeholder="Target"
                   searchPlaceholder="Search target..."

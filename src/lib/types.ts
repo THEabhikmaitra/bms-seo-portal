@@ -113,6 +113,26 @@ export interface PeriodProgressItem {
   percent: number;
 }
 
+export interface UserTargetPeriodCell {
+  target: number;
+  actual: number;
+  percent: number;
+}
+
+export interface UserTargetProgressItem {
+  userId: number;
+  displayName: string;
+  username: string;
+  dailyTarget: number;
+  periods: {
+    daily: UserTargetPeriodCell;
+    weekly: UserTargetPeriodCell;
+    monthly: UserTargetPeriodCell;
+    threeMonth: UserTargetPeriodCell;
+    sixMonth: UserTargetPeriodCell;
+  };
+}
+
 export interface TargetProgressSummary {
   referenceDate: string;
   dailyTarget: number;
@@ -124,6 +144,7 @@ export interface TargetProgressSummary {
     threeMonth: PeriodProgressItem;
     sixMonth: PeriodProgressItem;
   };
+  byUser?: UserTargetProgressItem[];
 }
 
 const COLOR_PILL_CLASSES: Record<string, string> = {

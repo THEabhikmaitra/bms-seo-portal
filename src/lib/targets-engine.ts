@@ -1,8 +1,10 @@
-import { and, eq, gte, isNull, lte, or, sql, SQL } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, or, sql, SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { backlinks, targets } from "@/db/schema";
-import { getTargetPeriodWindows, getTodayDateString } from "./dates";
+import { backlinks, targets, users } from "@/db/schema";
 import { SessionUser } from "./auth";
+import { getTargetPeriodWindows, getTodayDateString } from "./dates";
+import { resolveScopedTargetRules } from "./targets-rules";
+import type { UserTargetPeriodCell, UserTargetProgressItem } from "./types";
 
 export interface TargetScopeFilter {
   employeeId?: number | null;
@@ -23,6 +25,11 @@ export interface PeriodProgress {
   percent: number;
 }
 
+function calcPercent(actual: number, target: number): number {
+  if (target <= 0) return actual > 0 ? 100 : 0;
+  return Math.min(999, Math.round((actual / target) * 100));
+}
+
 export async function computeTargetProgress(
   session: SessionUser,
   scope: TargetScopeFilter
@@ -30,16 +37,13 @@ export async function computeTargetProgress(
   const effectiveEmployeeId =
     session.role === "employee" ? session.id : scope.employeeId ?? null;
 
+  const canSeeAllUsers =
+    session.role === "admin" || session.permissions?.rankingScope === "full";
+
   const refDate = scope.referenceDate || getTodayDateString();
   const windows = getTargetPeriodWindows(refDate);
 
-  // Build rule filter conditions
   const ruleConds: SQL[] = [];
-  if (effectiveEmployeeId) {
-    ruleConds.push(
-      or(eq(targets.employeeId, effectiveEmployeeId), isNull(targets.employeeId))!
-    );
-  }
   if (scope.projectId) {
     ruleConds.push(
       or(eq(targets.projectId, scope.projectId), isNull(targets.projectId))!
@@ -47,7 +51,10 @@ export async function computeTargetProgress(
   }
   if (scope.backlinkTypeId) {
     ruleConds.push(
-      or(eq(targets.backlinkTypeId, scope.backlinkTypeId), isNull(targets.backlinkTypeId))!
+      or(
+        eq(targets.backlinkTypeId, scope.backlinkTypeId),
+        isNull(targets.backlinkTypeId)
+      )!
     );
   }
   if (scope.domain) {
@@ -60,62 +67,23 @@ export async function computeTargetProgress(
   }
   if (scope.targetLinkId) {
     ruleConds.push(
-      or(eq(targets.targetLinkId, scope.targetLinkId), isNull(targets.targetLinkId))!
+      or(
+        eq(targets.targetLinkId, scope.targetLinkId),
+        isNull(targets.targetLinkId)
+      )!
     );
   }
 
-  const allMatchingRules = await db
-    .select()
-    .from(targets)
-    .where(ruleConds.length > 0 ? and(...ruleConds) : undefined);
-
-  // If employee-specific rules exist, prefer them over wildcard employee rules
-  let selectedRules = allMatchingRules;
-  if (effectiveEmployeeId) {
-    const empSpecific = allMatchingRules.filter(
-      (r) => r.employeeId === effectiveEmployeeId
-    );
-    if (empSpecific.length > 0) {
-      selectedRules = empSpecific;
-    }
-  }
-
-  // Similarly prefer exact dimension matches over wildcard if specific filter is set
-  const refineByDim = <T extends number | string>(
-    list: typeof selectedRules,
-    filterVal: T | null | undefined,
-    getter: (r: (typeof selectedRules)[number]) => T | null
-  ) => {
-    if (!filterVal) return list;
-    const exact = list.filter((r) => getter(r) === filterVal);
-    return exact.length > 0 ? exact : list;
-  };
-
-  selectedRules = refineByDim(selectedRules, scope.projectId, (r) => r.projectId);
-  selectedRules = refineByDim(selectedRules, scope.backlinkTypeId, (r) => r.backlinkTypeId);
-  selectedRules = refineByDim(
-    selectedRules,
-    scope.domain?.toLowerCase() ?? null,
-    (r) => r.backlinkDomain
-  );
-  selectedRules = refineByDim(selectedRules, scope.targetLinkId, (r) => r.targetLinkId);
-
-  const dailyTarget = selectedRules.reduce((acc, r) => acc + r.dailyTarget, 0);
-
-  // Query actual counts in a single scan over the 6-month window!
-  const actualConds: SQL[] = [
+  const sharedActualConds: SQL[] = [
     gte(backlinks.publishDate, windows.sixMonth.start),
     lte(backlinks.publishDate, windows.sixMonth.end),
   ];
-  if (effectiveEmployeeId) {
-    actualConds.push(eq(backlinks.employeeId, effectiveEmployeeId));
-  }
   if (scope.projectId) {
-    actualConds.push(eq(backlinks.projectId, scope.projectId));
+    sharedActualConds.push(eq(backlinks.projectId, scope.projectId));
   }
   if (scope.backlinkTypeId) {
     const typeId = scope.backlinkTypeId;
-    actualConds.push(
+    sharedActualConds.push(
       or(
         eq(backlinks.backlinkTypeId, typeId),
         sql`EXISTS (SELECT 1 FROM backlink_link_types blt WHERE blt.backlink_id = ${backlinks.id} AND blt.backlink_type_id = ${typeId})`
@@ -123,22 +91,92 @@ export async function computeTargetProgress(
     );
   }
   if (scope.domain) {
-    actualConds.push(eq(backlinks.backlinkDomain, scope.domain.toLowerCase()));
+    sharedActualConds.push(
+      eq(backlinks.backlinkDomain, scope.domain.toLowerCase())
+    );
   }
   if (scope.targetLinkId) {
-    actualConds.push(eq(backlinks.targetLinkId, scope.targetLinkId));
+    sharedActualConds.push(eq(backlinks.targetLinkId, scope.targetLinkId));
   }
 
-  const [counts] = await db
-    .select({
-      daily: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.publishDate} = ${windows.daily.start})::int`,
-      weekly: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.publishDate} >= ${windows.weekly.start} AND ${backlinks.publishDate} <= ${windows.weekly.end})::int`,
-      monthly: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.publishDate} >= ${windows.monthly.start} AND ${backlinks.publishDate} <= ${windows.monthly.end})::int`,
-      threeMonth: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.publishDate} >= ${windows.threeMonth.start} AND ${backlinks.publishDate} <= ${windows.threeMonth.end})::int`,
-      sixMonth: sql<number>`COUNT(*)::int`,
-    })
-    .from(backlinks)
-    .where(and(...actualConds));
+  const [allMatchingRules, userActualRows, activeUserRows] = await Promise.all([
+    db
+      .select()
+      .from(targets)
+      .where(ruleConds.length > 0 ? and(...ruleConds) : undefined),
+    db
+      .select({
+        employeeId: backlinks.employeeId,
+        daily: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.publishDate} = ${windows.daily.start})::int`,
+        weekly: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.publishDate} >= ${windows.weekly.start} AND ${backlinks.publishDate} <= ${windows.weekly.end})::int`,
+        monthly: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.publishDate} >= ${windows.monthly.start} AND ${backlinks.publishDate} <= ${windows.monthly.end})::int`,
+        threeMonth: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.publishDate} >= ${windows.threeMonth.start} AND ${backlinks.publishDate} <= ${windows.threeMonth.end})::int`,
+        sixMonth: sql<number>`COUNT(*)::int`,
+      })
+      .from(backlinks)
+      .where(
+        and(
+          ...sharedActualConds,
+          !canSeeAllUsers ? eq(backlinks.employeeId, session.id) : undefined
+        )
+      )
+      .groupBy(backlinks.employeeId),
+    canSeeAllUsers
+      ? db
+          .select({
+            id: users.id,
+            username: users.username,
+            displayName: users.displayName,
+          })
+          .from(users)
+          .where(eq(users.isActive, true))
+          .orderBy(asc(users.displayName))
+      : Promise.resolve([
+          {
+            id: session.id,
+            username: session.username,
+            displayName: session.displayName,
+          },
+        ]),
+  ]);
+
+  const { selectedRules, dailyTarget } = resolveScopedTargetRules(
+    allMatchingRules,
+    {
+      employeeId: effectiveEmployeeId,
+      projectId: scope.projectId,
+      backlinkTypeId: scope.backlinkTypeId,
+      domain: scope.domain,
+      targetLinkId: scope.targetLinkId,
+    }
+  );
+
+  const actualByUserId = new Map<
+    number,
+    {
+      daily: number;
+      weekly: number;
+      monthly: number;
+      threeMonth: number;
+      sixMonth: number;
+    }
+  >();
+  let totalDaily = 0;
+  let totalWeekly = 0;
+  let totalMonthly = 0;
+  let totalThreeMonth = 0;
+  let totalSixMonth = 0;
+
+  for (const row of userActualRows) {
+    actualByUserId.set(row.employeeId, row);
+    if (!effectiveEmployeeId || row.employeeId === effectiveEmployeeId) {
+      totalDaily += row.daily;
+      totalWeekly += row.weekly;
+      totalMonthly += row.monthly;
+      totalThreeMonth += row.threeMonth;
+      totalSixMonth += row.sixMonth;
+    }
+  }
 
   const makePeriod = (
     label: string,
@@ -146,8 +184,6 @@ export async function computeTargetProgress(
     actual: number
   ): PeriodProgress => {
     const target = dailyTarget * win.workingDays;
-    const percent =
-      target <= 0 ? (actual > 0 ? 100 : 0) : Math.min(999, Math.round((actual / target) * 100));
     return {
       label,
       startDate: win.start,
@@ -155,20 +191,66 @@ export async function computeTargetProgress(
       workingDays: win.workingDays,
       target,
       actual,
-      percent,
+      percent: calcPercent(actual, target),
     };
   };
+
+  const makeCell = (workingDays: number, uDaily: number, actual: number): UserTargetPeriodCell => {
+    const target = uDaily * workingDays;
+    return {
+      target,
+      actual,
+      percent: calcPercent(actual, target),
+    };
+  };
+
+  const scopedUsers = effectiveEmployeeId
+    ? activeUserRows.filter((u) => u.id === effectiveEmployeeId)
+    : activeUserRows;
+
+  const byUser: UserTargetProgressItem[] = scopedUsers.map((u) => {
+    const uDailyTarget = resolveScopedTargetRules(allMatchingRules, {
+      employeeId: u.id,
+      projectId: scope.projectId,
+      backlinkTypeId: scope.backlinkTypeId,
+      domain: scope.domain,
+      targetLinkId: scope.targetLinkId,
+    }).dailyTarget;
+
+    const uActuals = actualByUserId.get(u.id) ?? {
+      daily: 0,
+      weekly: 0,
+      monthly: 0,
+      threeMonth: 0,
+      sixMonth: 0,
+    };
+
+    return {
+      userId: u.id,
+      displayName: u.displayName,
+      username: u.username,
+      dailyTarget: uDailyTarget,
+      periods: {
+        daily: makeCell(windows.daily.workingDays, uDailyTarget, uActuals.daily),
+        weekly: makeCell(windows.weekly.workingDays, uDailyTarget, uActuals.weekly),
+        monthly: makeCell(windows.monthly.workingDays, uDailyTarget, uActuals.monthly),
+        threeMonth: makeCell(windows.threeMonth.workingDays, uDailyTarget, uActuals.threeMonth),
+        sixMonth: makeCell(windows.sixMonth.workingDays, uDailyTarget, uActuals.sixMonth),
+      },
+    };
+  });
 
   return {
     referenceDate: windows.referenceDate,
     dailyTarget,
     rulesCount: selectedRules.length,
     periods: {
-      daily: makePeriod("Daily", windows.daily, counts?.daily ?? 0),
-      weekly: makePeriod("Weekly (5d)", windows.weekly, counts?.weekly ?? 0),
-      monthly: makePeriod("Monthly", windows.monthly, counts?.monthly ?? 0),
-      threeMonth: makePeriod("3-Month", windows.threeMonth, counts?.threeMonth ?? 0),
-      sixMonth: makePeriod("6-Month", windows.sixMonth, counts?.sixMonth ?? 0),
+      daily: makePeriod("Daily", windows.daily, totalDaily),
+      weekly: makePeriod("Weekly (5d)", windows.weekly, totalWeekly),
+      monthly: makePeriod("Monthly", windows.monthly, totalMonthly),
+      threeMonth: makePeriod("3-Month", windows.threeMonth, totalThreeMonth),
+      sixMonth: makePeriod("6-Month", windows.sixMonth, totalSixMonth),
     },
+    byUser,
   };
 }
