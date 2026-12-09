@@ -2,7 +2,7 @@
 // Detached helper executed after HTTP response flushes: stops old server PID, swaps .next-staging -> .next safely, starts fresh Next.js server.
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 const [, , rawPid, rootDirArg] = process.argv;
 const oldPid = Number(rawPid);
@@ -22,16 +22,17 @@ function isPidAlive(pid) {
   }
 }
 
-async function renameWithRetry(src, dest, maxAttempts = 15) {
+async function renameWithRetry(src, dest, maxAttempts = 25) {
   for (let i = 0; i < maxAttempts; i++) {
     try {
       fs.renameSync(src, dest);
-      return;
+      return true;
     } catch (err) {
       if (i === maxAttempts - 1) throw err;
-      await sleep(350);
+      await sleep(400);
     }
   }
+  return false;
 }
 
 const nextDir = path.join(rootDir, ".next");
@@ -45,34 +46,60 @@ async function main() {
     // Give HTTP response time to flush to browser
     await sleep(700);
 
-  if (Number.isInteger(oldPid) && oldPid > 0 && isPidAlive(oldPid)) {
-    try {
-      process.kill(oldPid, "SIGTERM");
-    } catch {
-      // Ignore if already exiting
-    }
-    const deadline = Date.now() + 7000;
-    while (Date.now() < deadline && isPidAlive(oldPid)) {
-      await sleep(250);
-    }
-    if (isPidAlive(oldPid)) {
-      try {
-        process.kill(oldPid, "SIGKILL");
-      } catch {
-        // Best-effort force kill
+    if (Number.isInteger(oldPid) && oldPid > 0 && isPidAlive(oldPid)) {
+      if (process.platform === "win32") {
+        try {
+          execFileSync("taskkill.exe", ["/F", "/T", "/PID", String(oldPid)], {
+            stdio: "ignore",
+          });
+        } catch {
+          try {
+            process.kill(oldPid, "SIGKILL");
+          } catch {}
+        }
+      } else {
+        try {
+          process.kill(oldPid, "SIGTERM");
+        } catch {}
       }
-      await sleep(500);
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline && isPidAlive(oldPid)) {
+        await sleep(250);
+      }
+      await sleep(800);
     }
-  }
 
-    if (fs.existsSync(stagingDir)) {
+    if (
+      fs.existsSync(path.join(stagingDir, "BUILD_ID")) &&
+      fs.existsSync(path.join(stagingDir, "routes-manifest.json"))
+    ) {
       if (fs.existsSync(prevDir)) {
-        fs.rmSync(prevDir, { recursive: true, force: true });
+        try {
+          fs.rmSync(prevDir, { recursive: true, force: true });
+        } catch {}
       }
-      if (fs.existsSync(nextDir)) {
-        await renameWithRetry(nextDir, prevDir);
+      let swapped = false;
+      try {
+        if (fs.existsSync(nextDir)) {
+          await renameWithRetry(nextDir, prevDir);
+        }
+        await renameWithRetry(stagingDir, nextDir);
+        swapped = true;
+      } catch {
+        // Fallback when Windows holds a directory lock on .next root
+        fs.cpSync(stagingDir, nextDir, { recursive: true, force: true });
+        try {
+          fs.rmSync(stagingDir, { recursive: true, force: true });
+        } catch {}
+        swapped = true;
       }
-      await renameWithRetry(stagingDir, nextDir);
+      if (swapped) {
+        fs.mkdirSync(path.join(rootDir, "backups"), { recursive: true });
+        fs.appendFileSync(
+          path.join(rootDir, "backups", "server-restart.log"),
+          `[${new Date().toISOString()}] Promoted .next-staging -> .next\n`
+        );
+      }
     }
 
     const nextBin = path.join(rootDir, "node_modules", "next", "dist", "bin", "next");
