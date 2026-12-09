@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
   Bot,
+  FileText,
+  FolderKanban,
   Info,
   Link2,
   MailCheck,
@@ -15,13 +17,23 @@ import {
 import type { EmployeePermissions } from "@/lib/rbac";
 
 interface FooterModuleItem {
-  key: "backlinks" | "outreach" | "agent" | "exchange" | "market" | "account";
+  key:
+    | "manage"
+    | "content"
+    | "backlinks"
+    | "outreach"
+    | "agent"
+    | "exchange"
+    | "market"
+    | "account";
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
   matchPaths: string[];
   permKey?: keyof Pick<
     EmployeePermissions,
+    | "canViewManage"
+    | "canViewContent"
     | "canViewOutreach"
     | "canViewAgent"
     | "canViewExchange"
@@ -31,6 +43,22 @@ interface FooterModuleItem {
 }
 
 const FOOTER_MODULES: FooterModuleItem[] = [
+  {
+    key: "manage",
+    label: "Manage",
+    href: "/manage",
+    icon: FolderKanban,
+    matchPaths: ["/manage"],
+    permKey: "canViewManage",
+  },
+  {
+    key: "content",
+    label: "Content",
+    href: "/content",
+    icon: FileText,
+    matchPaths: ["/content"],
+    permKey: "canViewContent",
+  },
   {
     key: "backlinks",
     label: "Backlinks",
@@ -138,7 +166,9 @@ export function PortalFooter({
     if (isPublic || !authenticated) return [];
     return FOOTER_MODULES.filter((mod) => {
       if (!mod.permKey) return true;
-      if (!permissions) return mod.key === "account";
+      if (!permissions) {
+        return mod.key === "manage" || mod.key === "content" || mod.key === "account";
+      }
       return Boolean(permissions[mod.permKey]);
     });
   }, [isPublic, authenticated, permissions]);

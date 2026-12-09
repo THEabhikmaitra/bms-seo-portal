@@ -63,6 +63,9 @@ const DEFAULT_FORM: Omit<PermissionGroupRow, "id" | "memberCount"> = {
   bindSessionToIp: false,
   allowedCidrs: "",
   autoRevokeOnScrape: false,
+  canViewManage: true,
+  canViewContent: true,
+  canViewProjectSecrets: false,
   canViewOutreach: false,
   canViewAgent: false,
   canViewExchange: false,
@@ -84,6 +87,9 @@ const BOOL_CONTROLS: Array<{
     | "disablePrint"
     | "bindSessionToIp"
     | "autoRevokeOnScrape"
+    | "canViewManage"
+    | "canViewContent"
+    | "canViewProjectSecrets"
     | "canViewOutreach"
     | "canViewAgent"
     | "canViewExchange"
@@ -104,6 +110,9 @@ const BOOL_CONTROLS: Array<{
   { key: "disablePrint", label: "Block Print / Save PDF", hint: "Hide workspace when printing" },
   { key: "bindSessionToIp", label: "Lock Cookie to Login IP", hint: "Reject copied session on other IP" },
   { key: "autoRevokeOnScrape", label: "Auto-Logout on Scrape Burst", hint: "Revoke JWT on 429 threshold" },
+  { key: "canViewManage", label: "Module: Manage", hint: "Project hub, keywords & info" },
+  { key: "canViewContent", label: "Module: Content", hint: "Editorial briefs, drafts & on-page QA" },
+  { key: "canViewProjectSecrets", label: "View Project Logins & Client Email", hint: "Reveal CMS credentials inside Manage" },
   { key: "canViewOutreach", label: "Module: Outreach", hint: "AI + HITL email backlink acquisition" },
   { key: "canViewAgent", label: "Module: Agent", hint: "Automated API/MCP/Browser workers" },
   { key: "canViewExchange", label: "Module: Exchange", hint: "B2B reciprocal backlink exchange" },
@@ -151,6 +160,9 @@ export function AdminGroupsTab({
       bindSessionToIp: g.bindSessionToIp,
       allowedCidrs: g.allowedCidrs || "",
       autoRevokeOnScrape: g.autoRevokeOnScrape,
+      canViewManage: g.canViewManage ?? true,
+      canViewContent: g.canViewContent ?? true,
+      canViewProjectSecrets: g.canViewProjectSecrets ?? false,
       canViewOutreach: g.canViewOutreach ?? false,
       canViewAgent: g.canViewAgent ?? false,
       canViewExchange: g.canViewExchange ?? false,

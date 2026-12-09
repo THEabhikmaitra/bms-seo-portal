@@ -60,6 +60,9 @@ export const permissionGroups = pgTable("permission_groups", {
   bindSessionToIp: boolean("bind_session_to_ip").notNull().default(false),
   allowedCidrs: text("allowed_cidrs"),
   autoRevokeOnScrape: boolean("auto_revoke_on_scrape").notNull().default(false),
+  canViewManage: boolean("can_view_manage").notNull().default(true),
+  canViewContent: boolean("can_view_content").notNull().default(true),
+  canViewProjectSecrets: boolean("can_view_project_secrets").notNull().default(false),
   canViewOutreach: boolean("can_view_outreach").notNull().default(false),
   canViewAgent: boolean("can_view_agent").notNull().default(false),
   canViewExchange: boolean("can_view_exchange").notNull().default(false),
@@ -547,4 +550,83 @@ export const marketOrders = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("idx_market_orders_status").on(table.status, table.createdAt)]
+);
+
+export const projectProfiles = pgTable("project_profiles", {
+  projectId: integer("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  leadUserId: integer("lead_user_id").references(() => users.id, { onDelete: "set null" }),
+  tier: varchar("tier", { length: 16 }).notNull().default("B"),
+  country: varchar("country", { length: 32 }).notNull().default("US"),
+  niche: varchar("niche", { length: 80 }),
+  clientName: varchar("client_name", { length: 120 }),
+  clientEmail: varchar("client_email", { length: 255 }),
+  cmsUrl: text("cms_url"),
+  encryptedCredentials: text("encrypted_credentials"),
+  competitors: text("competitors"),
+  guidelines: text("guidelines"),
+  checklist: jsonb("checklist")
+    .$type<Record<string, boolean>>()
+    .notNull()
+    .default({ gsc: false, ga4: false, sitemap: false, meta: false, schema: false }),
+  monthlySummary: text("monthly_summary"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const projectKeywords = pgTable(
+  "project_keywords",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    keyword: varchar("keyword", { length: 200 }).notNull(),
+    targetUrl: text("target_url").notNull(),
+    country: varchar("country", { length: 24 }).notNull().default("US"),
+    currentPos: integer("current_pos"),
+    previousPos: integer("previous_pos"),
+    bestPos: integer("best_pos"),
+    gscClicks: integer("gsc_clicks").notNull().default(0),
+    gscImpressions: integer("gsc_impressions").notNull().default(0),
+    priority: varchar("priority", { length: 16 }).notNull().default("Normal"),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_project_keywords_proj").on(table.projectId, table.currentPos)]
+);
+
+export const contentItems = pgTable(
+  "content_items",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    authorUserId: integer("author_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reviewerUserId: integer("reviewer_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    title: varchar("title", { length: 240 }).notNull(),
+    targetKeyword: varchar("target_keyword", { length: 200 }).notNull(),
+    stage: varchar("stage", { length: 24 }).notNull().default("brief"),
+    wordCount: integer("word_count").notNull().default(1200),
+    docUrl: text("doc_url"),
+    bodyText: text("body_text"),
+    liveUrl: text("live_url"),
+    seoCheck: jsonb("seo_check").$type<{
+      status?: number;
+      titleOk?: boolean;
+      h1Ok?: boolean;
+      metaOk?: boolean;
+      noindex?: boolean;
+    }>(),
+    reviewNote: varchar("review_note", { length: 400 }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_content_items_proj_stage").on(table.projectId, table.stage)]
 );

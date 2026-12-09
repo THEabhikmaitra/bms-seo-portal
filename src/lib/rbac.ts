@@ -18,6 +18,9 @@ export interface EmployeePermissions {
   bindSessionToIp: boolean;
   allowedCidrs: string | null;
   autoRevokeOnScrape: boolean;
+  canViewManage: boolean;
+  canViewContent: boolean;
+  canViewProjectSecrets: boolean;
   canViewOutreach: boolean;
   canViewAgent: boolean;
   canViewExchange: boolean;
@@ -43,6 +46,9 @@ export const ADMIN_FULL_PERMISSIONS: EmployeePermissions = {
   bindSessionToIp: false,
   allowedCidrs: null,
   autoRevokeOnScrape: false,
+  canViewManage: true,
+  canViewContent: true,
+  canViewProjectSecrets: true,
   canViewOutreach: true,
   canViewAgent: true,
   canViewExchange: true,
@@ -68,6 +74,9 @@ export const DEFAULT_EMPLOYEE_PERMISSIONS: EmployeePermissions = {
   bindSessionToIp: false,
   allowedCidrs: null,
   autoRevokeOnScrape: false,
+  canViewManage: true,
+  canViewContent: true,
+  canViewProjectSecrets: false,
   canViewOutreach: false,
   canViewAgent: false,
   canViewExchange: false,
@@ -93,6 +102,9 @@ export const PERMISSION_OVERRIDE_KEYS: (keyof EmployeePermissions)[] = [
   "bindSessionToIp",
   "allowedCidrs",
   "autoRevokeOnScrape",
+  "canViewManage",
+  "canViewContent",
+  "canViewProjectSecrets",
   "canViewOutreach",
   "canViewAgent",
   "canViewExchange",

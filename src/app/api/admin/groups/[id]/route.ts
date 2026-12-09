@@ -30,6 +30,9 @@ const updateGroupSchema = z.object({
   bindSessionToIp: z.boolean().optional(),
   allowedCidrs: z.string().trim().max(500).nullable().optional(),
   autoRevokeOnScrape: z.boolean().optional(),
+  canViewManage: z.boolean().optional(),
+  canViewContent: z.boolean().optional(),
+  canViewProjectSecrets: z.boolean().optional(),
   canViewOutreach: z.boolean().optional(),
   canViewAgent: z.boolean().optional(),
   canViewExchange: z.boolean().optional(),
@@ -88,6 +91,9 @@ export async function PATCH(
   if (d.bindSessionToIp !== undefined) updates.bindSessionToIp = d.bindSessionToIp;
   if (d.allowedCidrs !== undefined) updates.allowedCidrs = d.allowedCidrs?.trim() || null;
   if (d.autoRevokeOnScrape !== undefined) updates.autoRevokeOnScrape = d.autoRevokeOnScrape;
+  if (d.canViewManage !== undefined) updates.canViewManage = d.canViewManage;
+  if (d.canViewContent !== undefined) updates.canViewContent = d.canViewContent;
+  if (d.canViewProjectSecrets !== undefined) updates.canViewProjectSecrets = d.canViewProjectSecrets;
   if (d.canViewOutreach !== undefined) updates.canViewOutreach = d.canViewOutreach;
   if (d.canViewAgent !== undefined) updates.canViewAgent = d.canViewAgent;
   if (d.canViewExchange !== undefined) updates.canViewExchange = d.canViewExchange;

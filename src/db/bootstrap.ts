@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS permission_groups (
   bind_session_to_ip BOOLEAN NOT NULL DEFAULT FALSE,
   allowed_cidrs TEXT,
   auto_revoke_on_scrape BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_manage BOOLEAN NOT NULL DEFAULT TRUE,
+  can_view_content BOOLEAN NOT NULL DEFAULT TRUE,
+  can_view_project_secrets BOOLEAN NOT NULL DEFAULT FALSE,
   can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE,
   can_view_agent BOOLEAN NOT NULL DEFAULT FALSE,
   can_view_exchange BOOLEAN NOT NULL DEFAULT FALSE,
@@ -53,6 +56,9 @@ CREATE TABLE IF NOT EXISTS permission_groups (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_manage BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_content BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_project_secrets BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_agent BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_exchange BOOLEAN NOT NULL DEFAULT FALSE;
@@ -436,6 +442,60 @@ CREATE TABLE IF NOT EXISTS market_orders (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_market_orders_status ON market_orders (status, created_at);
+
+CREATE TABLE IF NOT EXISTS project_profiles (
+  project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  lead_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  tier VARCHAR(16) NOT NULL DEFAULT 'B',
+  country VARCHAR(32) NOT NULL DEFAULT 'US',
+  niche VARCHAR(80),
+  client_name VARCHAR(120),
+  client_email VARCHAR(255),
+  cms_url TEXT,
+  encrypted_credentials TEXT,
+  competitors TEXT,
+  guidelines TEXT,
+  checklist JSONB NOT NULL DEFAULT '{"gsc":false,"ga4":false,"sitemap":false,"meta":false,"schema":false}'::jsonb,
+  monthly_summary TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS project_keywords (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  keyword VARCHAR(200) NOT NULL,
+  target_url TEXT NOT NULL,
+  country VARCHAR(24) NOT NULL DEFAULT 'US',
+  current_pos INTEGER,
+  previous_pos INTEGER,
+  best_pos INTEGER,
+  gsc_clicks INTEGER NOT NULL DEFAULT 0,
+  gsc_impressions INTEGER NOT NULL DEFAULT 0,
+  priority VARCHAR(16) NOT NULL DEFAULT 'Normal',
+  last_checked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_project_keywords_proj ON project_keywords (project_id, current_pos);
+
+CREATE TABLE IF NOT EXISTS content_items (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  author_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewer_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  title VARCHAR(240) NOT NULL,
+  target_keyword VARCHAR(200) NOT NULL,
+  stage VARCHAR(24) NOT NULL DEFAULT 'brief',
+  word_count INTEGER NOT NULL DEFAULT 1200,
+  doc_url TEXT,
+  body_text TEXT,
+  live_url TEXT,
+  seo_check JSONB,
+  review_note VARCHAR(400),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_content_items_proj_stage ON content_items (project_id, stage);
 `;
 
 export async function ensureDatabaseCreated(connectionString: string): Promise<void> {

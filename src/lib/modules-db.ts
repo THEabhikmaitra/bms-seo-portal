@@ -11,7 +11,7 @@ import {
 } from "@/db/schema";
 
 const globalModules = globalThis as unknown as {
-  bmsModulesSchemaV3Ready?: boolean;
+  bmsModulesSchemaV4Ready?: boolean;
 };
 
 const MODULES_MIGRATION_SQL = `
@@ -157,6 +157,60 @@ CREATE TABLE IF NOT EXISTS market_orders (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_market_orders_status ON market_orders (status, created_at);
+
+CREATE TABLE IF NOT EXISTS project_profiles (
+  project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  lead_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  tier VARCHAR(16) NOT NULL DEFAULT 'B',
+  country VARCHAR(32) NOT NULL DEFAULT 'US',
+  niche VARCHAR(80),
+  client_name VARCHAR(120),
+  client_email VARCHAR(255),
+  cms_url TEXT,
+  encrypted_credentials TEXT,
+  competitors TEXT,
+  guidelines TEXT,
+  checklist JSONB NOT NULL DEFAULT '{"gsc":false,"ga4":false,"sitemap":false,"meta":false,"schema":false}'::jsonb,
+  monthly_summary TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS project_keywords (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  keyword VARCHAR(200) NOT NULL,
+  target_url TEXT NOT NULL,
+  country VARCHAR(24) NOT NULL DEFAULT 'US',
+  current_pos INTEGER,
+  previous_pos INTEGER,
+  best_pos INTEGER,
+  gsc_clicks INTEGER NOT NULL DEFAULT 0,
+  gsc_impressions INTEGER NOT NULL DEFAULT 0,
+  priority VARCHAR(16) NOT NULL DEFAULT 'Normal',
+  last_checked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_project_keywords_proj ON project_keywords (project_id, current_pos);
+
+CREATE TABLE IF NOT EXISTS content_items (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  author_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewer_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  title VARCHAR(240) NOT NULL,
+  target_keyword VARCHAR(200) NOT NULL,
+  stage VARCHAR(24) NOT NULL DEFAULT 'brief',
+  word_count INTEGER NOT NULL DEFAULT 1200,
+  doc_url TEXT,
+  body_text TEXT,
+  live_url TEXT,
+  seo_check JSONB,
+  review_note VARCHAR(400),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_content_items_proj_stage ON content_items (project_id, stage);
 `;
 
 async function seedIfEmpty(): Promise<void> {
@@ -351,8 +405,8 @@ async function seedIfEmpty(): Promise<void> {
 }
 
 export async function ensureModulesReady(): Promise<void> {
-  if (globalModules.bmsModulesSchemaV3Ready) return;
+  if (globalModules.bmsModulesSchemaV4Ready) return;
   await pool.query(MODULES_MIGRATION_SQL);
   await seedIfEmpty();
-  globalModules.bmsModulesSchemaV3Ready = true;
+  globalModules.bmsModulesSchemaV4Ready = true;
 }

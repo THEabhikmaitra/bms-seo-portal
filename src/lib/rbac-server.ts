@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS permission_groups (
   bind_session_to_ip BOOLEAN NOT NULL DEFAULT FALSE,
   allowed_cidrs TEXT,
   auto_revoke_on_scrape BOOLEAN NOT NULL DEFAULT FALSE,
+  can_view_manage BOOLEAN NOT NULL DEFAULT TRUE,
+  can_view_content BOOLEAN NOT NULL DEFAULT TRUE,
+  can_view_project_secrets BOOLEAN NOT NULL DEFAULT FALSE,
   can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE,
   can_view_agent BOOLEAN NOT NULL DEFAULT FALSE,
   can_view_exchange BOOLEAN NOT NULL DEFAULT FALSE,
@@ -42,6 +45,9 @@ CREATE TABLE IF NOT EXISTS permission_groups (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_manage BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_content BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_project_secrets BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_agent BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_exchange BOOLEAN NOT NULL DEFAULT FALSE;
@@ -144,6 +150,9 @@ export async function getUserSecurityContext(
         bindSessionToIp: groupRow.bindSessionToIp,
         allowedCidrs: groupRow.allowedCidrs,
         autoRevokeOnScrape: groupRow.autoRevokeOnScrape,
+        canViewManage: groupRow.canViewManage,
+        canViewContent: groupRow.canViewContent,
+        canViewProjectSecrets: groupRow.canViewProjectSecrets,
         canViewOutreach: groupRow.canViewOutreach,
         canViewAgent: groupRow.canViewAgent,
         canViewExchange: groupRow.canViewExchange,
