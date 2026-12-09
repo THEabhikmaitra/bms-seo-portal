@@ -11,6 +11,7 @@ import {
   Plus,
   Target,
 } from "lucide-react";
+import { inferBacklinkTypeIds } from "@/lib/backlink-type-infer";
 import { readClipboardText, shouldAutoFocusInput } from "@/lib/clipboard";
 import type { MetaPayload } from "@/lib/types";
 import { MultiTypePicker } from "./MultiTypePicker";
@@ -69,6 +70,47 @@ export function QuickAddBar({
     text: string;
   } | null>(null);
 
+  function focusUrlInput(onlyIfIdle = false) {
+    if (!shouldAutoFocusInput()) return;
+    if (onlyIfIdle && typeof document !== "undefined") {
+      if (document.querySelector('[role="dialog"], [role="listbox"], [aria-modal="true"]')) {
+        return;
+      }
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        active &&
+        active !== document.body &&
+        active !== urlInputRef.current &&
+        (active.tagName === "INPUT" ||
+          active.tagName === "TEXTAREA" ||
+          active.tagName === "SELECT" ||
+          active.isContentEditable)
+      ) {
+        return;
+      }
+    }
+    requestAnimationFrame(() => {
+      urlInputRef.current?.focus({ preventScroll: true });
+    });
+  }
+
+  // Auto-focus Published URL on desktop open/return so user can immediately paste & submit
+  useEffect(() => {
+    focusUrlInput(true);
+    const onVisibility = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        focusUrlInput(true);
+      }
+    };
+    const onWinFocus = () => focusUrlInput(true);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onWinFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onWinFocus);
+    };
+  }, []);
+
   // Restore saved Project from cookie once meta.projects loads
   useEffect(() => {
     if (meta.projects.length === 0) return;
@@ -79,12 +121,25 @@ export function QuickAddBar({
     setProjectId(match ? match.id : meta.projects[0].id);
   }, [meta.projects, projectId]);
 
-  // Restore saved Backlink Types from cookie once meta.backlinkTypes loads
+  // Restore saved Backlink Types (or infer from pre-typed URL) once meta.backlinkTypes loads
   useEffect(() => {
     if (meta.backlinkTypes.length === 0) return;
     const validIds = new Set(meta.backlinkTypes.map((t) => t.id));
     if (backlinkTypeIds.length > 0 && backlinkTypeIds.every((id) => validIds.has(id))) {
       return;
+    }
+
+    if (publishedUrl.trim()) {
+      const inferredIds = inferBacklinkTypeIds(
+        publishedUrl,
+        meta.backlinkTypes,
+        meta.domainMappings
+      );
+      if (inferredIds && inferredIds.length > 0) {
+        setBacklinkTypeIds(inferredIds);
+        writeCookie(COOKIE_TYPES, inferredIds.join(","));
+        return;
+      }
     }
 
     const rawSaved = readCookie(COOKIE_TYPES) || "";
@@ -96,7 +151,7 @@ export function QuickAddBar({
     setBacklinkTypeIds(
       parsed.length > 0 ? parsed : [meta.backlinkTypes[0].id]
     );
-  }, [meta.backlinkTypes, backlinkTypeIds]);
+  }, [meta.backlinkTypes, meta.domainMappings, backlinkTypeIds, publishedUrl]);
 
   const filteredTargets = useMemo(
     () => meta.targetLinks.filter((t) => t.projectId === projectId),
@@ -139,24 +194,14 @@ export function QuickAddBar({
 
   function handleUrlChange(raw: string) {
     setPublishedUrl(raw);
-    if (!meta.domainMappings || meta.domainMappings.length === 0) return;
-    try {
-      const candidate = raw.trim().includes("://")
-        ? raw.trim()
-        : `https://${raw.trim()}`;
-      const host = new URL(candidate).hostname.toLowerCase().replace(/^www\./, "");
-      if (!host.includes(".")) return;
-      const mapped = meta.domainMappings.find((m) => m.domain === host);
-      if (mapped && mapped.typeIds.length > 0) {
-        const validSet = new Set(meta.backlinkTypes.map((t) => t.id));
-        const matchingIds = mapped.typeIds.filter((id) => validSet.has(id));
-        if (matchingIds.length > 0) {
-          setBacklinkTypeIds(matchingIds);
-          writeCookie(COOKIE_TYPES, matchingIds.join(","));
-        }
-      }
-    } catch {
-      // Ignore partial URL while typing
+    const inferredIds = inferBacklinkTypeIds(
+      raw,
+      meta.backlinkTypes,
+      meta.domainMappings
+    );
+    if (inferredIds && inferredIds.length > 0) {
+      setBacklinkTypeIds(inferredIds);
+      writeCookie(COOKIE_TYPES, inferredIds.join(","));
     }
   }
 
@@ -204,6 +249,7 @@ export function QuickAddBar({
 
       setPublishedUrl("");
       setFeedback({ type: "ok", text: "Added!" });
+      focusUrlInput(false);
       onAdded();
       setTimeout(() => setFeedback(null), 2000);
     } catch {
@@ -330,6 +376,7 @@ export function QuickAddBar({
               return;
             }
             handleUrlChange(trimmed);
+            focusUrlInput(false);
             setPastedFlash(true);
             setTimeout(() => setPastedFlash(false), 1200);
           }}
