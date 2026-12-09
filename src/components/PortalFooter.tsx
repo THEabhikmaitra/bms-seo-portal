@@ -12,6 +12,7 @@ import {
   Link2,
   MailCheck,
   Store,
+  TrendingUp,
   UserCog,
 } from "lucide-react";
 import type { EmployeePermissions } from "@/lib/rbac";
@@ -19,6 +20,7 @@ import type { EmployeePermissions } from "@/lib/rbac";
 interface FooterModuleItem {
   key:
     | "manage"
+    | "rankings"
     | "content"
     | "backlinks"
     | "outreach"
@@ -49,6 +51,14 @@ const FOOTER_MODULES: FooterModuleItem[] = [
     href: "/manage",
     icon: FolderKanban,
     matchPaths: ["/manage"],
+    permKey: "canViewManage",
+  },
+  {
+    key: "rankings",
+    label: "Rankings",
+    href: "/rankings",
+    icon: TrendingUp,
+    matchPaths: ["/rankings"],
     permKey: "canViewManage",
   },
   {

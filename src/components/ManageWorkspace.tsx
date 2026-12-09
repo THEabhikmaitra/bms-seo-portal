@@ -4,8 +4,6 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
   CheckCircle2,
   ExternalLink,
   FileBarChart,
@@ -13,10 +11,7 @@ import {
   KeyRound,
   ListChecks,
   Loader2,
-  Plus,
   Search,
-  Trash2,
-  TrendingUp,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import { ModuleHeader } from "./ModuleHeader";
@@ -82,7 +77,7 @@ interface ProjectDetailPayload {
   contentStats: { total: number; published: number };
 }
 
-type DetailTab = "overview" | "keywords" | "access" | "checklist" | "report";
+type DetailTab = "overview" | "access" | "checklist" | "report";
 
 const CHECKLIST_ITEMS: Array<{ key: string; label: string }> = [
   { key: "gsc", label: "Google Search Console Connected" },
@@ -110,13 +105,6 @@ export function ManageWorkspace({
   const [tab, setTab] = useState<DetailTab>("overview");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-
-  // Keyword creation state
-  const [newKw, setNewKw] = useState("");
-  const [newUrl, setNewUrl] = useState("/");
-  const [newPos, setNewPos] = useState("");
-  const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkText, setBulkText] = useState("");
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -181,117 +169,6 @@ export function ManageWorkspace({
       }
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function addKeyword(e: React.FormEvent) {
-    e.preventDefault();
-    if (!detail || !newKw.trim() || saving) return;
-    setSaving(true);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/modules/manage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "add_keyword",
-          projectId: detail.project.id,
-          keyword: newKw.trim(),
-          targetUrl: newUrl.trim() || "/",
-          country: detail.profile.country || "US",
-          currentPos: newPos ? Number(newPos) : null,
-        }),
-      });
-      const data = (await res.json()) as { keyword?: KeywordRow; error?: string };
-      if (res.ok && data.keyword) {
-        setDetail({
-          ...detail,
-          keywords: [data.keyword, ...detail.keywords],
-        });
-        setNewKw("");
-        setNewPos("");
-        setNotice("Added");
-      } else if (data.error) {
-        setNotice(data.error);
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function bulkAddKeywords(e: React.FormEvent) {
-    e.preventDefault();
-    if (!detail || !bulkText.trim() || saving) return;
-    setSaving(true);
-    try {
-      const res = await fetch("/api/modules/manage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "bulk_keywords",
-          projectId: detail.project.id,
-          rawLines: bulkText,
-          country: detail.profile.country || "US",
-        }),
-      });
-      const data = (await res.json()) as { keywords?: KeywordRow[]; error?: string };
-      if (res.ok && data.keywords) {
-        setDetail({
-          ...detail,
-          keywords: [...data.keywords, ...detail.keywords],
-        });
-        setBulkText("");
-        setBulkOpen(false);
-        setNotice(`Added ${data.keywords.length}`);
-      } else if (data.error) {
-        setNotice(data.error);
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function updateKeywordPos(kw: KeywordRow, rawPos: string) {
-    if (!detail) return;
-    const val = rawPos.trim() === "" ? null : Number(rawPos);
-    if (val !== null && (!Number.isInteger(val) || val < 1 || val > 200)) return;
-    if (val === kw.currentPos) return;
-
-    const res = await fetch("/api/modules/manage", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "update_keyword",
-        id: kw.id,
-        projectId: detail.project.id,
-        currentPos: val,
-      }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { keyword: KeywordRow };
-      setDetail({
-        ...detail,
-        keywords: detail.keywords.map((k) => (k.id === kw.id ? data.keyword : k)),
-      });
-    }
-  }
-
-  async function deleteKeyword(id: number) {
-    if (!detail) return;
-    const res = await fetch("/api/modules/manage", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "delete_keyword",
-        id,
-        projectId: detail.project.id,
-      }),
-    });
-    if (res.ok) {
-      setDetail({
-        ...detail,
-        keywords: detail.keywords.filter((k) => k.id !== id),
-      });
     }
   }
 
@@ -419,7 +296,6 @@ export function ManageWorkspace({
                   {(
                     [
                       ["overview", "Overview", FolderKanban],
-                      ["keywords", "Keywords", TrendingUp],
                       ["access", "Access", KeyRound],
                       ["checklist", "Checklist", ListChecks],
                       ["report", "Report", FileBarChart],
@@ -470,14 +346,17 @@ export function ManageWorkspace({
                           {detail.linkStats.broken}
                         </div>
                       </div>
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                      <Link
+                        href={`/rankings?projectId=${detail.project.id}`}
+                        className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 hover:border-blue-300 hover:bg-blue-50/40"
+                      >
                         <div className="text-[10px] font-semibold text-slate-500">
-                          Content
+                          Rankings
                         </div>
                         <div className="text-lg font-bold tabular-nums text-blue-700">
-                          {detail.contentStats.published} / {detail.contentStats.total}
+                          {detail.keywords.length} KW
                         </div>
-                      </div>
+                      </Link>
                     </div>
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -621,147 +500,6 @@ export function ManageWorkspace({
                       >
                         Save
                       </button>
-                    </div>
-                  </div>
-                )}
-
-                {tab === "keywords" && (
-                  <div className="space-y-3">
-                    <form onSubmit={addKeyword} className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        required
-                        value={newKw}
-                        onChange={(e) => setNewKw(e.target.value)}
-                        placeholder="Keyword"
-                        className="h-8 min-w-[160px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
-                      />
-                      <input
-                        value={newUrl}
-                        onChange={(e) => setNewUrl(e.target.value)}
-                        placeholder="/target-page"
-                        className="h-8 w-40 rounded-lg border border-slate-200 px-2.5 text-xs"
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        max={200}
-                        value={newPos}
-                        onChange={(e) => setNewPos(e.target.value)}
-                        placeholder="Pos"
-                        className="h-8 w-16 rounded-lg border border-slate-200 px-2 text-xs tabular-nums"
-                      />
-                      <button
-                        type="submit"
-                        disabled={saving}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
-                      >
-                        <Plus className="h-3.5 w-3.5" /> Add
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBulkOpen((v) => !v)}
-                        className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        Bulk
-                      </button>
-                    </form>
-
-                    {bulkOpen && (
-                      <form
-                        onSubmit={bulkAddKeywords}
-                        className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/40 p-2.5"
-                      >
-                        <textarea
-                          rows={4}
-                          value={bulkText}
-                          onChange={(e) => setBulkText(e.target.value)}
-                          placeholder="keyword, /page, position (one per line)"
-                          className="w-full rounded-lg border border-slate-200 bg-white p-2 text-xs"
-                        />
-                        <button
-                          type="submit"
-                          className="h-7 rounded-md bg-blue-600 px-3 text-xs font-semibold text-white"
-                        >
-                          Import
-                        </button>
-                      </form>
-                    )}
-
-                    <div className="overflow-x-auto rounded-lg border border-slate-200">
-                      <table className="w-full border-collapse text-left text-xs">
-                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
-                          <tr>
-                            <th className="px-3 py-2">Keyword</th>
-                            <th className="px-3 py-2">Page</th>
-                            <th className="px-3 py-2">Pos</th>
-                            <th className="px-3 py-2">Change</th>
-                            <th className="px-3 py-2">Best</th>
-                            <th className="px-3 py-2 text-right">Act</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {detail.keywords.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="px-3 py-6 text-center text-slate-400">
-                                No keywords tracked yet.
-                              </td>
-                            </tr>
-                          ) : (
-                            detail.keywords.map((kw) => {
-                              const diff =
-                                kw.currentPos !== null && kw.previousPos !== null
-                                  ? kw.previousPos - kw.currentPos
-                                  : null;
-                              return (
-                                <tr key={kw.id}>
-                                  <td className="px-3 py-2 font-semibold text-slate-900">
-                                    {kw.keyword}
-                                  </td>
-                                  <td className="max-w-[180px] truncate px-3 py-2 text-slate-500">
-                                    {kw.targetUrl}
-                                  </td>
-                                  <td className="px-3 py-2">
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={200}
-                                      defaultValue={kw.currentPos ?? ""}
-                                      onBlur={(e) => void updateKeywordPos(kw, e.target.value)}
-                                      className="h-6 w-14 rounded border border-slate-200 px-1.5 text-xs font-semibold tabular-nums"
-                                    />
-                                  </td>
-                                  <td className="px-3 py-2 tabular-nums">
-                                    {diff === null || diff === 0 ? (
-                                      <span className="text-slate-400">—</span>
-                                    ) : diff > 0 ? (
-                                      <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
-                                        <ArrowUp className="h-3 w-3" /> {diff}
-                                      </span>
-                                    ) : (
-                                      <span className="inline-flex items-center gap-0.5 font-semibold text-rose-600">
-                                        <ArrowDown className="h-3 w-3" /> {Math.abs(diff)}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td className="px-3 py-2 tabular-nums text-slate-600">
-                                    {kw.bestPos ?? "—"}
-                                  </td>
-                                  <td className="px-3 py-2 text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() => void deleteKeyword(kw.id)}
-                                      aria-label="Delete keyword"
-                                      className="text-slate-400 hover:text-rose-600"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          )}
-                        </tbody>
-                      </table>
                     </div>
                   </div>
                 )}
