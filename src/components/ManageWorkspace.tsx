@@ -91,15 +91,21 @@ export function ManageWorkspace({
   user,
   initialProjects,
   staff,
+  initialProjectId,
 }: {
   user: SessionUser;
   initialProjects: ManageProjectSummary[];
   staff: ManageStaffRow[];
+  initialProjectId?: number;
 }) {
   const [projectsList, setProjectsList] = useState<ManageProjectSummary[]>(initialProjects);
   const [filterMode, setFilterMode] = useState<"all" | "alerts" | "tierA">("all");
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState<number>(initialProjects[0]?.id ?? 0);
+  const [selectedId, setSelectedId] = useState<number>(
+    initialProjectId && initialProjects.some((p) => p.id === initialProjectId)
+      ? initialProjectId
+      : initialProjects[0]?.id ?? 0
+  );
   const [detail, setDetail] = useState<ProjectDetailPayload | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [tab, setTab] = useState<DetailTab>("overview");
@@ -176,7 +182,7 @@ export function ManageWorkspace({
     <div className="flex min-h-full flex-col bg-slate-50">
       <ModuleHeader
         user={user}
-        moduleName="Manage"
+        moduleName="Projects"
         badgeClassName="border-blue-200 bg-blue-50 text-blue-700"
         rightSlot={
           <div className="flex items-center gap-1.5">

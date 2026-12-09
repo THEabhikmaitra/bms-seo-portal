@@ -9,17 +9,21 @@ import {
   FileText,
   FolderKanban,
   Info,
+  LayoutGrid,
   Link2,
   MailCheck,
   Store,
   TrendingUp,
   UserCog,
+  Users,
 } from "lucide-react";
 import type { EmployeePermissions } from "@/lib/rbac";
 
 interface FooterModuleItem {
   key:
-    | "manage"
+    | "overview"
+    | "projects"
+    | "teams"
     | "rankings"
     | "content"
     | "backlinks"
@@ -46,11 +50,27 @@ interface FooterModuleItem {
 
 const FOOTER_MODULES: FooterModuleItem[] = [
   {
-    key: "manage",
-    label: "Manage",
-    href: "/manage",
+    key: "overview",
+    label: "Overview",
+    href: "/overview",
+    icon: LayoutGrid,
+    matchPaths: ["/overview"],
+    permKey: "canViewManage",
+  },
+  {
+    key: "projects",
+    label: "Projects",
+    href: "/projects",
     icon: FolderKanban,
-    matchPaths: ["/manage"],
+    matchPaths: ["/projects", "/manage"],
+    permKey: "canViewManage",
+  },
+  {
+    key: "teams",
+    label: "Teams",
+    href: "/teams",
+    icon: Users,
+    matchPaths: ["/teams"],
     permKey: "canViewManage",
   },
   {
@@ -177,11 +197,51 @@ export function PortalFooter({
     return FOOTER_MODULES.filter((mod) => {
       if (!mod.permKey) return true;
       if (!permissions) {
-        return mod.key === "manage" || mod.key === "content" || mod.key === "account";
+        return (
+          mod.key === "overview" ||
+          mod.key === "projects" ||
+          mod.key === "teams" ||
+          mod.key === "rankings" ||
+          mod.key === "content" ||
+          mod.key === "account"
+        );
       }
       return Boolean(permissions[mod.permKey]);
     });
   }, [isPublic, authenticated, permissions]);
+
+  const leftModules = useMemo(
+    () => visibleModules.filter((m) => m.key !== "account"),
+    [visibleModules]
+  );
+  const accountModule = useMemo(
+    () => visibleModules.find((m) => m.key === "account") ?? null,
+    [visibleModules]
+  );
+
+  function renderModuleLink(mod: FooterModuleItem) {
+    const Icon = mod.icon;
+    const active = mod.matchPaths.some((p) =>
+      p === "/"
+        ? pathname === "/"
+        : pathname === p || pathname.startsWith(`${p}/`)
+    );
+    return (
+      <Link
+        key={mod.key}
+        href={mod.href}
+        aria-current={active ? "page" : undefined}
+        className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+          active
+            ? "bg-slate-900 text-white shadow-2xs"
+            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+        }`}
+      >
+        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden={true} />
+        <span>{mod.label}</span>
+      </Link>
+    );
+  }
 
   return (
     <footer className="print:hidden relative z-30 shrink-0 border-t border-slate-200 bg-white/95 px-2.5 py-1.5 backdrop-blur-xs">
@@ -191,38 +251,18 @@ export function PortalFooter({
           aria-label="Workspace modules"
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar"
         >
-          {visibleModules.map((mod) => {
-            const Icon = mod.icon;
-            const active =
-              mod.href === "/"
-                ? pathname === "/" ||
-                  pathname.startsWith("/ranking") ||
-                  pathname.startsWith("/admin")
-                : pathname === mod.href || pathname.startsWith(`${mod.href}/`);
-            return (
-              <Link
-                key={mod.key}
-                href={mod.href}
-                aria-current={active ? "page" : undefined}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  active
-                    ? "bg-slate-900 text-white shadow-2xs"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden={true} />
-                <span>{mod.label}</span>
-              </Link>
-            );
-          })}
+          {leftModules.map(renderModuleLink)}
         </nav>
 
-        {/* Right corner: Compact Info icon + hover/focus popover */}
-        <div
-          className="group relative shrink-0"
-          onMouseEnter={() => setInfoOpen(true)}
-          onMouseLeave={() => setInfoOpen(false)}
-        >
+        {/* Right: Account + Compact Info icon + hover/focus popover */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {accountModule && renderModuleLink(accountModule)}
+
+          <div
+            className="group relative shrink-0"
+            onMouseEnter={() => setInfoOpen(true)}
+            onMouseLeave={() => setInfoOpen(false)}
+          >
           <button
             type="button"
             aria-label="Portal info and license details"
@@ -280,6 +320,7 @@ export function PortalFooter({
                 GitHub
               </a>
             </div>
+          </div>
           </div>
         </div>
       </div>
