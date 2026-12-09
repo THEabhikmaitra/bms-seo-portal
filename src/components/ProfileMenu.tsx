@@ -484,74 +484,25 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
 
   return (
     <>
-      <div className="flex items-center gap-1">
-        {micState === "ready" && (
-          <button
-            type="button"
-            onClick={() => void handleToggleVoice()}
-            title={
-              voiceSettings.enabled
-                ? voiceArmed
-                  ? "Listening for command..."
-                  : voiceSettings.wakeWordEnabled
-                  ? `Voice ON (say "${voiceSettings.wakeWords[0] || "bms"} ...") — click to pause`
-                  : "Voice ON — click to pause"
-                : "Enable Voice Command (hover Profile to customize)"
-            }
-            aria-label={
-              voiceSettings.enabled
-                ? "Voice listening active — click to pause"
-                : "Enable Voice Command"
-            }
-            className={`inline-flex h-7 items-center justify-center gap-1 rounded-full border transition ${
-              voiceSettings.enabled
-                ? voiceArmed
-                  ? "border-amber-300 bg-amber-50 px-2 text-[10px] font-semibold text-amber-800"
-                  : "border-emerald-200 bg-emerald-50 px-2 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100"
-                : "w-7 border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
-            }`}
-          >
-            {voiceSettings.enabled ? (
-              <>
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    voiceArmed
-                      ? "animate-ping bg-amber-500"
-                      : "bg-emerald-500"
-                  }`}
-                />
-                <Mic className="h-3 w-3" aria-hidden="true" />
-              </>
-            ) : (
-              <MicOff className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            )}
-          </button>
-        )}
-        {micState === "needs_https" && (
-          <button
-            type="button"
-            onClick={openHttpsForMic}
-            title="Voice requires HTTPS — switch to https://...:3443"
-            aria-label="Open HTTPS for Voice Command"
-            className="inline-flex h-7 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-100"
-          >
-            <MicOff className="h-3 w-3" aria-hidden="true" />
-            <span>HTTPS</span>
-          </button>
-        )}
-
-        <div
-          className="group relative"
-          onMouseLeave={() => setMenuOpen(false)}
+      <div
+        className="group relative"
+        onMouseLeave={() => setMenuOpen(false)}
+      >
+        <button
+          type="button"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-expanded={menuOpen}
+          aria-label="User profile & logout"
+          title={
+            hasMic && voiceSettings.enabled
+              ? `${profile.displayName} (@${profile.username}) · Voice ${
+                  voiceArmed ? "Listening..." : "ON"
+                }`
+              : `${profile.displayName} (@${profile.username})`
+          }
+          className="relative inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
         >
-          <button
-            type="button"
-            onClick={() => setMenuOpen((v) => !v)}
-            aria-expanded={menuOpen}
-            aria-label="User profile & logout"
-            title={`${profile.displayName} (@${profile.username})`}
-            className="inline-flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-          >
+          <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full">
             {profile.avatarData ? (
               <img
                 src={profile.avatarData}
@@ -561,7 +512,15 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
             ) : (
               <User className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-          </button>
+          </span>
+          {hasMic && voiceSettings.enabled && (
+            <span
+              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white ${
+                voiceArmed ? "animate-ping bg-amber-500" : "bg-emerald-500"
+              }`}
+            />
+          )}
+        </button>
 
         {/* Hover / Click Profile Card */}
         <div
@@ -741,7 +700,6 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
               </div>
             </div>
           </div>
-        </div>
         </div>
       </div>
 

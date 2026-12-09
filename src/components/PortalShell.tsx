@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpDown,
@@ -10,7 +9,6 @@ import {
   FilterX,
   GitCompareArrows,
   Search,
-  ShieldCheck,
   Table2,
   TrendingDown,
   TrendingUp,
@@ -528,17 +526,6 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                 <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
-
-            {user.role === "admin" && (
-              <Link
-                href="/admin"
-                title="Admin E2E Panel"
-                aria-label="Admin E2E Panel"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
-            )}
 
             <ProfileMenu user={user} onLogout={handleLogout} />
           </div>
