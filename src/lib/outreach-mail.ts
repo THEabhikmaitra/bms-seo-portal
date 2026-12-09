@@ -179,9 +179,20 @@ async function extractReadableSnippet(rawSource: Buffer): Promise<string> {
   }
 }
 
+function isBounceMessage(fromAddr: string, subject: string): boolean {
+  const f = fromAddr.toLowerCase();
+  const s = subject.toLowerCase();
+  return (
+    f.includes("mailer-daemon") ||
+    f.includes("postmaster") ||
+    /undeliverable|delivery status notification|failure notice|returned mail|mail delivery failed/i.test(s)
+  );
+}
+
 export async function syncUserMailboxReplies(userId: number): Promise<{
   checkedMailboxes: number;
   matchedReplies: number;
+  bouncedCount: number;
   errors: string[];
 }> {
   const boxes = await db
@@ -190,7 +201,7 @@ export async function syncUserMailboxReplies(userId: number): Promise<{
     .where(eq(outreachMailboxes.userId, userId));
 
   if (boxes.length === 0) {
-    return { checkedMailboxes: 0, matchedReplies: 0, errors: [] };
+    return { checkedMailboxes: 0, matchedReplies: 0, bouncedCount: 0, errors: [] };
   }
 
   const prospects = await db.select().from(outreachProspects);
@@ -205,6 +216,7 @@ export async function syncUserMailboxReplies(userId: number): Promise<{
   }
 
   let matchedReplies = 0;
+  let bouncedCount = 0;
   const errors: string[] = [];
 
   for (const box of boxes) {
@@ -223,11 +235,13 @@ export async function syncUserMailboxReplies(userId: number): Promise<{
 
     try {
       await client.connect();
+      const since = new Date(Date.now() - 14 * 86_400_000);
+
+      // 1. Scan INBOX for replies and bounce notices
       const lock = await client.getMailboxLock("INBOX");
       try {
-        const since = new Date(Date.now() - 14 * 86_400_000);
         const uids = await client.search({ since }, { uid: true });
-        const recentUids = Array.isArray(uids) ? uids.slice(-30) : [];
+        const recentUids = Array.isArray(uids) ? uids.slice(-35) : [];
 
         if (recentUids.length > 0) {
           for await (const msg of client.fetch(
@@ -237,6 +251,43 @@ export async function syncUserMailboxReplies(userId: number): Promise<{
           )) {
             const fromAddr = msg.envelope?.from?.[0]?.address?.trim().toLowerCase() || "";
             const inReplyTo = msg.envelope?.inReplyTo?.trim().toLowerCase() || "";
+            const subject = msg.envelope?.subject || "";
+
+            const snippet = msg.source
+              ? await extractReadableSnippet(msg.source)
+              : subject || "Reply received";
+            const msgDate = msg.envelope?.date
+              ? new Date(msg.envelope.date).toLocaleString()
+              : "Synced";
+
+            if (isBounceMessage(fromAddr, subject)) {
+              const rawLower = (msg.source ? msg.source.toString("utf8") : snippet).toLowerCase();
+              for (const [targetEmail, prospect] of emailMap.entries()) {
+                if (!rawLower.includes(targetEmail)) continue;
+                const existingThread = Array.isArray(prospect.thread) ? prospect.thread : [];
+                if (existingThread.some((e) => e.text.startsWith("Bounced:"))) continue;
+                const reason = snippet.slice(0, 180) || "Delivery failed";
+                const updatedThread = [
+                  ...existingThread,
+                  { sender: "ai" as const, at: msgDate, text: `Bounced: ${reason}` },
+                ];
+                await db
+                  .update(outreachProspects)
+                  .set({
+                    stage: "bounced",
+                    bouncedAt: new Date(),
+                    bounceReason: reason,
+                    nextFollowUpAt: null,
+                    thread: updatedThread,
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(outreachProspects.id, prospect.id));
+                prospect.stage = "bounced";
+                prospect.thread = updatedThread;
+                bouncedCount += 1;
+              }
+              continue;
+            }
 
             const prospect =
               (inReplyTo ? msgIdMap.get(inReplyTo) : undefined) ||
@@ -244,12 +295,6 @@ export async function syncUserMailboxReplies(userId: number): Promise<{
 
             if (!prospect) continue;
 
-            const snippet = msg.source
-              ? await extractReadableSnippet(msg.source)
-              : msg.envelope?.subject || "Reply received";
-            const msgDate = msg.envelope?.date
-              ? new Date(msg.envelope.date).toLocaleString()
-              : "Synced";
             const existingThread = Array.isArray(prospect.thread) ? prospect.thread : [];
             const alreadyRecorded = existingThread.some(
               (entry) => entry.sender === "prospect" && entry.text === snippet
@@ -265,21 +310,77 @@ export async function syncUserMailboxReplies(userId: number): Promise<{
               },
             ];
 
+            const nextStage = prospect.stage === "placed" ? "placed" : "replied";
             await db
               .update(outreachProspects)
               .set({
-                stage: prospect.stage === "placed" ? "placed" : "replied",
+                stage: nextStage,
+                nextFollowUpAt: null,
                 thread: updatedThread,
                 updatedAt: new Date(),
               })
               .where(eq(outreachProspects.id, prospect.id));
 
+            prospect.stage = nextStage;
+            prospect.thread = updatedThread;
             matchedReplies += 1;
           }
         }
       } finally {
         lock.release();
       }
+
+      // 2. Best-effort sync external replies sent from user's Sent folder
+      try {
+        const folders = await client.list();
+        const sentFolder = folders.find(
+          (f) => f.specialUse === "\\Sent" || /^(sent|sent items|sent mail)$/i.test(f.name)
+        );
+        if (sentFolder) {
+          const sentLock = await client.getMailboxLock(sentFolder.path);
+          try {
+            const sentUids = await client.search({ since }, { uid: true });
+            const recentSent = Array.isArray(sentUids) ? sentUids.slice(-20) : [];
+            if (recentSent.length > 0) {
+              for await (const msg of client.fetch(
+                recentSent,
+                { envelope: true, source: true },
+                { uid: true }
+              )) {
+                const toAddr = msg.envelope?.to?.[0]?.address?.trim().toLowerCase() || "";
+                const prospect = toAddr ? emailMap.get(toAddr) : undefined;
+                if (!prospect) continue;
+
+                const snippet = msg.source
+                  ? await extractReadableSnippet(msg.source)
+                  : msg.envelope?.subject || "Sent email";
+                const existingThread = Array.isArray(prospect.thread) ? prospect.thread : [];
+                if (existingThread.some((e) => e.text === snippet)) continue;
+                const msgDate = msg.envelope?.date
+                  ? new Date(msg.envelope.date).toLocaleString()
+                  : "Sent";
+                const updatedThread = [
+                  ...existingThread,
+                  { sender: "human" as const, at: msgDate, text: snippet },
+                ];
+                await db
+                  .update(outreachProspects)
+                  .set({
+                    thread: updatedThread,
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(outreachProspects.id, prospect.id));
+                prospect.thread = updatedThread;
+              }
+            }
+          } finally {
+            sentLock.release();
+          }
+        }
+      } catch {
+        // Sent folder sync is best-effort
+      }
+
       await client.logout();
       await db
         .update(outreachMailboxes)
@@ -309,5 +410,5 @@ export async function syncUserMailboxReplies(userId: number): Promise<{
     }
   }
 
-  return { checkedMailboxes: boxes.length, matchedReplies, errors };
+  return { checkedMailboxes: boxes.length, matchedReplies, bouncedCount, errors };
 }

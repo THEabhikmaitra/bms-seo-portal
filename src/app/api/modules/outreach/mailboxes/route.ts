@@ -11,6 +11,7 @@ import {
   resolveEmailServerConfig,
   type EmailProviderId,
 } from "@/lib/email-providers";
+import { checkSenderDomainHealth, type DomainMailHealth } from "@/lib/email-dns";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import {
@@ -77,7 +78,7 @@ function sanitizeMailbox(row: typeof outreachMailboxes.$inferSelect) {
   };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const auth = await requireModuleApi("canViewOutreach");
   if (auth.error) return auth.error;
 
@@ -88,7 +89,25 @@ export async function GET() {
     .where(eq(outreachMailboxes.userId, auth.user.id))
     .orderBy(desc(outreachMailboxes.isDefault), desc(outreachMailboxes.id));
 
-  return NextResponse.json({ mailboxes: rows.map(sanitizeMailbox) });
+  const includeDns = new URL(request.url).searchParams.get("dns") === "1";
+  let domainHealth: Record<string, DomainMailHealth> | undefined;
+  if (includeDns && rows.length > 0) {
+    domainHealth = {};
+    const uniqueEmails = Array.from(new Set(rows.map((r) => r.email)));
+    const checks = await Promise.all(
+      uniqueEmails.map(async (em) => ({ em, res: await checkSenderDomainHealth(em) }))
+    );
+    const byEmail = new Map(checks.map((c) => [c.em, c.res]));
+    for (const r of rows) {
+      const h = byEmail.get(r.email);
+      if (h) domainHealth[String(r.id)] = h;
+    }
+  }
+
+  return NextResponse.json({
+    mailboxes: rows.map(sanitizeMailbox),
+    ...(domainHealth ? { domainHealth } : {}),
+  });
 }
 
 export async function POST(request: Request) {

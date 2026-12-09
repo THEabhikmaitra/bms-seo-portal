@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   Inbox,
@@ -23,11 +24,14 @@ import {
   type OutreachMailboxRow,
 } from "./OutreachMailboxesModal";
 
-export type OutreachStage = "hitl_review" | "queued" | "replied" | "placed";
+export type OutreachStage = "hitl_review" | "queued" | "replied" | "placed" | "bounced";
 
 export interface OutreachProspectRow {
   id: number;
   mailboxId?: number | null;
+  autoFollowUp?: boolean;
+  followUpCount?: number;
+  bounceReason?: string | null;
   domain: string;
   contactName: string;
   contactEmail: string;
@@ -59,6 +63,10 @@ const STAGE_META: Record<OutreachStage, { label: string; badge: string }> = {
     label: "Placed",
     badge: "border-emerald-200 bg-emerald-50 text-emerald-700",
   },
+  bounced: {
+    label: "Bounced",
+    badge: "border-rose-200 bg-rose-50 text-rose-700",
+  },
 };
 
 export function OutreachWorkspace({
@@ -82,7 +90,7 @@ export function OutreachWorkspace({
   const [selectedMailboxId, setSelectedMailboxId] = useState<number | "">(
     initialMailboxes.find((m) => m.isDefault)?.id ?? initialMailboxes[0]?.id ?? ""
   );
-  const [autoFollowUp, setAutoFollowUp] = useState(false);
+  const [replyText, setReplyText] = useState("");
   const [newDomain, setNewDomain] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [showAdd, setShowAdd] = useState(false);
@@ -97,6 +105,7 @@ export function OutreachWorkspace({
       queued: 0,
       replied: 0,
       placed: 0,
+      bounced: 0,
     };
     for (const p of prospects) map[p.stage] += 1;
     return map;
@@ -127,7 +136,20 @@ export function OutreachWorkspace({
     );
   }
 
-  async function patchActive(targetStage?: OutreachStage, dispatchEmail = false) {
+  async function refreshMailboxes() {
+    const refreshed = await fetch("/api/modules/outreach/mailboxes");
+    if (refreshed.ok) {
+      const mb = (await refreshed.json()) as { mailboxes: OutreachMailboxRow[] };
+      setMailboxes(mb.mailboxes);
+    }
+  }
+
+  async function patchActive(options: {
+    targetStage?: OutreachStage;
+    dispatchEmail?: boolean;
+    autoFollowUp?: boolean;
+    inlineReply?: string;
+  }) {
     if (!active || busy) return;
     setBusy(true);
     setNotice(null);
@@ -143,9 +165,11 @@ export function OutreachWorkspace({
           id: active.id,
           subject: active.subject,
           draftBody: active.draftBody,
-          stage: targetStage,
+          replyText: options.inlineReply,
+          stage: options.targetStage,
           mailboxId: boxId,
-          dispatchEmail,
+          autoFollowUp: options.autoFollowUp,
+          dispatchEmail: options.dispatchEmail,
         }),
       });
       const data = (await res.json()) as {
@@ -159,14 +183,19 @@ export function OutreachWorkspace({
       setProspects((prev) =>
         prev.map((p) => (p.id === data.prospect!.id ? data.prospect! : p))
       );
-      if (dispatchEmail) {
-        const refreshed = await fetch("/api/modules/outreach/mailboxes");
-        if (refreshed.ok) {
-          const mb = (await refreshed.json()) as { mailboxes: OutreachMailboxRow[] };
-          setMailboxes(mb.mailboxes);
-        }
+      if (options.inlineReply) setReplyText("");
+      if (options.dispatchEmail || options.inlineReply) {
+        await refreshMailboxes();
       }
-      setNotice(dispatchEmail ? (canSendLive ? "Sent" : "Queued") : "Saved");
+      setNotice(
+        options.inlineReply
+          ? "Replied"
+          : options.dispatchEmail
+          ? canSendLive
+            ? "Sent"
+            : "Queued"
+          : "Saved"
+      );
     } finally {
       setBusy(false);
     }
@@ -184,6 +213,7 @@ export function OutreachWorkspace({
       });
       const data = (await res.json()) as {
         matchedReplies?: number;
+        bouncedCount?: number;
         mailboxes?: OutreachMailboxRow[];
         errors?: string[];
       };
@@ -193,11 +223,15 @@ export function OutreachWorkspace({
         const listData = (await listRes.json()) as { prospects: OutreachProspectRow[] };
         setProspects(listData.prospects);
       }
-      setNotice(
-        data.errors?.length
-          ? data.errors[0]
-          : `${data.matchedReplies ?? 0} new`
-      );
+      if (data.errors?.length) {
+        setNotice(data.errors[0]);
+      } else {
+        const replies = data.matchedReplies ?? 0;
+        const bounces = data.bouncedCount ?? 0;
+        setNotice(
+          bounces > 0 ? `${replies} reply · ${bounces} bounce` : `${replies} new`
+        );
+      }
     } finally {
       setSyncing(false);
     }
@@ -244,6 +278,8 @@ export function OutreachWorkspace({
     }
   }
 
+  const activeAuto = Boolean(active?.autoFollowUp);
+
   return (
     <div className="flex min-h-full flex-col bg-slate-50">
       <ModuleHeader
@@ -280,18 +316,21 @@ export function OutreachWorkspace({
                 <span>Sync</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setAutoFollowUp((v) => !v)}
-              className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold ${
-                autoFollowUp
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                  : "border-amber-200 bg-amber-50 text-amber-800"
-              }`}
-            >
-              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{autoFollowUp ? "Auto" : "HITL"}</span>
-            </button>
+            {active && (
+              <button
+                type="button"
+                onClick={() => void patchActive({ autoFollowUp: !activeAuto })}
+                title="Toggle 3d/7d Auto Follow-ups"
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold ${
+                  activeAuto
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                    : "border-amber-200 bg-amber-50 text-amber-800"
+                }`}
+              >
+                <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{activeAuto ? "Auto +3d" : "HITL"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowAdd((v) => !v)}
@@ -336,13 +375,14 @@ export function OutreachWorkspace({
           </form>
         )}
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
           {(
             [
               ["hitl_review", "Review", Clock],
               ["queued", "Queued", Send],
               ["replied", "Replied", Inbox],
               ["placed", "Placed", CheckCircle2],
+              ["bounced", "Bounced", AlertTriangle],
             ] as const
           ).map(([key, label, Icon]) => {
             const selected = stageFilter === key;
@@ -455,6 +495,8 @@ export function OutreachWorkspace({
                           ? "border-violet-200 bg-violet-50/70"
                           : msg.sender === "human"
                           ? "border-emerald-200 bg-emerald-50/70"
+                          : msg.text.startsWith("Bounced:")
+                          ? "border-rose-200 bg-rose-50/70"
                           : "border-slate-200 bg-slate-50"
                       }`}
                     >
@@ -463,7 +505,9 @@ export function OutreachWorkspace({
                           {msg.sender === "prospect"
                             ? active.contactName
                             : msg.sender === "human"
-                            ? "Sent / Note"
+                            ? "You"
+                            : msg.text.startsWith("Bounced:")
+                            ? "Bounce"
                             : "Draft"}
                         </span>
                         <span>{msg.at}</span>
@@ -472,6 +516,33 @@ export function OutreachWorkspace({
                     </div>
                   ))}
                 </div>
+
+                {active.stage !== "hitl_review" && active.stage !== "bounced" && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (replyText.trim()) {
+                        void patchActive({ inlineReply: replyText.trim() });
+                      }
+                    }}
+                    className="flex items-center gap-1.5 border-t border-slate-100 p-2.5"
+                  >
+                    <input
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder="Write a reply..."
+                      className="h-8 flex-1 rounded-lg border border-slate-200 px-2.5 text-xs outline-none focus:border-slate-400"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || !replyText.trim()}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
+                    >
+                      <Send className="h-3 w-3" />
+                      <span>Reply</span>
+                    </button>
+                  </form>
+                )}
               </>
             )}
           </section>
@@ -528,7 +599,9 @@ export function OutreachWorkspace({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void patchActive("queued", true)}
+                      onClick={() =>
+                        void patchActive({ targetStage: "queued", dispatchEmail: true })
+                      }
                       className="inline-flex h-8 items-center justify-center gap-1 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                     >
                       <MailCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -546,7 +619,7 @@ export function OutreachWorkspace({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void patchActive("placed", false)}
+                      onClick={() => void patchActive({ targetStage: "placed" })}
                       className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -555,7 +628,7 @@ export function OutreachWorkspace({
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void patchActive("hitl_review", false)}
+                      onClick={() => void patchActive({ targetStage: "hitl_review" })}
                       className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                     >
                       <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />

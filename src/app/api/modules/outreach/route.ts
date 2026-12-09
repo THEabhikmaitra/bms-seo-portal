@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { outreachMailboxes, outreachProspects } from "@/db/schema";
 import { decryptSecret } from "@/lib/crypto";
 import { getTodayDateString } from "@/lib/dates";
+import { verifyRecipientEmailDomain } from "@/lib/email-dns";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { sendViaMailbox } from "@/lib/outreach-mail";
@@ -22,14 +23,17 @@ const createProspectSchema = z.object({
   anchorText: z.string().trim().min(1).max(200).optional(),
   dr: z.coerce.number().int().min(1).max(100).default(60),
   mailboxId: z.coerce.number().int().positive().nullable().optional(),
+  autoFollowUp: z.boolean().default(false),
 });
 
 const patchProspectSchema = z.object({
   id: z.coerce.number().int().positive(),
   subject: z.string().trim().min(1).max(255).optional(),
   draftBody: z.string().trim().min(1).max(8000).optional(),
-  stage: z.enum(["hitl_review", "queued", "replied", "placed"]).optional(),
+  replyText: z.string().trim().min(1).max(8000).optional(),
+  stage: z.enum(["hitl_review", "queued", "replied", "placed", "bounced"]).optional(),
   mailboxId: z.coerce.number().int().positive().nullable().optional(),
+  autoFollowUp: z.boolean().optional(),
   dispatchEmail: z.boolean().optional(),
   note: z.string().trim().max(500).optional(),
 });
@@ -98,6 +102,14 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
+  const mxCheck = await verifyRecipientEmailDomain(d.contactEmail);
+  if (!mxCheck.valid) {
+    return NextResponse.json(
+      { error: mxCheck.reason || "Recipient domain cannot receive emails." },
+      { status: 400 }
+    );
+  }
+
   const cleanDomain = d.domain.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
   const anchor = d.anchorText?.trim() || `${cleanDomain} editorial resource`;
   const contactName = d.contactName?.trim() || d.contactEmail.split("@")[0];
@@ -107,6 +119,7 @@ export async function POST(request: Request) {
     .values({
       userId: auth.user.id,
       mailboxId: d.mailboxId ?? null,
+      autoFollowUp: d.autoFollowUp,
       domain: cleanDomain,
       contactName,
       contactEmail: d.contactEmail,
@@ -167,14 +180,21 @@ export async function PATCH(request: Request) {
   const nextBody = d.draftBody ?? existing.draftBody;
   let nextStage = d.stage ?? existing.stage;
   const nextMailboxId = d.mailboxId !== undefined ? d.mailboxId : existing.mailboxId;
+  const nextAutoFollowUp =
+    d.autoFollowUp !== undefined ? d.autoFollowUp : existing.autoFollowUp;
+  let nextFollowUpAt = existing.nextFollowUpAt;
   const nextThread = Array.isArray(existing.thread) ? [...existing.thread] : [];
   let smtpMessageId = existing.smtpMessageId;
   let lastSentAt = existing.lastSentAt;
   let deliveryNote = "";
 
-  if (d.dispatchEmail) {
+  const isInlineReply = Boolean(d.replyText);
+  const shouldDispatch = Boolean(d.dispatchEmail || d.replyText);
+  const outgoingBody = d.replyText ?? nextBody;
+
+  if (shouldDispatch) {
     const sendSubject =
-      existing.smtpMessageId && !/^re:/i.test(nextSubject)
+      (isInlineReply || existing.smtpMessageId) && !/^re:/i.test(nextSubject)
         ? `Re: ${nextSubject}`
         : nextSubject;
 
@@ -193,12 +213,18 @@ export async function PATCH(request: Request) {
         const res = await sendViaMailbox(chosenBox.id, auth.user.id, {
           to: existing.contactEmail,
           subject: sendSubject,
-          text: nextBody,
+          text: outgoingBody,
           inReplyTo: existing.smtpMessageId,
         });
-        smtpMessageId = res.messageId;
+        smtpMessageId = res.messageId || smtpMessageId;
         lastSentAt = new Date();
-        deliveryNote = `Sent from ${chosenBox.email} (${res.sentToday}/${res.dailyLimit})`;
+        nextFollowUpAt =
+          !isInlineReply && nextAutoFollowUp
+            ? new Date(Date.now() + 3 * 86_400_000)
+            : null;
+        deliveryNote = isInlineReply
+          ? d.replyText!
+          : `Sent from ${chosenBox.email} (${res.sentToday}/${res.dailyLimit})`;
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Send failed";
         return NextResponse.json({ error: msg }, { status: 400 });
@@ -218,16 +244,25 @@ export async function PATCH(request: Request) {
             },
             existing.contactEmail,
             sendSubject,
-            nextBody
+            outgoingBody
           );
-          smtpMessageId = msgId;
+          smtpMessageId = msgId || smtpMessageId;
           lastSentAt = new Date();
-          deliveryNote = `Sent via ${settings.smtpFrom}`;
+          nextFollowUpAt = null;
+          deliveryNote = isInlineReply
+            ? d.replyText!
+            : `Sent via ${settings.smtpFrom}`;
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Mail server error";
           return NextResponse.json({ error: msg }, { status: 400 });
         }
       } else {
+        if (isInlineReply) {
+          return NextResponse.json(
+            { error: "Connect an email account to send replies." },
+            { status: 400 }
+          );
+        }
         deliveryNote = "Approved & queued (connect an email to send)";
       }
     }
@@ -235,6 +270,10 @@ export async function PATCH(request: Request) {
     deliveryNote = d.note;
   } else if (d.stage && d.stage !== existing.stage) {
     deliveryNote = `Moved to ${d.stage}`;
+  }
+
+  if (nextStage !== "queued") {
+    nextFollowUpAt = null;
   }
 
   if (deliveryNote) {
@@ -245,7 +284,7 @@ export async function PATCH(request: Request) {
     });
   }
 
-  if (d.dispatchEmail && !d.stage) {
+  if (d.dispatchEmail && !d.stage && !isInlineReply) {
     nextStage = "queued";
   }
 
@@ -256,6 +295,8 @@ export async function PATCH(request: Request) {
       draftBody: nextBody,
       stage: nextStage,
       mailboxId: nextMailboxId ?? null,
+      autoFollowUp: nextAutoFollowUp,
+      nextFollowUpAt,
       thread: nextThread,
       smtpMessageId,
       lastSentAt,

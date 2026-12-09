@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Info,
@@ -75,6 +75,23 @@ export function OutreachMailboxesModal({
   const [guideOpen, setGuideOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [dnsMap, setDnsMap] = useState<
+    Record<string, { mxOk: boolean; spfOk: boolean; dmarcOk: boolean }>
+  >({});
+
+  useEffect(() => {
+    if (!open || mailboxes.length === 0) return;
+    let cancelled = false;
+    fetch("/api/modules/outreach/mailboxes?dns=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { domainHealth?: Record<string, { mxOk: boolean; spfOk: boolean; dmarcOk: boolean }> } | null) => {
+        if (!cancelled && d?.domainHealth) setDnsMap(d.domainHealth);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, mailboxes.length]);
 
   if (!open) return null;
 
@@ -255,10 +272,34 @@ export function OutreachMailboxesModal({
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
-                    {EMAIL_PROVIDER_PRESETS[(m.provider as EmailProviderId) || "custom"]?.label ||
-                      "Custom"}{" "}
-                    · {m.sentToday}/{m.dailyLimit} today
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
+                    <span>
+                      {EMAIL_PROVIDER_PRESETS[(m.provider as EmailProviderId) || "custom"]?.label ||
+                        "Custom"}{" "}
+                      · {m.sentToday}/{m.dailyLimit}
+                    </span>
+                    {dnsMap[String(m.id)] && (
+                      <>
+                        <span
+                          className={`rounded px-1.5 py-0.2 text-[10px] font-semibold ${
+                            dnsMap[String(m.id)].spfOk
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-amber-50 text-amber-700"
+                          }`}
+                        >
+                          SPF {dnsMap[String(m.id)].spfOk ? "✓" : "!"}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.2 text-[10px] font-semibold ${
+                            dnsMap[String(m.id)].dmarcOk
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-amber-50 text-amber-700"
+                          }`}
+                        >
+                          DMARC {dnsMap[String(m.id)].dmarcOk ? "✓" : "!"}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 

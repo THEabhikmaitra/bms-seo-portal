@@ -11,7 +11,7 @@ import {
 } from "@/db/schema";
 
 const globalModules = globalThis as unknown as {
-  bmsModulesSchemaV2Ready?: boolean;
+  bmsModulesSchemaV3Ready?: boolean;
 };
 
 const MODULES_MIGRATION_SQL = `
@@ -69,6 +69,10 @@ ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS mailbox_id INTEGER REFER
 ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
 ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS last_sent_at TIMESTAMPTZ;
 ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS follow_up_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS auto_follow_up BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS next_follow_up_at TIMESTAMPTZ;
+ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS bounced_at TIMESTAMPTZ;
+ALTER TABLE outreach_prospects ADD COLUMN IF NOT EXISTS bounce_reason VARCHAR(255);
 CREATE INDEX IF NOT EXISTS idx_outreach_stage ON outreach_prospects (stage, updated_at);
 
 CREATE TABLE IF NOT EXISTS agent_workers (
@@ -347,8 +351,8 @@ async function seedIfEmpty(): Promise<void> {
 }
 
 export async function ensureModulesReady(): Promise<void> {
-  if (globalModules.bmsModulesSchemaV2Ready) return;
+  if (globalModules.bmsModulesSchemaV3Ready) return;
   await pool.query(MODULES_MIGRATION_SQL);
   await seedIfEmpty();
-  globalModules.bmsModulesSchemaV2Ready = true;
+  globalModules.bmsModulesSchemaV3Ready = true;
 }

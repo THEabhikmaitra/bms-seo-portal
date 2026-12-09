@@ -32,6 +32,9 @@ export default async function OutreachPage() {
   const initialProspects: OutreachProspectRow[] = rows.map((r) => ({
     id: r.id,
     mailboxId: r.mailboxId ?? null,
+    autoFollowUp: Boolean(r.autoFollowUp),
+    followUpCount: r.followUpCount ?? 0,
+    bounceReason: r.bounceReason ?? null,
     domain: r.domain,
     contactName: r.contactName,
     contactEmail: r.contactEmail,
