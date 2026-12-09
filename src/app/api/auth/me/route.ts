@@ -1,9 +1,17 @@
 import { NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
+import { db, pool } from "@/db";
 import { loginLogs, users } from "@/db/schema";
 import { getServerSession, requireAuth } from "@/lib/auth";
+import { sanitizeVoiceSettings, voiceSettingsSchema } from "@/lib/voice-commands";
+
+let voiceColReady = false;
+async function ensureVoiceColumn(): Promise<void> {
+  if (voiceColReady) return;
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS voice_settings JSONB");
+  voiceColReady = true;
+}
 
 const updateProfileSchema = z.object({
   displayName: z.string().trim().min(1).max(120).optional(),
@@ -17,6 +25,7 @@ const updateProfileSchema = z.object({
     )
     .nullable()
     .optional(),
+  voiceSettings: voiceSettingsSchema.optional(),
 });
 
 export async function GET() {
@@ -24,6 +33,8 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  await ensureVoiceColumn();
 
   const [[profile], [latestSuccess]] = await Promise.all([
     db
@@ -35,6 +46,7 @@ export async function GET() {
         role: users.role,
         isPrimaryAdmin: users.isPrimaryAdmin,
         avatarData: users.avatarData,
+        voiceSettings: users.voiceSettings,
       })
       .from(users)
       .where(eq(users.id, session.id))
@@ -54,6 +66,7 @@ export async function GET() {
   return NextResponse.json({
     user: {
       ...profile,
+      voiceSettings: sanitizeVoiceSettings(profile.voiceSettings),
       groupName: session.groupName ?? null,
       permissions: session.permissions ?? null,
       loginAt:
@@ -67,6 +80,8 @@ export async function GET() {
 export async function PATCH(request: Request) {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
+
+  await ensureVoiceColumn();
 
   let body: unknown;
   try {
@@ -93,6 +108,9 @@ export async function PATCH(request: Request) {
   if (parsed.data.avatarData !== undefined) {
     updates.avatarData = parsed.data.avatarData;
   }
+  if (parsed.data.voiceSettings !== undefined) {
+    updates.voiceSettings = sanitizeVoiceSettings(parsed.data.voiceSettings);
+  }
 
   const [updated] = await db
     .update(users)
@@ -106,6 +124,7 @@ export async function PATCH(request: Request) {
       role: users.role,
       isPrimaryAdmin: users.isPrimaryAdmin,
       avatarData: users.avatarData,
+      voiceSettings: users.voiceSettings,
     });
 
   if (!updated) {
@@ -115,6 +134,7 @@ export async function PATCH(request: Request) {
   return NextResponse.json({
     user: {
       ...updated,
+      voiceSettings: sanitizeVoiceSettings(updated.voiceSettings),
       loginAt: auth.user.loginAt || new Date().toISOString(),
     },
   });

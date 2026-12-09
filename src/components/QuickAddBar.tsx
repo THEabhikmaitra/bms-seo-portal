@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { inferBacklinkTypeIds } from "@/lib/backlink-type-infer";
 import { readClipboardText, shouldAutoFocusInput } from "@/lib/clipboard";
+import { VOICE_ACTION_EVENT, type VoiceActionDetail } from "@/lib/voice-browser";
 import type { MetaPayload } from "@/lib/types";
 import { MultiTypePicker } from "./MultiTypePicker";
 import { SearchSelect, type SearchSelectOption } from "./SearchSelect";
@@ -192,7 +193,7 @@ export function QuickAddBar({
     }
   }, [filteredTargets, targetLinkId]);
 
-  function handleUrlChange(raw: string) {
+  function handleUrlChange(raw: string): number[] | null {
     setPublishedUrl(raw);
     const inferredIds = inferBacklinkTypeIds(
       raw,
@@ -203,11 +204,48 @@ export function QuickAddBar({
       setBacklinkTypeIds(inferredIds);
       writeCookie(COOKIE_TYPES, inferredIds.join(","));
     }
+    return inferredIds;
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function pasteFromClipboard(): Promise<{
+    url: string;
+    inferredIds: number[] | null;
+  } | null> {
+    const clip = await readClipboardText();
+    if (clip === null) {
+      urlInputRef.current?.focus();
+      setFeedback({
+        type: "err",
+        text: "Clipboard blocked by browser — hold/right-click input to paste",
+      });
+      setTimeout(() => setFeedback(null), 3000);
+      return null;
+    }
+    const trimmed = clip.trim();
+    if (!trimmed) {
+      setFeedback({ type: "err", text: "Clipboard is empty" });
+      setTimeout(() => setFeedback(null), 2000);
+      return null;
+    }
+    const inferredIds = handleUrlChange(trimmed);
+    focusUrlInput(false);
+    setPastedFlash(true);
+    setTimeout(() => setPastedFlash(false), 1200);
+    return { url: trimmed, inferredIds };
+  }
+
+  async function submitBacklink(opts?: {
+    urlOverride?: string;
+    typeIdsOverride?: number[];
+  }) {
     setFeedback(null);
+    if (submitting) return;
+
+    const effectiveUrl = (opts?.urlOverride ?? publishedUrl).trim();
+    const effectiveTypeIds =
+      opts?.typeIdsOverride && opts.typeIdsOverride.length > 0
+        ? opts.typeIdsOverride
+        : backlinkTypeIds;
 
     if (publishDate < meta.today) {
       setFeedback({
@@ -218,11 +256,14 @@ export function QuickAddBar({
       return;
     }
 
-    if (!projectId || backlinkTypeIds.length === 0 || !targetLinkId) {
+    if (!projectId || effectiveTypeIds.length === 0 || !targetLinkId || !effectiveUrl) {
       setFeedback({
         type: "err",
-        text: "Select Project, Type(s) & Target",
+        text: !effectiveUrl
+          ? "Enter or paste Published URL"
+          : "Select Project, Type(s) & Target",
       });
+      focusUrlInput(false);
       setTimeout(() => setFeedback(null), 3000);
       return;
     }
@@ -234,9 +275,9 @@ export function QuickAddBar({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           projectId,
-          backlinkTypeIds,
+          backlinkTypeIds: effectiveTypeIds,
           targetLinkId,
-          publishedUrl,
+          publishedUrl: effectiveUrl,
           publishDate,
         }),
       });
@@ -259,6 +300,51 @@ export function QuickAddBar({
       setSubmitting(false);
     }
   }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitBacklink();
+  }
+
+  const voiceHandlerRef = useRef<(action: VoiceActionDetail["action"]) => void>(
+    () => {}
+  );
+  voiceHandlerRef.current = async (action) => {
+    if (action === "paste") {
+      const pasted = await pasteFromClipboard();
+      if (pasted) {
+        setFeedback({ type: "ok", text: "Pasted!" });
+        setTimeout(() => setFeedback(null), 1500);
+      }
+      return;
+    }
+    if (action === "add") {
+      await submitBacklink();
+      return;
+    }
+    if (action === "paste_and_add") {
+      const pasted = await pasteFromClipboard();
+      if (!pasted) return;
+      await submitBacklink({
+        urlOverride: pasted.url,
+        typeIdsOverride:
+          pasted.inferredIds && pasted.inferredIds.length > 0
+            ? pasted.inferredIds
+            : backlinkTypeIds,
+      });
+    }
+  };
+
+  useEffect(() => {
+    const onVoiceAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<VoiceActionDetail>).detail;
+      if (detail?.action) {
+        void voiceHandlerRef.current(detail.action);
+      }
+    };
+    window.addEventListener(VOICE_ACTION_EVENT, onVoiceAction);
+    return () => window.removeEventListener(VOICE_ACTION_EVENT, onVoiceAction);
+  }, []);
 
   const formEl = (
     <form
@@ -358,28 +444,7 @@ export function QuickAddBar({
           type="button"
           title="Paste URL from clipboard"
           aria-label="Paste Published URL from clipboard"
-          onClick={async () => {
-            const clip = await readClipboardText();
-            if (clip === null) {
-              urlInputRef.current?.focus();
-              setFeedback({
-                type: "err",
-                text: "Clipboard blocked by browser — hold/right-click input to paste",
-              });
-              setTimeout(() => setFeedback(null), 3000);
-              return;
-            }
-            const trimmed = clip.trim();
-            if (!trimmed) {
-              setFeedback({ type: "err", text: "Clipboard is empty" });
-              setTimeout(() => setFeedback(null), 2000);
-              return;
-            }
-            handleUrlChange(trimmed);
-            focusUrlInput(false);
-            setPastedFlash(true);
-            setTimeout(() => setPastedFlash(false), 1200);
-          }}
+          onClick={() => void pasteFromClipboard()}
           className="absolute right-0.5 top-0.5 inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
         >
           {pastedFlash ? (

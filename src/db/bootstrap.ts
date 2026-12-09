@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_data TEXT,
   group_id INTEGER REFERENCES permission_groups(id) ON DELETE SET NULL,
   permission_overrides JSONB,
+  voice_settings JSONB,
   session_version INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -95,6 +96,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS backup_codes JSONB;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_data TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS group_id INTEGER REFERENCES permission_groups(id) ON DELETE SET NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS permission_overrides JSONB;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS voice_settings JSONB;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 1;
 
 CREATE TABLE IF NOT EXISTS data_audit_logs (

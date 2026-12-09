@@ -16,6 +16,7 @@ import {
   uniqueIndex,
   primaryKey,
 } from "drizzle-orm/pg-core";
+import type { VoiceSettings } from "@/lib/voice-commands";
 
 export const userRoleEnum = pgEnum("user_role", ["admin", "employee"]);
 
@@ -94,6 +95,7 @@ export const users = pgTable(
       onDelete: "set null",
     }),
     permissionOverrides: jsonb("permission_overrides").$type<Record<string, unknown>>(),
+    voiceSettings: jsonb("voice_settings").$type<VoiceSettings | null>(),
     sessionVersion: integer("session_version").notNull().default(1),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

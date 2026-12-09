@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Camera,
@@ -9,15 +9,32 @@ import {
   Edit3,
   Loader2,
   LogOut,
+  Mic,
+  MicOff,
   MonitorDown,
   Save,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Trophy,
   User,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/types";
+import {
+  DEFAULT_VOICE_SETTINGS,
+  matchVoiceTranscript,
+  sanitizeVoiceSettings,
+  type VoiceSettings,
+} from "@/lib/voice-commands";
+import {
+  type BrowserSpeechRecognition,
+  detectDeviceHasMicrophone,
+  dispatchVoiceAction,
+  extractTranscriptAlternatives,
+  getSpeechRecognitionCtor,
+} from "@/lib/voice-browser";
 import { ModalDialog } from "./ModalDialog";
+import { VoiceSettingsModal } from "./VoiceSettingsModal";
 import {
   clearDeferredInstallPrompt,
   getDeferredInstallPrompt,
@@ -32,8 +49,11 @@ interface ProfileData {
   email: string | null;
   role: "admin" | "employee";
   avatarData: string | null;
+  voiceSettings?: VoiceSettings;
   loginAt?: string;
 }
+
+const VOICE_CACHE_PREFIX = "bms_voice_settings_";
 
 interface ProfileMenuProps {
   user: SessionUser;
@@ -147,16 +167,256 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
   const [saving, setSaving] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
+  const [hasMic, setHasMic] = useState(false);
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = localStorage.getItem(`${VOICE_CACHE_PREFIX}${user.id}`);
+        if (cached) return sanitizeVoiceSettings(JSON.parse(cached));
+      } catch {
+        // Ignore malformed local cache
+      }
+    }
+    return sanitizeVoiceSettings(DEFAULT_VOICE_SETTINGS);
+  });
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [voiceArmed, setVoiceArmed] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+
+  const voiceSettingsRef = useRef(voiceSettings);
+  voiceSettingsRef.current = voiceSettings;
+  const voiceTouchedRef = useRef(false);
+  const armedUntilRef = useRef(0);
+  const armedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastActionRef = useRef<{ action: string; ts: number }>({
+    action: "",
+    ts: 0,
+  });
+
+  const persistVoiceLocal = useCallback(
+    (next: VoiceSettings) => {
+      try {
+        localStorage.setItem(
+          `${VOICE_CACHE_PREFIX}${user.id}`,
+          JSON.stringify(next)
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [user.id]
+  );
+
+  const saveVoiceSettings = useCallback(
+    async (next: VoiceSettings) => {
+      const sanitized = sanitizeVoiceSettings(next);
+      voiceTouchedRef.current = true;
+      setVoiceSettings(sanitized);
+      setVoiceError(null);
+      persistVoiceLocal(sanitized);
+      try {
+        await fetch("/api/auth/me", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voiceSettings: sanitized }),
+        });
+      } catch {
+        // Local cache preserves toggle if offline momentarily
+      }
+    },
+    [persistVoiceLocal]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const refreshMic = () => {
+      void detectDeviceHasMicrophone().then((ok) => {
+        if (active) setHasMic(ok);
+      });
+    };
+    refreshMic();
+    navigator.mediaDevices?.addEventListener?.("devicechange", refreshMic);
+    return () => {
+      active = false;
+      navigator.mediaDevices?.removeEventListener?.("devicechange", refreshMic);
+    };
+  }, []);
+
   useEffect(() => {
     fetch("/api/auth/me")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { user?: ProfileData } | null) => {
         if (d?.user) {
           setProfile(d.user);
+          if (d.user.voiceSettings && !voiceTouchedRef.current) {
+            const clean = sanitizeVoiceSettings(d.user.voiceSettings);
+            setVoiceSettings(clean);
+            persistVoiceLocal(clean);
+          }
         }
       })
       .catch(() => {});
-  }, []);
+  }, [persistVoiceLocal]);
+
+  useEffect(() => {
+    if (!hasMic || !voiceSettings.enabled || voiceModalOpen) {
+      setVoiceArmed(false);
+      armedUntilRef.current = 0;
+      return;
+    }
+
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+
+    let stopped = false;
+    let rec: BrowserSpeechRecognition | null = null;
+    let restartTimer: ReturnType<typeof setTimeout> | null = null;
+    let errorBackoffMs = 300;
+    const seenResultKeys = new Set<string>();
+
+    const clearArmed = () => {
+      armedUntilRef.current = 0;
+      setVoiceArmed(false);
+      if (armedTimerRef.current) {
+        clearTimeout(armedTimerRef.current);
+        armedTimerRef.current = null;
+      }
+    };
+
+    const startListener = () => {
+      if (stopped) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      try {
+        rec = new Ctor();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.maxAlternatives = 3;
+        rec.lang = voiceSettings.language;
+
+        rec.onstart = () => {
+          errorBackoffMs = 300;
+          setVoiceError(null);
+        };
+
+        rec.onresult = (ev) => {
+          for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+            const res = ev.results[i];
+            if (!res || !res.isFinal) continue;
+            const alts = extractTranscriptAlternatives(res);
+            if (alts.length === 0) continue;
+
+            const dedupKey = `${i}:${alts[0]}`;
+            if (seenResultKeys.has(dedupKey)) continue;
+            seenResultKeys.add(dedupKey);
+            if (seenResultKeys.size > 60) {
+              const first = seenResultKeys.values().next().value;
+              if (first) seenResultKeys.delete(first);
+            }
+
+            const now = Date.now();
+            const isArmed = now < armedUntilRef.current;
+            const match = matchVoiceTranscript(alts, voiceSettingsRef.current, {
+              armed: isArmed,
+            });
+
+            if (match.kind === "armed") {
+              armedUntilRef.current = now + 4500;
+              setVoiceArmed(true);
+              if (armedTimerRef.current) clearTimeout(armedTimerRef.current);
+              armedTimerRef.current = setTimeout(() => {
+                armedUntilRef.current = 0;
+                setVoiceArmed(false);
+              }, 4500);
+            } else if (match.kind === "action") {
+              clearArmed();
+              const prev = lastActionRef.current;
+              if (now - prev.ts < 550) continue;
+              if (prev.action === match.action && now - prev.ts < 1200) continue;
+              lastActionRef.current = { action: match.action, ts: now };
+              dispatchVoiceAction(match.action);
+            }
+          }
+        };
+
+        rec.onerror = (ev) => {
+          if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+            stopped = true;
+            setVoiceError("Allow mic access");
+            void saveVoiceSettings({
+              ...voiceSettingsRef.current,
+              enabled: false,
+            });
+            return;
+          }
+          if (ev.error !== "no-speech" && ev.error !== "aborted") {
+            errorBackoffMs = Math.min(errorBackoffMs * 2, 4000);
+          }
+        };
+
+        rec.onend = () => {
+          rec = null;
+          if (
+            !stopped &&
+            voiceSettingsRef.current.enabled &&
+            document.visibilityState === "visible"
+          ) {
+            restartTimer = setTimeout(startListener, errorBackoffMs);
+          }
+        };
+
+        rec.start();
+      } catch {
+        restartTimer = setTimeout(startListener, 1000);
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        if (!rec && !stopped) startListener();
+      } else {
+        try {
+          rec?.stop();
+        } catch {
+          // Ignore stop errors
+        }
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    startListener();
+
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (restartTimer) clearTimeout(restartTimer);
+      clearArmed();
+      try {
+        rec?.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    };
+  }, [
+    hasMic,
+    voiceSettings.enabled,
+    voiceSettings.language,
+    voiceModalOpen,
+    saveVoiceSettings,
+  ]);
+
+  async function handleToggleVoice() {
+    const nextEnabled = !voiceSettings.enabled;
+    if (nextEnabled) {
+      // Request clipboard permission cleanly alongside user click so voice paste works seamlessly
+      void navigator.clipboard?.readText?.().catch(() => {});
+    }
+    await saveVoiceSettings({
+      ...voiceSettings,
+      enabled: nextEnabled,
+    });
+  }
 
   function openEditModal() {
     setEditName(profile.displayName);
@@ -216,28 +476,58 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
 
   return (
     <>
-      <div
-        className="group relative"
-        onMouseLeave={() => setMenuOpen(false)}
-      >
-        <button
-          type="button"
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-expanded={menuOpen}
-          aria-label="User profile & logout"
-          title={`${profile.displayName} (@${profile.username})`}
-          className="inline-flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-        >
-          {profile.avatarData ? (
-            <img
-              src={profile.avatarData}
-              alt={profile.displayName}
-              className="h-full w-full object-cover"
+      <div className="flex items-center gap-1">
+        {hasMic && voiceSettings.enabled && (
+          <button
+            type="button"
+            onClick={() => void handleToggleVoice()}
+            title={
+              voiceArmed
+                ? "Listening for command..."
+                : voiceSettings.wakeWordEnabled
+                ? `Voice ready (say "${voiceSettings.wakeWords[0] || "bms"} ...") — click to pause`
+                : "Voice ready — click to pause"
+            }
+            aria-label="Voice listening active — click to pause"
+            className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[10px] font-semibold ${
+              voiceArmed
+                ? "border-amber-300 bg-amber-50 text-amber-800"
+                : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                voiceArmed
+                  ? "animate-ping bg-amber-500"
+                  : "bg-emerald-500"
+              }`}
             />
-          ) : (
-            <User className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-        </button>
+            <Mic className="h-3 w-3" aria-hidden="true" />
+          </button>
+        )}
+
+        <div
+          className="group relative"
+          onMouseLeave={() => setMenuOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            aria-expanded={menuOpen}
+            aria-label="User profile & logout"
+            title={`${profile.displayName} (@${profile.username})`}
+            className="inline-flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+          >
+            {profile.avatarData ? (
+              <img
+                src={profile.avatarData}
+                alt={profile.displayName}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <User className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
 
         {/* Hover / Click Profile Card */}
         <div
@@ -335,6 +625,50 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
                   {pwaHint}
                 </p>
               )}
+              {hasMic && (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleVoice()}
+                      className={`inline-flex flex-1 items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+                        voiceSettings.enabled
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        {voiceSettings.enabled ? (
+                          <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <MicOff className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                        )}
+                        Voice Command
+                      </span>
+                      <span className="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-bold">
+                        {voiceSettings.enabled ? "ON" : "OFF"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      title="Custom voice commands"
+                      aria-label="Custom voice commands"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setVoiceModalOpen(true);
+                      }}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {voiceError && (
+                    <p className="rounded bg-rose-50 px-2 py-1 text-[10px] font-medium text-rose-700">
+                      {voiceError}
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -359,7 +693,16 @@ export function ProfileMenu({ user, onLogout }: ProfileMenuProps) {
             </div>
           </div>
         </div>
+        </div>
       </div>
+
+      {/* Custom Voice Commands Modal */}
+      <VoiceSettingsModal
+        open={voiceModalOpen}
+        initialSettings={voiceSettings}
+        onClose={() => setVoiceModalOpen(false)}
+        onSave={saveVoiceSettings}
+      />
 
       {/* Edit Profile Modal */}
       <ModalDialog
