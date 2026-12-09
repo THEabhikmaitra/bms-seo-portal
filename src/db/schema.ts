@@ -634,3 +634,49 @@ export const contentItems = pgTable(
   },
   (table) => [index("idx_content_items_proj_stage").on(table.projectId, table.stage)]
 );
+
+export const projectLocations = pgTable(
+  "project_locations",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    label: varchar("label", { length: 120 }).notNull(),
+    city: varchar("city", { length: 80 }),
+    country: varchar("country", { length: 24 }).notNull().default("US"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("uq_project_locations_proj_label").on(table.projectId, table.label),
+  ]
+);
+
+export const keywordRankings = pgTable(
+  "keyword_rankings",
+  {
+    id: serial("id").primaryKey(),
+    keywordId: integer("keyword_id")
+      .notNull()
+      .references(() => projectKeywords.id, { onDelete: "cascade" }),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    locationId: integer("location_id").references(() => projectLocations.id, {
+      onDelete: "cascade",
+    }),
+    channel: varchar("channel", { length: 16 }).notNull().default("seo"),
+    engine: varchar("engine", { length: 32 }).notNull().default("google"),
+    currentPos: integer("current_pos"),
+    previousPos: integer("previous_pos"),
+    bestPos: integer("best_pos"),
+    cited: boolean("cited").notNull().default(false),
+    citedUrl: text("cited_url"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_kw_rankings_kw_ch").on(table.keywordId, table.channel, table.engine),
+    index("idx_kw_rankings_proj_ch").on(table.projectId, table.channel),
+  ]
+);

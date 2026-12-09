@@ -500,6 +500,35 @@ CREATE TABLE IF NOT EXISTS content_items (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_content_items_proj_stage ON content_items (project_id, stage);
+
+CREATE TABLE IF NOT EXISTS project_locations (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  label VARCHAR(120) NOT NULL,
+  city VARCHAR(80),
+  country VARCHAR(24) NOT NULL DEFAULT 'US',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, label)
+);
+
+CREATE TABLE IF NOT EXISTS keyword_rankings (
+  id SERIAL PRIMARY KEY,
+  keyword_id INTEGER NOT NULL REFERENCES project_keywords(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  location_id INTEGER REFERENCES project_locations(id) ON DELETE CASCADE,
+  channel VARCHAR(16) NOT NULL DEFAULT 'seo',
+  engine VARCHAR(32) NOT NULL DEFAULT 'google',
+  current_pos INTEGER,
+  previous_pos INTEGER,
+  best_pos INTEGER,
+  cited BOOLEAN NOT NULL DEFAULT FALSE,
+  cited_url TEXT,
+  checked_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kw_rank_slot ON keyword_rankings (keyword_id, COALESCE(location_id, 0), channel, engine);
+CREATE INDEX IF NOT EXISTS idx_kw_rankings_kw_ch ON keyword_rankings (keyword_id, channel, engine);
+CREATE INDEX IF NOT EXISTS idx_kw_rankings_proj_ch ON keyword_rankings (project_id, channel);
 `;
 
 export async function ensureDatabaseCreated(connectionString: string): Promise<void> {
