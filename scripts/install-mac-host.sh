@@ -26,7 +26,7 @@ if [ ! -f "${BMS_ROOT}/.next/BUILD_ID" ]; then
 fi
 
 bash "${BMS_ROOT}/scripts/setup-lan-https.sh" --trust-ca
-bash "${BMS_ROOT}/scripts/build-mac-app.sh" "1.2.0"
+bash "${BMS_ROOT}/scripts/build-mac-app.sh" "1.3.0"
 
 # Install native .app to ~/Applications and /Applications if writable
 APP_SRC="${BMS_ROOT}/dist-desktop/BMS SEO Portal.app"

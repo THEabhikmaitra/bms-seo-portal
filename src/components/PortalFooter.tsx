@@ -287,7 +287,7 @@ export function PortalFooter({
             }`}
           >
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 whitespace-nowrap">
-              <span className="font-semibold text-slate-900">BMS SEO Portal v1.2.0</span>
+              <span className="font-semibold text-slate-900">BMS SEO Portal v1.3.0</span>
               <span className="text-slate-300">·</span>
               <a
                 href="https://github.com/THEabhikmaitra/bms-seo-portal/blob/main/LICENSE"

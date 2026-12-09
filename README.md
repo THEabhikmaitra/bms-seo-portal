@@ -24,9 +24,9 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-brightgreen.svg)](./CONTRIBUTING.md)
 [![Publisher](https://img.shields.io/badge/Publisher-Abhik%20Maitra-111827)](https://theabhikmaitra.com)
 
-**BMS SEO Portal** is a fast, self-hosted **Off-Page SEO, Link Building CRM, and Backlink QA Management Portal** built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL 17**.
+**BMS SEO Portal** (`v1.3.0`) is a fast, self-hosted **Agency SEO Operations, Multi-Channel Rank Tracking, Content Pipeline, and Backlink CRM Portal** built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS v4**, **Drizzle ORM**, and **PostgreSQL 17**.
 
-Designed for SEO agencies and in-house marketing teams (100+ concurrent team members), it works **100% on your own PC or office Wi-Fi/LAN** with **zero external SaaS fees** and **zero internet dependency for daily operations**.
+Designed for SEO agencies and in-house marketing teams (100+ concurrent team members & 1,000+ projects), it works **100% on your own PC or office Wi-Fi/LAN** with **zero external SaaS fees** and **zero internet dependency for daily operations**.
 
 ---
 
@@ -53,13 +53,26 @@ Designed for SEO agencies and in-house marketing teams (100+ concurrent team mem
 
 ## Key Features
 
-- **Workspace & Daily Link Log (`/`)**: Fast, low-bandwidth entry of off-page backlinks (`date`, `project`, `category`, `source URL`, `target URL`, `link type`, `notes`), 1-click **Paste URL** button with auto domain mapping, single-row/bulk tab-separated **Copy**, bulk CSV/Excel paste import, mobile auto-focus guard, and instant filtering across projects, domains, employees, and QA statuses.
+- **Agency Overview Hub (`/`)**: Unified root command center across all sites showing Tier, Group & Tag filters, Links Today/Month, Broken Links alerts, Keyword Top-10 & Drops, Content Queue, and setup completion scores.
+- **Projects, Groups & Tags (`/projects`)**: Organize clients with **Groups & Tags** (searchable everywhere), Tier/Country/Niche profiles, encrypted CMS/Client Credential Vault (`canViewProjectSecrets`), SOP checklists, and monthly report notes.
+- **Multi-Channel × Multi-Location Rankings (`/rankings`)**: Track `1 URL` + keyword/prompt across custom geo locations (`project_locations`) and **5 channels (`Map`, `SEO`, `AEO`, `GEO`, `AAO`)**:
+  - **Map**: Google Maps, Apple Maps across multiple local service areas
+  - **SEO**: Google, Bing, DuckDuckGo, Yahoo
+  - **AEO**: AI Overview, Featured Snippet, Bing Copilot, Voice (Siri/Alexa)
+  - **GEO & AAO**: ChatGPT, Perplexity, Gemini, Claude, Grok, Meta AI, Operator, Apple Intelligence, Alexa+
+  - Supports expandable `Location × Engine` matrix, inline rank editing, and `Cited ✓` tracking.
+- **Content Workflow & Live SEO Audit (`/content`)**: `Brief → Writing → Review → QA → Published` editorial pipeline with live page `Title` / `H1` / `Meta` / `NoIndex` verification and auto-publish to project Target Links.
+- **Backlinks Workspace (`/backlinks`)**:
+  - **Instant Entry + Auto-Focus + Auto-Type**: Opens straight into the focused `Published URL` input, infers the Backlink Type from URL patterns/platforms & historical `domain_mappings`, and supports bulk CSV/TSV import.
+  - **Custom Wake-Word Voice Commands**: Hands-free voice workflow (`"bms paste"`, `"bms add"`, `"bms paste and add"`) auto-enabled when a microphone is available, with customizable wake words, accent phrases, and live **Test Hear** in the Profile menu (includes one-click HTTPS `:3443` switch when accessed over LAN HTTP).
+  - **Goal Progress Switcher**: Hover the Goal icon to switch between **Time** (`D` / `W` / `M` / `3M` / `6M`) and per-**Users** target pacing (`TargetsProgressBar`).
+  - **Flexible Resizable Table Columns & Target Popover**: Drag any column wider/narrower (persisted per browser) and click any Target cell to view/copy the full URL.
+- **Teams (`/teams`), Outreach (`/outreach`), Agent (`/agent`), Exchange (`/exchange`), Market (`/market`), Account (`/account`)**: Multi-provider SMTP/IMAP outreach mailboxes with reply/bounce sync & setup guides, team capacity view, and workspace management.
 - **Automated Backlink QA & Lost-Link Detector**: Checks HTTP status codes, anchor text presence, `rel` attributes (`dofollow` / `nofollow` / `sponsored` / `ugc`), `noindex` meta tags, `robots.txt` blocks, canonical mismatches, lost links, and 1-click Google `site:` index checks.
-- **Employee Performance & Targets (`/ranking`)**: Working-day (Mon–Fri) target pacing, weekly / 1-month / 3-month / 6-month goals, and configurable scope (`off` / `self_only` / `full`).
-- **White-Label Client Reports (`/report/[token]`)**: Token-protected read-only project reports with CSV, Excel (`.xlsx`), and PDF export — plus Admin Monthly Reports builder and offline-cached project/domain icons via `/api/icon`.
-- **Unified Admin Console (`/admin`)**: Manage Backlinks, Projects, Monthly Reports, Employees, **Permission Groups**, **DLP Audit Logs**, **JSON Backup & Restore**, **1-Click Portal Updates**, Link Categories, and Security Settings in one panel.
-- **PWA & Auto Desktop App**: Profile menu includes 1-click **Install Desktop App** (native Chrome/Edge PWA on `HTTPS`/`localhost` + auto-creating `.cmd` / `.command` / `.desktop` standalone window installer on LAN `HTTP`) with custom SVG/ICO brand logo & favicon.
-- **1-Click Zero-Data-Loss Updater**: Primary Admin updater with automatic pre-update DB snapshot, `git pull`, `npm install`, unit tests, staged `.next-staging` build with **real `%` progress bar**, live log, team maintenance notice, and zero-loss restart/refresh.
+- **Employee Leaderboard (`/ranking`) & White-Label Reports (`/report/[token]`)**: Mon–Fri working-day KPI pacing, CSV/Excel/PDF exports, and token-protected client reports with `/api/icon` DB cache.
+- **Unified Admin Console (`/admin`)**: Manage Backlinks, Projects (with Groups & Tags), Target Links, Monthly Reports, Employees, **Permission Groups**, **DLP Audit Logs**, **JSON Backup & Restore**, **1-Click Portal Updates**, Link Categories, and Security Settings.
+- **PWA & Native Desktop Apps**: Profile menu **Install Desktop App** + native Windows `.exe`/Setup, macOS `.app`/`.dmg`, and Linux launchers.
+- **1-Click Zero-Data-Loss Updater**: Automatic pre-update DB snapshot, `git pull`, `npm install`, unit tests, staged `.next-staging` build with `robocopy` promotion, and safe restart.
 - **Enterprise-Grade Security & Anti-Scraping**:
   - Mandatory random `JWT_SECRET` enforcement in production (`HttpOnly`, `SameSite=Lax` JWT session cookies, session version revocation, optional IP-bound sessions).
   - **AES-256-GCM encryption at rest** (`enc:v1:`) for SMTP passwords and 2FA TOTP secrets.
@@ -121,7 +134,7 @@ Employees and Admins can open BMS SEO Portal as a clean, standalone **Desktop Wi
 - **HTTPS / `localhost`:** Triggers the browser's built-in 1-click **PWA Install** (`beforeinstallprompt` + offline-safe Service Worker that never caches `/api/*` auth or data routes).
 - **Local Wi-Fi / LAN HTTP (`http://192.168.x.x:3000`):** Use either the **zero-warning `Win+R` setup button** (`Copy` → `Win+R` → Paste → Enter) or the unified OS launcher (`/api/app-launcher`):
   - **Windows (`BMS-Desktop-App.cmd`):** Smart unified launcher — if opened on the Host PC (`BMS-Setup.cmd` present), runs full Boot Auto-Start + Tray + Firewall + App setup; if opened on a team PC, downloads the BMS `.ico`, creates **Desktop** & **Start Menu** shortcuts (`BMS SEO Portal.lnk`), and opens the standalone app window immediately.
-  - **macOS (`BMS-Desktop-App.command` or `BMS-SEO-Portal-v1.2.0-macOS.dmg`):** Unified installer — builds a true native `~/Applications/BMS SEO Portal.app` bundle (with `.icns` icon, Spotlight/Dock support, zero Terminal popups, plus Menu Bar controller & `launchd` auto-start when run on a host Mac).
+  - **macOS (`BMS-Desktop-App.command` or `BMS-SEO-Portal-v1.3.0-macOS.dmg`):** Unified installer — builds a true native `~/Applications/BMS SEO Portal.app` bundle (with `.icns` icon, Spotlight/Dock support, zero Terminal popups, plus Menu Bar controller & `launchd` auto-start when run on a host Mac).
   - **Linux (`bms-seo-portal.desktop`):** Double-click or copy into `~/.local/share/applications/` for your application launcher menu.
 
 ---
@@ -337,7 +350,7 @@ Running `npm run start` inside a terminal window stops if you close the window o
 
 ### Windows (1-Click All-in-One Host Auto-Start, LAN HTTPS, Native EXE & System Tray)
 
-Double-click **[`BMS-Setup.cmd`](./BMS-Setup.cmd)** (or download **`BMS-SEO-Portal-v1.2.0-Windows-Setup.exe`** from GitHub Releases) once on the Windows host PC:
+Double-click **[`BMS-Setup.cmd`](./BMS-Setup.cmd)** (or download **`BMS-SEO-Portal-v1.3.0-Windows-Setup.exe`** from GitHub Releases) once on the Windows host PC:
 
 - Compiles and installs the native Windows desktop executable **[`desktop/BMSDesktop.cs`](./desktop/BMSDesktop.cs)** (`dist-desktop\BMS-SEO-Portal.exe`) with Taskbar pinning support, splash launcher, and native System Tray controller.
 - Configures built-in **LAN HTTPS (`https://bms.local:3443`) + mDNS responder** via [`scripts/setup-lan-https.ps1`](./scripts/setup-lan-https.ps1) and [`scripts/https-proxy.mjs`](./scripts/https-proxy.mjs) + downloadable CA cert (`/api/ca-cert`) so all office devices unlock 1-click native PWA install with zero browser warnings.
@@ -498,6 +511,6 @@ npm run build       # Production Next.js build
 ## Author, Publisher & License
 
 - **Creator & Publisher:** **Abhik Maitra** — [https://theabhikmaitra.com](https://theabhikmaitra.com) (`theabhikmaitra@gmail.com`)
-- **Attribution & Citation Files:** [`AUTHORS.md`](./AUTHORS.md), [`PUBLISHER.json`](./PUBLISHER.json), [`CITATION.cff`](./CITATION.cff), and [`.github/CODEOWNERS`](./.github/CODEOWNERS)
+- **Attribution & Release Notes:** [`CHANGELOG.md`](./CHANGELOG.md), [`AUTHORS.md`](./AUTHORS.md), [`PUBLISHER.json`](./PUBLISHER.json), [`CITATION.cff`](./CITATION.cff), and [`.github/CODEOWNERS`](./.github/CODEOWNERS)
 - **Project License:** **MIT License** — see [`LICENSE`](./LICENSE).
 - **Third-Party Open-Source Licenses:** All 27 direct dependencies (`MIT`, `MIT-0`, `ISC`, `BSD-3-Clause`, `Apache-2.0`) and all 322 installed npm packages, plus runtime notices (`Node.js` MIT, `PostgreSQL 17` PostgreSQL License, optional `Caddy` Apache-2.0), are listed in [`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md).

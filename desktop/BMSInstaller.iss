@@ -1,7 +1,7 @@
 ; SPDX-License-Identifier: MIT
 ; Inno Setup Installer Script for BMS SEO Portal Windows Desktop App & Host Bundle
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.0"
+  #define MyAppVersion "1.3.0"
 #endif
 
 [Setup]

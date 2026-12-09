@@ -3,7 +3,7 @@
 # BMS SEO Portal - Native macOS .app & Drag-to-Applications .dmg Builder
 set -euo pipefail
 
-VERSION="${1:-1.2.0}"
+VERSION="${1:-1.3.0}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BMS_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUT_DIR="${BMS_ROOT}/dist-desktop"
