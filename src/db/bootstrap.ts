@@ -158,6 +158,8 @@ ALTER TABLE projects ADD COLUMN IF NOT EXISTS favicon_url TEXT;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS favicon_data TEXT;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS meta_fetched_at TIMESTAMPTZ;
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS report_token VARCHAR(64) UNIQUE;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS group_name VARCHAR(80);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS idx_projects_active_name ON projects (is_active, name);
 
 CREATE TABLE IF NOT EXISTS domain_metadata (

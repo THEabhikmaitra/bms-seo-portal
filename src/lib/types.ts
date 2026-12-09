@@ -17,6 +17,8 @@ export interface ProjectItem {
   domain: string;
   siteName?: string | null;
   faviconData?: string | null;
+  groupName?: string | null;
+  tags?: string[];
   isActive: boolean;
 }
 

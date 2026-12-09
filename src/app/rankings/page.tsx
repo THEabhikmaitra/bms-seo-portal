@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { projectKeywords, projectProfiles, projects } from "@/db/schema";
 import { requireModuleSession } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
+import { parseProjectTags } from "@/lib/project-tags";
 import { getAssignedProjectIdsForUser } from "@/lib/rbac-server";
 import {
   type RankingKeywordRow,
@@ -37,6 +38,8 @@ export default async function RankingsPage({
             id: projects.id,
             name: projects.name,
             domain: projects.domain,
+            groupName: projects.groupName,
+            tags: projects.tags,
           })
           .from(projects)
           .where(inArray(projects.id, allowedIds))
@@ -46,6 +49,8 @@ export default async function RankingsPage({
             id: projects.id,
             name: projects.name,
             domain: projects.domain,
+            groupName: projects.groupName,
+            tags: projects.tags,
           })
           .from(projects)
           .orderBy(asc(projects.name)),
@@ -101,6 +106,8 @@ export default async function RankingsPage({
       id: p.id,
       name: p.name,
       domain: p.domain,
+      groupName: p.groupName ?? null,
+      tags: parseProjectTags(p.tags),
       country: countryMap.get(p.id) ?? "US",
       kwCount: a?.kwCount ?? 0,
       top10Count: a?.top10Count ?? 0,

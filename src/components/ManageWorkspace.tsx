@@ -11,9 +11,13 @@ import {
   KeyRound,
   ListChecks,
   Loader2,
+  Plus,
   Search,
+  Tag,
+  X,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import { normalizeProjectGroup, parseProjectTags } from "@/lib/project-tags";
 import { ModuleHeader } from "./ModuleHeader";
 
 export interface ManageProjectSummary {
@@ -22,6 +26,8 @@ export interface ManageProjectSummary {
   domain: string;
   isActive: boolean;
   reportToken: string | null;
+  groupName: string | null;
+  tags: string[];
   tier: string;
   country: string;
   niche: string;
@@ -55,7 +61,14 @@ interface KeywordRow {
 }
 
 interface ProjectDetailPayload {
-  project: { id: number; name: string; domain: string; reportToken: string | null };
+  project: {
+    id: number;
+    name: string;
+    domain: string;
+    reportToken: string | null;
+    groupName: string | null;
+    tags: string[];
+  };
   profile: {
     projectId: number;
     leadUserId: number | null;
@@ -111,20 +124,50 @@ export function ManageWorkspace({
   const [tab, setTab] = useState<DetailTab>("overview");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [groupFilter, setGroupFilter] = useState<string>("__all__");
+  const [tagFilter, setTagFilter] = useState<string>("");
+  const [tagDraft, setTagDraft] = useState("");
+
+  const groupsList = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of projectsList) {
+      if (p.groupName) s.add(p.groupName);
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [projectsList]);
+
+  const tagsList = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of projectsList) {
+      for (const t of p.tags) s.add(t);
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [projectsList]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return projectsList.filter((p) => {
       if (filterMode === "alerts" && !p.hasAlert) return false;
       if (filterMode === "tierA" && p.tier !== "A") return false;
+      if (groupFilter === "__ungrouped__" && p.groupName) return false;
+      if (
+        groupFilter !== "__all__" &&
+        groupFilter !== "__ungrouped__" &&
+        p.groupName !== groupFilter
+      ) {
+        return false;
+      }
+      if (tagFilter && !p.tags.includes(tagFilter)) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
         p.domain.toLowerCase().includes(q) ||
-        p.niche.toLowerCase().includes(q)
+        p.niche.toLowerCase().includes(q) ||
+        (p.groupName || "").toLowerCase().includes(q) ||
+        p.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [projectsList, filterMode, search]);
+  }, [projectsList, filterMode, groupFilter, tagFilter, search]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -148,12 +191,22 @@ export function ManageWorkspace({
     setSaving(true);
     setNotice(null);
     const merged = { ...detail.profile, ...patch };
-    setDetail({ ...detail, profile: merged });
+    const cleanGroup = normalizeProjectGroup(detail.project.groupName);
+    const cleanTags = parseProjectTags(detail.project.tags);
+    setDetail({
+      ...detail,
+      project: { ...detail.project, groupName: cleanGroup, tags: cleanTags },
+      profile: merged,
+    });
     try {
       const res = await fetch("/api/modules/manage", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(merged),
+        body: JSON.stringify({
+          ...merged,
+          groupName: cleanGroup,
+          tags: cleanTags,
+        }),
       });
       if (res.ok) {
         setProjectsList((prev) =>
@@ -161,6 +214,8 @@ export function ManageWorkspace({
             p.id === detail.project.id
               ? {
                   ...p,
+                  groupName: cleanGroup,
+                  tags: cleanTags,
                   tier: merged.tier,
                   country: merged.country,
                   niche: merged.niche,
@@ -176,6 +231,16 @@ export function ManageWorkspace({
     } finally {
       setSaving(false);
     }
+  }
+
+  function addTagDraft() {
+    if (!detail) return;
+    const next = parseProjectTags([...detail.project.tags, tagDraft]);
+    setDetail({
+      ...detail,
+      project: { ...detail.project, tags: next },
+    });
+    setTagDraft("");
   }
 
   return (
@@ -233,6 +298,41 @@ export function ManageWorkspace({
                 </button>
               ))}
             </div>
+            {(groupsList.length > 0 || tagsList.length > 0) && (
+              <div className="flex gap-1.5">
+                {groupsList.length > 0 && (
+                  <select
+                    aria-label="Filter by group"
+                    value={groupFilter}
+                    onChange={(e) => setGroupFilter(e.target.value)}
+                    className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700"
+                  >
+                    <option value="__all__">All Groups</option>
+                    {groupsList.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                    <option value="__ungrouped__">Ungrouped</option>
+                  </select>
+                )}
+                {tagsList.length > 0 && (
+                  <select
+                    aria-label="Filter by tag"
+                    value={tagFilter}
+                    onChange={(e) => setTagFilter(e.target.value)}
+                    className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700"
+                  >
+                    <option value="">All Tags</option>
+                    {tagsList.map((t) => (
+                      <option key={t} value={t}>
+                        #{t}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="max-h-[68vh] divide-y divide-slate-100 overflow-y-auto">
@@ -263,6 +363,23 @@ export function ManageWorkspace({
                       )}
                     </div>
                     <div className="truncate text-[11px] text-slate-500">{p.domain}</div>
+                    {(p.groupName || p.tags.length > 0) && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {p.groupName && (
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                            {p.groupName}
+                          </span>
+                        )}
+                        {p.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-600"
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5 text-[10px] font-semibold tabular-nums">
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700">
@@ -460,6 +577,88 @@ export function ManageWorkspace({
                           }
                           className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
                         />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Group
+                        </label>
+                        <input
+                          list="bms-project-groups"
+                          value={detail.project.groupName ?? ""}
+                          onChange={(e) =>
+                            setDetail({
+                              ...detail,
+                              project: {
+                                ...detail.project,
+                                groupName: e.target.value,
+                              },
+                            })
+                          }
+                          placeholder="US SaaS, Local, Priority..."
+                          className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
+                        />
+                        <datalist id="bms-project-groups">
+                          {groupsList.map((g) => (
+                            <option key={g} value={g} />
+                          ))}
+                        </datalist>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Tags
+                        </label>
+                        <div className="flex gap-1">
+                          <input
+                            value={tagDraft}
+                            onChange={(e) => setTagDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                addTagDraft();
+                              }
+                            }}
+                            placeholder="Add tag..."
+                            className="h-8 flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={addTagDraft}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                        {detail.project.tags.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {detail.project.tags.map((t) => (
+                              <span
+                                key={t}
+                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                              >
+                                <Tag className="h-2.5 w-2.5 text-slate-400" aria-hidden="true" />
+                                {t}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDetail({
+                                      ...detail,
+                                      project: {
+                                        ...detail.project,
+                                        tags: detail.project.tags.filter((x) => x !== t),
+                                      },
+                                    })
+                                  }
+                                  aria-label={`Remove ${t}`}
+                                  className="text-slate-400 hover:text-rose-600"
+                                >
+                                  <X className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
 
                       <div>

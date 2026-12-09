@@ -9,6 +9,7 @@ import {
 } from "@/db/schema";
 import { requireModuleSession } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
+import { parseProjectTags } from "@/lib/project-tags";
 import { getAssignedProjectIdsForUser } from "@/lib/rbac-server";
 import {
   ManageWorkspace,
@@ -89,6 +90,8 @@ export default async function ProjectsPage({
       domain: p.domain,
       isActive: p.isActive,
       reportToken: p.reportToken,
+      groupName: p.groupName ?? null,
+      tags: parseProjectTags(p.tags),
       tier: prof?.tier ?? "B",
       country: prof?.country ?? "US",
       niche: prof?.niche ?? "",

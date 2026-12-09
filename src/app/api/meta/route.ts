@@ -17,6 +17,8 @@ import { requireAuth } from "@/lib/auth";
 import { getTodayDateString } from "@/lib/dates";
 import { ensureHttpWorkerStarted } from "@/lib/http-checker";
 import { toDomainIconSrc, toProjectIconSrc } from "@/lib/icon-url";
+import { ensureModulesReady } from "@/lib/modules-db";
+import { parseProjectTags } from "@/lib/project-tags";
 import { ADMIN_FULL_PERMISSIONS } from "@/lib/rbac";
 import { getMaintenanceMessage } from "@/lib/updater";
 
@@ -25,6 +27,7 @@ export async function GET(request: Request) {
   if (auth.error) return auth.error;
 
   ensureHttpWorkerStarted();
+  await ensureModulesReady();
 
   const perms = auth.user.permissions ?? ADMIN_FULL_PERMISSIONS;
   const scopeDomainsOnly = auth.user.role === "employee" && perms.scopeDomainHints;
@@ -50,6 +53,8 @@ export async function GET(request: Request) {
         siteName: projects.siteName,
         faviconData: projects.faviconData,
         metaFetchedAt: projects.metaFetchedAt,
+        groupName: projects.groupName,
+        tags: projects.tags,
         isActive: projects.isActive,
       })
       .from(projects)
@@ -264,6 +269,8 @@ export async function GET(request: Request) {
     domain: p.domain,
     siteName: p.siteName,
     faviconData: toProjectIconSrc(p.id, p.faviconData, p.metaFetchedAt),
+    groupName: p.groupName ?? null,
+    tags: parseProjectTags(p.tags),
     isActive: p.isActive,
   }));
 

@@ -6,11 +6,15 @@ import { projects } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth";
 import { normalizeProjectDomain } from "@/lib/url";
 import { enrichProjectMetadata } from "@/lib/site-meta";
+import { ensureModulesReady } from "@/lib/modules-db";
+import { normalizeProjectGroup, parseProjectTags } from "@/lib/project-tags";
 
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(160).optional(),
   domain: z.string().trim().min(3).max(255).optional(),
   isActive: z.boolean().optional(),
+  groupName: z.string().trim().max(80).nullable().optional(),
+  tags: z.union([z.array(z.string().max(32)), z.string().max(500)]).optional(),
 });
 
 export async function PATCH(
@@ -19,6 +23,8 @@ export async function PATCH(
 ) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+
+  await ensureModulesReady();
 
   const id = Number((await context.params).id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -40,6 +46,12 @@ export async function PATCH(
   const updates: Record<string, unknown> = {};
   if (parsed.data.name !== undefined) updates.name = parsed.data.name;
   if (parsed.data.isActive !== undefined) updates.isActive = parsed.data.isActive;
+  if (parsed.data.groupName !== undefined) {
+    updates.groupName = normalizeProjectGroup(parsed.data.groupName);
+  }
+  if (parsed.data.tags !== undefined) {
+    updates.tags = parseProjectTags(parsed.data.tags);
+  }
   if (parsed.data.domain !== undefined) {
     try {
       updates.domain = normalizeProjectDomain(parsed.data.domain);
@@ -79,6 +91,8 @@ export async function DELETE(
 ) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+
+  await ensureModulesReady();
 
   const id = Number((await context.params).id);
   if (!Number.isInteger(id) || id <= 0) {

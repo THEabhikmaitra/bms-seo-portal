@@ -11,10 +11,12 @@ import {
 } from "@/db/schema";
 
 const globalModules = globalThis as unknown as {
-  bmsModulesSchemaV4Ready?: boolean;
+  bmsModulesSchemaV5Ready?: boolean;
 };
 
 const MODULES_MIGRATION_SQL = `
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS group_name VARCHAR(80);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE TABLE IF NOT EXISTS outreach_mailboxes (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -405,8 +407,8 @@ async function seedIfEmpty(): Promise<void> {
 }
 
 export async function ensureModulesReady(): Promise<void> {
-  if (globalModules.bmsModulesSchemaV4Ready) return;
+  if (globalModules.bmsModulesSchemaV5Ready) return;
   await pool.query(MODULES_MIGRATION_SQL);
   await seedIfEmpty();
-  globalModules.bmsModulesSchemaV4Ready = true;
+  globalModules.bmsModulesSchemaV5Ready = true;
 }

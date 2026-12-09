@@ -646,9 +646,9 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
                     ...meta.projects.map((p) => ({
                       value: String(p.id),
                       label: p.name,
-                      subLabel: p.domain,
+                      subLabel: `${p.domain}${p.groupName ? ` · ${p.groupName}` : ""}`,
                       iconUrl: p.faviconData,
-                      keywords: `${p.name} ${p.domain}`,
+                      keywords: `${p.name} ${p.domain} ${p.groupName || ""} ${(p.tags || []).join(" ")}`,
                     })),
                   ]}
                   value={projectId}

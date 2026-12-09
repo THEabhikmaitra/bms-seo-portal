@@ -13,6 +13,7 @@ import {
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
+import { normalizeProjectGroup, parseProjectTags } from "@/lib/project-tags";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getAssignedProjectIdsForUser } from "@/lib/rbac-server";
 
@@ -32,6 +33,8 @@ const updateProfileSchema = z.object({
   guidelines: z.string().max(4000).nullable().optional(),
   checklist: z.record(z.string(), z.boolean()).optional(),
   monthlySummary: z.string().max(4000).nullable().optional(),
+  groupName: z.string().trim().max(80).nullable().optional(),
+  tags: z.union([z.array(z.string().max(32)), z.string().max(500)]).optional(),
 });
 
 const keywordActionSchema = z.discriminatedUnion("action", [
@@ -136,7 +139,11 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       detail: {
-        project: proj,
+        project: {
+          ...proj,
+          groupName: proj.groupName ?? null,
+          tags: parseProjectTags(proj.tags),
+        },
         profile: {
           projectId: proj.id,
           leadUserId: profile?.leadUserId ?? null,
@@ -220,6 +227,8 @@ export async function GET(request: Request) {
       domain: p.domain,
       isActive: p.isActive,
       reportToken: p.reportToken,
+      groupName: p.groupName ?? null,
+      tags: parseProjectTags(p.tags),
       tier: prof?.tier ?? "B",
       country: prof?.country ?? "US",
       niche: prof?.niche ?? "",
@@ -331,6 +340,20 @@ export async function PATCH(request: Request) {
       .where(eq(projectProfiles.projectId, d.projectId));
   } else {
     await db.insert(projectProfiles).values(values);
+  }
+
+  if (d.groupName !== undefined || d.tags !== undefined) {
+    const projUpdates: { groupName?: string | null; tags?: string[] } = {};
+    if (d.groupName !== undefined) {
+      projUpdates.groupName = normalizeProjectGroup(d.groupName);
+    }
+    if (d.tags !== undefined) {
+      projUpdates.tags = parseProjectTags(d.tags);
+    }
+    await db
+      .update(projects)
+      .set(projUpdates)
+      .where(eq(projects.id, d.projectId));
   }
 
   return NextResponse.json({ ok: true });

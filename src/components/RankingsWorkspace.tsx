@@ -20,6 +20,8 @@ export interface RankingProjectRow {
   id: number;
   name: string;
   domain: string;
+  groupName: string | null;
+  tags: string[];
   country: string;
   kwCount: number;
   top10Count: number;
@@ -60,6 +62,8 @@ export function RankingsWorkspace({
   const [selectedPid, setSelectedPid] = useState<number>(initialProjectId);
   const [projSearch, setProjSearch] = useState("");
   const [projFilter, setProjFilter] = useState<"all" | "tracked" | "drops">("all");
+  const [groupFilter, setGroupFilter] = useState<string>("__all__");
+  const [tagFilter, setTagFilter] = useState<string>("");
   const [kwSearch, setKwSearch] = useState("");
   const [kwFilter, setKwFilter] = useState<KwFilter>("all");
 
@@ -82,17 +86,45 @@ export function RankingsWorkspace({
   } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
+  const groupsList = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of projects) {
+      if (p.groupName) s.add(p.groupName);
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [projects]);
+
+  const tagsList = useMemo(() => {
+    const s = new Set<string>();
+    for (const p of projects) {
+      for (const t of p.tags) s.add(t);
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [projects]);
+
   const filteredProjects = useMemo(() => {
     const q = projSearch.trim().toLowerCase();
     return projects.filter((p) => {
       if (projFilter === "tracked" && p.kwCount === 0) return false;
       if (projFilter === "drops" && p.droppedCount === 0) return false;
+      if (groupFilter === "__ungrouped__" && p.groupName) return false;
+      if (
+        groupFilter !== "__all__" &&
+        groupFilter !== "__ungrouped__" &&
+        p.groupName !== groupFilter
+      ) {
+        return false;
+      }
+      if (tagFilter && !p.tags.includes(tagFilter)) return false;
       if (!q) return true;
       return (
-        p.name.toLowerCase().includes(q) || p.domain.toLowerCase().includes(q)
+        p.name.toLowerCase().includes(q) ||
+        p.domain.toLowerCase().includes(q) ||
+        (p.groupName || "").toLowerCase().includes(q) ||
+        p.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [projects, projFilter, projSearch]);
+  }, [projects, projFilter, groupFilter, tagFilter, projSearch]);
 
   const scopedKeywords = useMemo(() => {
     const base = selectedPid
@@ -353,6 +385,41 @@ export function RankingsWorkspace({
                 </button>
               ))}
             </div>
+            {(groupsList.length > 0 || tagsList.length > 0) && (
+              <div className="flex gap-1.5">
+                {groupsList.length > 0 && (
+                  <select
+                    aria-label="Filter by group"
+                    value={groupFilter}
+                    onChange={(e) => setGroupFilter(e.target.value)}
+                    className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700"
+                  >
+                    <option value="__all__">All Groups</option>
+                    {groupsList.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                    <option value="__ungrouped__">Ungrouped</option>
+                  </select>
+                )}
+                {tagsList.length > 0 && (
+                  <select
+                    aria-label="Filter by tag"
+                    value={tagFilter}
+                    onChange={(e) => setTagFilter(e.target.value)}
+                    className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700"
+                  >
+                    <option value="">All Tags</option>
+                    {tagsList.map((t) => (
+                      <option key={t} value={t}>
+                        #{t}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="max-h-[calc(100vh-220px)] divide-y divide-slate-100 overflow-y-auto">
@@ -400,6 +467,23 @@ export function RankingsWorkspace({
                     <div className="truncate text-[11px] text-slate-500">
                       {p.domain}
                     </div>
+                    {(p.groupName || p.tags.length > 0) && (
+                      <div className="mt-0.5 flex flex-wrap gap-1">
+                        {p.groupName && (
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700">
+                            {p.groupName}
+                          </span>
+                        )}
+                        {p.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-full border border-slate-200 bg-white px-1.5 py-0.5 text-[9px] text-slate-600"
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1 tabular-nums">
                     {liveDrops > 0 && (
@@ -749,6 +833,41 @@ export function RankingsWorkspace({
                 Open
               </a>
             </div>
+            {(groupsList.length > 0 || tagsList.length > 0) && (
+              <div className="flex gap-1.5">
+                {groupsList.length > 0 && (
+                  <select
+                    aria-label="Filter by group"
+                    value={groupFilter}
+                    onChange={(e) => setGroupFilter(e.target.value)}
+                    className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700"
+                  >
+                    <option value="__all__">All Groups</option>
+                    {groupsList.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                    <option value="__ungrouped__">Ungrouped</option>
+                  </select>
+                )}
+                {tagsList.length > 0 && (
+                  <select
+                    aria-label="Filter by tag"
+                    value={tagFilter}
+                    onChange={(e) => setTagFilter(e.target.value)}
+                    className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700"
+                  >
+                    <option value="">All Tags</option>
+                    {tagsList.map((t) => (
+                      <option key={t} value={t}>
+                        #{t}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}

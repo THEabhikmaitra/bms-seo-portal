@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { BmsLogo } from "./BmsLogo";
 import type { SessionUser } from "@/lib/auth";
 
@@ -24,6 +24,7 @@ export function ModuleHeader({
         <div className="flex items-center gap-2">
           <Link
             href="/"
+            title="Overview"
             className="inline-flex items-center gap-1.5 text-slate-900 hover:opacity-85"
           >
             <BmsLogo size={24} className="rounded-md" />
@@ -38,13 +39,6 @@ export function ModuleHeader({
 
         <div className="flex items-center gap-1.5">
           {rightSlot}
-          <Link
-            href="/"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <ArrowLeft className="h-3 w-3" aria-hidden="true" />
-            <span>Backlinks</span>
-          </Link>
           {user.role === "admin" && (
             <Link
               href="/admin"

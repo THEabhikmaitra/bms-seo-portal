@@ -174,6 +174,8 @@ export const projects = pgTable(
     faviconData: text("favicon_data"),
     metaFetchedAt: timestamp("meta_fetched_at", { withTimezone: true }),
     reportToken: varchar("report_token", { length: 64 }).unique(),
+    groupName: varchar("group_name", { length: 80 }),
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
     isActive: boolean("is_active").notNull().default(true),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

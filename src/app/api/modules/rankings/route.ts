@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { projectKeywords, projectProfiles, projects } from "@/db/schema";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
+import { parseProjectTags } from "@/lib/project-tags";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getAssignedProjectIdsForUser } from "@/lib/rbac-server";
 
@@ -97,6 +98,8 @@ export async function GET(request: Request) {
             name: projects.name,
             domain: projects.domain,
             faviconData: projects.faviconData,
+            groupName: projects.groupName,
+            tags: projects.tags,
           })
           .from(projects)
           .where(inArray(projects.id, allowedIds))
@@ -107,6 +110,8 @@ export async function GET(request: Request) {
             name: projects.name,
             domain: projects.domain,
             faviconData: projects.faviconData,
+            groupName: projects.groupName,
+            tags: projects.tags,
           })
           .from(projects)
           .orderBy(asc(projects.name)),
@@ -167,6 +172,8 @@ export async function GET(request: Request) {
         name: p.name,
         domain: p.domain,
         faviconData: p.faviconData,
+        groupName: p.groupName ?? null,
+        tags: parseProjectTags(p.tags),
         country: countryMap.get(p.id) ?? "US",
         kwCount: a?.kwCount ?? 0,
         top10Count: a?.top10Count ?? 0,

@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { getServerSession } from "@/lib/auth";
-import { getTodayDateString } from "@/lib/dates";
+import { loadOverviewSites } from "@/lib/overview-data";
 import { getSetupState } from "@/lib/setup-state";
-import { PortalShell } from "@/components/PortalShell";
+import { OverviewWorkspace } from "@/components/OverviewWorkspace";
 
 export const dynamic = "force-dynamic";
 
@@ -17,5 +17,6 @@ export default async function HomePage() {
     redirect("/login");
   }
 
-  return <PortalShell user={user} initialToday={getTodayDateString()} />;
+  const { sites, today } = await loadOverviewSites(user);
+  return <OverviewWorkspace user={user} sites={sites} today={today} />;
 }

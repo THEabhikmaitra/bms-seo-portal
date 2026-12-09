@@ -52,10 +52,9 @@ const FOOTER_MODULES: FooterModuleItem[] = [
   {
     key: "overview",
     label: "Overview",
-    href: "/overview",
+    href: "/",
     icon: LayoutGrid,
-    matchPaths: ["/overview"],
-    permKey: "canViewManage",
+    matchPaths: ["/", "/overview"],
   },
   {
     key: "projects",
@@ -92,9 +91,9 @@ const FOOTER_MODULES: FooterModuleItem[] = [
   {
     key: "backlinks",
     label: "Backlinks",
-    href: "/",
+    href: "/backlinks",
     icon: Link2,
-    matchPaths: ["/", "/ranking", "/admin"],
+    matchPaths: ["/backlinks", "/ranking", "/admin"],
   },
   {
     key: "outreach",

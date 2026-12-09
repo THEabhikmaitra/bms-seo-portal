@@ -164,9 +164,11 @@ export function QuickAddBar({
       meta.projects.map((p) => ({
         value: String(p.id),
         label: p.name,
-        subLabel: p.domain,
+        subLabel: `${p.domain}${p.groupName ? ` · ${p.groupName}` : ""}`,
         iconUrl: p.faviconData,
-        keywords: `${p.name} ${p.domain} ${p.siteName || ""}`,
+        keywords: `${p.name} ${p.domain} ${p.siteName || ""} ${
+          p.groupName || ""
+        } ${(p.tags || []).join(" ")}`,
       })),
     [meta.projects]
   );

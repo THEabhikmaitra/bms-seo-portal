@@ -98,6 +98,8 @@ interface ProjectRow {
   domain: string;
   siteName: string | null;
   faviconData: string | null;
+  groupName?: string | null;
+  tags?: string[];
   isActive: boolean;
   assignedUsers: Array<{ id: number; username: string; displayName: string }>;
   backlinksCount: number;
@@ -235,6 +237,8 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
 
   const [projName, setProjName] = useState("");
   const [projDomain, setProjDomain] = useState("");
+  const [projGroup, setProjGroup] = useState("");
+  const [projTags, setProjTags] = useState("");
   const [transferProject, setTransferProject] = useState<ProjectRow | null>(null);
   const [transferUserIds, setTransferUserIds] = useState<number[]>([]);
   const [moveBacklinks, setMoveBacklinks] = useState(false);
@@ -523,6 +527,8 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
       body: JSON.stringify({
         name: projName.trim() || undefined,
         domain: projDomain,
+        groupName: projGroup.trim() || null,
+        tags: projTags,
       }),
     });
     const d = (await res.json()) as { error?: string };
@@ -532,6 +538,8 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
     }
     setProjName("");
     setProjDomain("");
+    setProjGroup("");
+    setProjTags("");
     showBanner("ok", "Project added (metadata pulled)");
     void loadAll();
   }
@@ -2421,6 +2429,20 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               />
               <div className="flex gap-1.5">
                 <input
+                  value={projGroup}
+                  onChange={(e) => setProjGroup(e.target.value)}
+                  placeholder="Group (optional)"
+                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  value={projTags}
+                  onChange={(e) => setProjTags(e.target.value)}
+                  placeholder="Tags: local, saas..."
+                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div className="flex gap-1.5">
+                <input
                   required
                   value={projDomain}
                   onChange={(e) => setProjDomain(e.target.value)}
@@ -2466,6 +2488,23 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                           ? ` · ${p.siteName}`
                           : ""}
                       </div>
+                      {(p.groupName || (p.tags && p.tags.length > 0)) && (
+                        <div className="mt-0.5 flex flex-wrap gap-1">
+                          {p.groupName && (
+                            <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-semibold text-blue-700">
+                              {p.groupName}
+                            </span>
+                          )}
+                          {p.tags?.map((t) => (
+                            <span
+                              key={t}
+                              className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[9px] text-slate-600"
+                            >
+                              #{t}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">

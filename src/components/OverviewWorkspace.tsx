@@ -7,7 +7,9 @@ import {
   ExternalLink,
   FileText,
   FolderKanban,
+  Link2,
   Search,
+  Tag,
   TrendingUp,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
@@ -17,6 +19,8 @@ export interface OverviewSiteRow {
   id: number;
   name: string;
   domain: string;
+  groupName: string | null;
+  tags: string[];
   tier: string;
   country: string;
   niche: string;
@@ -50,6 +54,24 @@ export function OverviewWorkspace({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<OverviewFilter>("all");
   const [tierFilter, setTierFilter] = useState<"all" | "A" | "B" | "C">("all");
+  const [groupFilter, setGroupFilter] = useState<string>("__all__");
+  const [tagFilter, setTagFilter] = useState<string>("");
+
+  const groupsList = useMemo(() => {
+    const s = new Set<string>();
+    for (const site of sites) {
+      if (site.groupName) s.add(site.groupName);
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [sites]);
+
+  const tagsList = useMemo(() => {
+    const s = new Set<string>();
+    for (const site of sites) {
+      for (const t of site.tags) s.add(t);
+    }
+    return Array.from(s).sort((a, b) => a.localeCompare(b));
+  }, [sites]);
 
   const totals = useMemo(() => {
     let linksToday = 0;
@@ -84,15 +106,26 @@ export function OverviewWorkspace({
       if (filter === "tierA" && s.tier !== "A") return false;
       if (filter === "idle" && s.linksMonth > 0) return false;
       if (tierFilter !== "all" && s.tier !== tierFilter) return false;
+      if (groupFilter === "__ungrouped__" && s.groupName) return false;
+      if (
+        groupFilter !== "__all__" &&
+        groupFilter !== "__ungrouped__" &&
+        s.groupName !== groupFilter
+      ) {
+        return false;
+      }
+      if (tagFilter && !s.tags.includes(tagFilter)) return false;
       if (!q) return true;
       return (
         s.name.toLowerCase().includes(q) ||
         s.domain.toLowerCase().includes(q) ||
         s.leadName.toLowerCase().includes(q) ||
-        s.niche.toLowerCase().includes(q)
+        s.niche.toLowerCase().includes(q) ||
+        (s.groupName || "").toLowerCase().includes(q) ||
+        s.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [sites, search, filter, tierFilter]);
+  }, [sites, search, filter, tierFilter, groupFilter, tagFilter]);
 
   return (
     <div className="flex min-h-full flex-col bg-slate-50">
@@ -186,7 +219,38 @@ export function OverviewWorkspace({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {groupsList.length > 0 && (
+              <select
+                aria-label="Filter by Group"
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value)}
+                className="h-7.5 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700"
+              >
+                <option value="__all__">All Groups</option>
+                {groupsList.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+                <option value="__ungrouped__">Ungrouped</option>
+              </select>
+            )}
+            {tagsList.length > 0 && (
+              <select
+                aria-label="Filter by Tag"
+                value={tagFilter}
+                onChange={(e) => setTagFilter(e.target.value)}
+                className="h-7.5 rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700"
+              >
+                <option value="">All Tags</option>
+                {tagsList.map((t) => (
+                  <option key={t} value={t}>
+                    #{t}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               aria-label="Filter by Tier"
               value={tierFilter}
@@ -240,8 +304,36 @@ export function OverviewWorkspace({
                           />
                         )}
                         <div className="min-w-0">
-                          <div className="truncate font-semibold text-slate-900">
-                            {s.name}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="truncate font-semibold text-slate-900">
+                              {s.name}
+                            </span>
+                            {s.groupName && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setGroupFilter((prev) =>
+                                    prev === s.groupName ? "__all__" : s.groupName!
+                                  )
+                                }
+                                className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 hover:bg-blue-100"
+                              >
+                                {s.groupName}
+                              </button>
+                            )}
+                            {s.tags.map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() =>
+                                  setTagFilter((prev) => (prev === t ? "" : t))
+                                }
+                                className="inline-flex items-center gap-0.5 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:border-slate-300"
+                              >
+                                <Tag className="h-2.5 w-2.5" aria-hidden="true" />
+                                {t}
+                              </button>
+                            ))}
                           </div>
                           <div className="truncate text-[11px] text-slate-500">
                             {s.domain}
@@ -324,6 +416,13 @@ export function OverviewWorkspace({
                           className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                         >
                           <FileText className="h-3 w-3" aria-hidden="true" />
+                        </Link>
+                        <Link
+                          href="/backlinks"
+                          title="Backlinks"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        >
+                          <Link2 className="h-3 w-3" aria-hidden="true" />
                         </Link>
                         {s.reportToken && (
                           <Link

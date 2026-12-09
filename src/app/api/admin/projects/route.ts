@@ -11,18 +11,24 @@ import {
 import { requireAdmin } from "@/lib/auth";
 import { enrichProjectMetadata } from "@/lib/site-meta";
 import { toProjectIconSrc } from "@/lib/icon-url";
+import { ensureModulesReady } from "@/lib/modules-db";
+import { normalizeProjectGroup, parseProjectTags } from "@/lib/project-tags";
 import { normalizeProjectDomain } from "@/lib/url";
 
 const createProjectSchema = z.object({
   name: z.string().trim().max(160).optional(),
   domain: z.string().trim().min(3).max(255),
   isActive: z.boolean().optional(),
+  groupName: z.string().trim().max(80).nullable().optional(),
+  tags: z.union([z.array(z.string().max(32)), z.string().max(500)]).optional(),
   assignedUserIds: z.array(z.number().int().positive()).optional(),
 });
 
 export async function GET() {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+
+  await ensureModulesReady();
 
   const [projectRows, assignmentRows, countRows] = await Promise.all([
     db
@@ -33,6 +39,8 @@ export async function GET() {
         siteName: projects.siteName,
         faviconData: projects.faviconData,
         metaFetchedAt: projects.metaFetchedAt,
+        groupName: projects.groupName,
+        tags: projects.tags,
         isActive: projects.isActive,
         createdAt: projects.createdAt,
       })
@@ -74,6 +82,7 @@ export async function GET() {
   return NextResponse.json({
     projects: projectRows.map((p) => ({
       ...p,
+      tags: parseProjectTags(p.tags),
       faviconData: toProjectIconSrc(p.id, p.faviconData, p.metaFetchedAt),
       assignedUsers: assignMap.get(p.id) ?? [],
       backlinksCount: countMap.get(p.id) ?? 0,
@@ -84,6 +93,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const auth = await requireAdmin();
   if (auth.error) return auth.error;
+
+  await ensureModulesReady();
 
   let body: unknown;
   try {
@@ -115,6 +126,8 @@ export async function POST(request: Request) {
       name: initialName,
       domain,
       metaFetchedAt: new Date(0),
+      groupName: normalizeProjectGroup(parsed.data.groupName),
+      tags: parseProjectTags(parsed.data.tags),
       isActive: parsed.data.isActive ?? true,
       createdBy: auth.user.id,
     })
