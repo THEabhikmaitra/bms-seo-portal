@@ -2,7 +2,7 @@
 // Detached helper executed after HTTP response flushes: stops old server PID, swaps .next-staging -> .next safely, starts fresh Next.js server.
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 
 const [, , rawPid, rootDirArg] = process.argv;
 const oldPid = Number(rawPid);
@@ -22,14 +22,14 @@ function isPidAlive(pid) {
   }
 }
 
-async function renameWithRetry(src, dest, maxAttempts = 25) {
+async function renameWithRetry(src, dest, maxAttempts = 12) {
   for (let i = 0; i < maxAttempts; i++) {
     try {
       fs.renameSync(src, dest);
       return true;
     } catch (err) {
       if (i === maxAttempts - 1) throw err;
-      await sleep(400);
+      await sleep(350);
     }
   }
   return false;
@@ -48,8 +48,9 @@ async function main() {
 
     if (Number.isInteger(oldPid) && oldPid > 0 && isPidAlive(oldPid)) {
       if (process.platform === "win32") {
+        // Kill only oldPid (NOT /T, because detached swap-restart shares oldPid's tree!)
         try {
-          execFileSync("taskkill.exe", ["/F", "/T", "/PID", String(oldPid)], {
+          execFileSync("taskkill.exe", ["/F", "/PID", String(oldPid)], {
             stdio: "ignore",
           });
         } catch {
@@ -62,11 +63,11 @@ async function main() {
           process.kill(oldPid, "SIGTERM");
         } catch {}
       }
-      const deadline = Date.now() + 8000;
+      const deadline = Date.now() + 7000;
       while (Date.now() < deadline && isPidAlive(oldPid)) {
         await sleep(250);
       }
-      await sleep(800);
+      await sleep(700);
     }
 
     if (
@@ -86,12 +87,19 @@ async function main() {
         await renameWithRetry(stagingDir, nextDir);
         swapped = true;
       } catch {
-        // Fallback when Windows holds a directory lock on .next root
-        fs.cpSync(stagingDir, nextDir, { recursive: true, force: true });
-        try {
-          fs.rmSync(stagingDir, { recursive: true, force: true });
-        } catch {}
-        swapped = true;
+        if (process.platform === "win32") {
+          const res = spawnSync(
+            "robocopy.exe",
+            [stagingDir, nextDir, "/MIR", "/NFL", "/NDL", "/NJH", "/NJS"],
+            { windowsHide: true }
+          );
+          if (res.status !== null && res.status <= 7) {
+            swapped = true;
+            try {
+              fs.rmSync(stagingDir, { recursive: true, force: true });
+            } catch {}
+          }
+        }
       }
       if (swapped) {
         fs.mkdirSync(path.join(rootDir, "backups"), { recursive: true });
