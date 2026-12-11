@@ -1,5 +1,6 @@
 import {
   auditContentAgainstChecklist,
+  autoFixContentBundle,
   buildContentJsonLd,
   buildDeterministicArticleDraft,
   humanizeContentMarkdown,
@@ -601,7 +602,7 @@ ${req.customInstructions ? `Extra instructions: ${req.customInstructions}` : ""}
     }
   }
 
-  await input.onProgress?.(85, "Running Humanizer & Checklist Audit");
+  await input.onProgress?.(85, "Running Humanizer & Checklist Alignment");
 
   const cleanBody = humanizeContentMarkdown(bodyRaw);
   const metaTitle = humanizePlainText(parsedMeta?.metaTitle || fallback.metaTitle).slice(
@@ -633,15 +634,6 @@ ${req.customInstructions ? `Extra instructions: ${req.customInstructions}` : ""}
       ? parsedMeta.citations
       : fallback.citations;
 
-  const jsonLd = req.includeSchema
-    ? buildContentJsonLd({
-        title: input.title,
-        metaDesc,
-        authorName: input.authorName,
-        faqs,
-      })
-    : undefined;
-
   const partialBundle: ContentSeoBundle = {
     metaTitle,
     metaDesc,
@@ -649,36 +641,32 @@ ${req.customInstructions ? `Extra instructions: ${req.customInstructions}` : ""}
     faqs,
     keyStats,
     citations,
-    jsonLd,
     engineUsed: finalEngine,
     authorName: input.authorName,
   };
 
-  const auditReport = auditContentAgainstChecklist({
+  // Guarantee strict alignment with every brief requirement (wordFloor, tables, links, FAQs, schema, humanizer)
+  const fixed = autoFixContentBundle({
+    projectName: input.projectName,
+    projectDomain: input.projectDomain,
+    projectNiche: input.projectNiche,
     title: input.title,
     targetKeyword: input.targetKeyword,
     bodyText: cleanBody,
     requirements: req,
     bundle: partialBundle,
     customChecklist: input.customChecklist,
+    internalLinks: input.internalLinks,
+    authorName: input.authorName,
+    fixKey: "all",
   });
-
-  const seoBundle: ContentSeoBundle = {
-    ...partialBundle,
-    auditReport,
-  };
-
-  const wordCount = Math.max(
-    100,
-    cleanBody.split(/\s+/).filter(Boolean).length
-  );
 
   await input.onProgress?.(100, "Complete");
   return {
-    title: input.title,
-    bodyText: cleanBody,
-    wordCount,
-    seoBundle,
+    title: fixed.title,
+    bodyText: fixed.bodyText,
+    wordCount: fixed.wordCount,
+    seoBundle: fixed.seoBundle,
     engineUsed: finalEngine,
   };
 }

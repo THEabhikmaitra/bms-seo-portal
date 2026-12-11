@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
   ClipboardCheck,
   Copy,
   Download,
+  ExternalLink,
+  Eye,
   FileEdit,
   FileText,
   ListChecks,
@@ -28,6 +30,7 @@ import {
   buildExportHtml,
   countWordsClean,
   DEFAULT_CONTENT_REQUIREMENTS,
+  type ContentFixKey,
   type ContentGeoTarget,
   type ContentRequirements,
   type ContentSeoBundle,
@@ -82,7 +85,7 @@ const STAGE_META: Record<
   brief: { label: "Brief", badge: "border-slate-200 bg-slate-100 text-slate-700", icon: FileText },
   writing: { label: "Writing", badge: "border-blue-200 bg-blue-50 text-blue-700", icon: FileEdit },
   review: { label: "Review", badge: "border-amber-200 bg-amber-50 text-amber-800", icon: Send },
-  qa: { label: "QA", badge: "border-violet-200 bg-violet-50 text-violet-700", icon: ClipboardCheck },
+  qa: { label: "Ready QA", badge: "border-violet-200 bg-violet-50 text-violet-700", icon: ClipboardCheck },
   published: {
     label: "Live",
     badge: "border-emerald-200 bg-emerald-50 text-emerald-700",
@@ -111,6 +114,11 @@ export function ContentWorkspace({
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<number>(initialItems[0]?.id ?? 0);
   const [activeTab, setActiveTab] = useState<EditorTab>("brief");
+  const [writerView, setWriterView] = useState<"edit" | "preview">("edit");
+  const [showSchemaRaw, setShowSchemaRaw] = useState(false);
+
+  // Track unsaved local edits so background polling never overwrites user typing
+  const dirtyIdsRef = useRef<Set<number>>(new Set());
 
   // Modals & Drawers
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
@@ -148,7 +156,20 @@ export function ContentWorkspace({
     [items]
   );
 
-  // Auto-poll live generation progress whenever any job is active (supports 50 concurrent workers smoothly)
+  function normalizeServerRow(raw: Record<string, unknown>): ContentItemRow {
+    const r = raw as unknown as ContentItemRow & {
+      requirementsJson?: ContentRequirements;
+      seoBundleJson?: ContentSeoBundle;
+    };
+    return {
+      ...r,
+      requirements: r.requirements ?? r.requirementsJson ?? DEFAULT_CONTENT_REQUIREMENTS,
+      seoBundle: r.seoBundle ?? r.seoBundleJson ?? {},
+      customChecklist: r.customChecklist ?? {},
+    };
+  }
+
+  // Poll live progress while generating; preserve local edits on non-generating dirty items
   useEffect(() => {
     if (activeGeneratingCount === 0) return;
     const timer = setInterval(async () => {
@@ -156,18 +177,40 @@ export function ContentWorkspace({
         const res = await fetch("/api/modules/content");
         if (!res.ok) return;
         const data = (await res.json()) as {
-          items?: ContentItemRow[];
+          items?: Array<Record<string, unknown>>;
           userNameMap?: Record<number, string>;
         };
         if (data.items) {
-          setItems(
-            data.items.map((r) => ({
-              ...r,
-              requirements: r.requirements ?? DEFAULT_CONTENT_REQUIREMENTS,
-              seoBundle: r.seoBundle ?? {},
-              customChecklist: r.customChecklist ?? {},
-            }))
+          const serverMap = new Map(
+            data.items.map((raw) => {
+              const norm = normalizeServerRow(raw);
+              return [norm.id, norm];
+            })
           );
+          setItems((prev) => {
+            const seen = new Set<number>();
+            const next = prev.map((localRow) => {
+              seen.add(localRow.id);
+              const srv = serverMap.get(localRow.id);
+              if (!srv) return localRow;
+              if (dirtyIdsRef.current.has(localRow.id) && srv.generationStatus !== "done") {
+                return {
+                  ...localRow,
+                  generationStatus: srv.generationStatus,
+                  generationProgress: srv.generationProgress,
+                  generationStep: srv.generationStep,
+                };
+              }
+              if (srv.generationStatus === "done") {
+                dirtyIdsRef.current.delete(localRow.id);
+              }
+              return srv;
+            });
+            for (const [id, srv] of serverMap.entries()) {
+              if (!seen.has(id)) next.unshift(srv);
+            }
+            return next;
+          });
         }
         if (data.userNameMap) setUserNameMap(data.userNameMap);
       } catch {
@@ -222,36 +265,22 @@ export function ContentWorkspace({
 
   const liveAudit = useMemo(() => {
     if (!active) return null;
-    return (
-      activeBundle.auditReport ??
-      auditContentAgainstChecklist({
-        title: active.title,
-        targetKeyword: active.targetKeyword,
-        bodyText: active.bodyText,
-        liveUrl: active.liveUrl,
-        seoCheck: active.seoCheck,
-        requirements: activeReqs,
-        bundle: activeBundle,
-        customChecklist: active.customChecklist,
-      })
-    );
+    // Always compute live against latest body/reqs/bundle so edits reflect immediately
+    return auditContentAgainstChecklist({
+      title: active.title,
+      targetKeyword: active.targetKeyword,
+      bodyText: active.bodyText,
+      liveUrl: active.liveUrl,
+      seoCheck: active.seoCheck,
+      requirements: activeReqs,
+      bundle: activeBundle,
+      customChecklist: active.customChecklist,
+    });
   }, [active, activeReqs, activeBundle]);
-
-  function normalizeServerRow(raw: Record<string, unknown>): ContentItemRow {
-    const r = raw as unknown as ContentItemRow & {
-      requirementsJson?: ContentRequirements;
-      seoBundleJson?: ContentSeoBundle;
-    };
-    return {
-      ...r,
-      requirements: r.requirements ?? r.requirementsJson ?? DEFAULT_CONTENT_REQUIREMENTS,
-      seoBundle: r.seoBundle ?? r.seoBundleJson ?? {},
-      customChecklist: r.customChecklist ?? {},
-    };
-  }
 
   function updateLocal(patch: Partial<ContentItemRow>) {
     if (!active) return;
+    dirtyIdsRef.current.add(active.id);
     setItems((prev) => prev.map((it) => (it.id === active.id ? { ...it, ...patch } : it)));
   }
 
@@ -270,11 +299,13 @@ export function ContentWorkspace({
     checkLive?: boolean;
     humanize?: boolean;
     signOffReview?: boolean;
+    autoFixKey?: ContentFixKey | "all";
     customChecklistPatch?: Record<string, boolean>;
-  }) {
-    if (!active || busy) return;
+    silent?: boolean;
+  }): Promise<boolean> {
+    if (!active || busy) return false;
     setBusy(true);
-    setNotice(null);
+    if (!opts?.silent) setNotice(null);
     try {
       const nextChecklist = opts?.customChecklistPatch
         ? { ...(active.customChecklist ?? {}), ...opts.customChecklistPatch }
@@ -299,6 +330,7 @@ export function ContentWorkspace({
           checkLive: opts?.checkLive,
           humanize: opts?.humanize,
           signOffReview: opts?.signOffReview,
+          autoFixKey: opts?.autoFixKey,
         }),
       });
       const data = (await res.json()) as {
@@ -307,21 +339,30 @@ export function ContentWorkspace({
       };
       if (res.ok && data.item) {
         const mapped = normalizeServerRow(data.item);
+        dirtyIdsRef.current.delete(mapped.id);
         setItems((prev) => prev.map((it) => (it.id === mapped.id ? mapped : it)));
-        setNotice(
-          opts?.humanize
-            ? "Humanized & Re-Audited ✓"
-            : opts?.signOffReview
-            ? "Reviewer Signed Off ✓"
-            : opts?.checkLive
-            ? "Live Page Checked"
-            : opts?.stage
-            ? `Moved to ${STAGE_META[opts.stage].label}`
-            : "Saved & Audited"
-        );
+        if (!opts?.silent) {
+          setNotice(
+            opts?.autoFixKey
+              ? opts.autoFixKey === "all"
+                ? "All Issues Fixed ✓"
+                : "Issue Fixed ✓"
+              : opts?.humanize
+              ? "Polished to Sound Human ✓"
+              : opts?.signOffReview
+              ? "Approved as Reviewer ✓"
+              : opts?.checkLive
+              ? "Live Page Tags Verified ✓"
+              : opts?.stage
+              ? `Moved to ${STAGE_META[opts.stage].label}`
+              : "Saved ✓"
+          );
+        }
+        return true;
       } else if (data.error) {
         setNotice(data.error);
       }
+      return false;
     } finally {
       setBusy(false);
     }
@@ -331,18 +372,9 @@ export function ContentWorkspace({
     const id = targetId ?? active?.id;
     if (!id) return;
     setNotice(null);
-    // Persist any unsaved requirement tweaks before queueing
+    // Persist latest brief & requirements first before launching worker
     if (active && id === active.id) {
-      await fetch("/api/modules/content", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: active.id,
-          title: active.title,
-          targetKeyword: active.targetKeyword,
-          requirements: activeReqs,
-        }),
-      });
+      await saveActive({ silent: true });
     }
     const res = await fetch("/api/modules/content/generate", {
       method: "POST",
@@ -351,6 +383,7 @@ export function ContentWorkspace({
     });
     const data = (await res.json()) as { started?: boolean; error?: string };
     if (res.ok && data.started) {
+      dirtyIdsRef.current.delete(id);
       setItems((prev) =>
         prev.map((it) =>
           it.id === id
@@ -358,12 +391,13 @@ export function ContentWorkspace({
                 ...it,
                 generationStatus: "generating",
                 generationProgress: 12,
-                generationStep: "Generating with Free AI...",
+                generationStep: "Writing draft from brief...",
               }
             : it
         )
       );
-      setNotice("AI Generation Started");
+      setNotice("Writing Article Automatically...");
+      setActiveTab("writer");
     } else if (data.error) {
       setNotice(data.error);
     }
@@ -442,7 +476,7 @@ export function ContentWorkspace({
         setItems((prev) => [...mapped, ...prev]);
         setBulkLines("");
         setShowDiscover(false);
-        setNotice(`Added ${mapped.length} briefs`);
+        setNotice(`Added ${mapped.length} topics`);
       } else if (data.error) {
         setNotice(data.error);
       }
@@ -492,6 +526,7 @@ export function ContentWorkspace({
   async function removeItem(id: number) {
     const res = await fetch(`/api/modules/content?id=${id}`, { method: "DELETE" });
     if (res.ok) {
+      dirtyIdsRef.current.delete(id);
       setItems((prev) => prev.filter((it) => it.id !== id));
     }
   }
@@ -508,6 +543,22 @@ export function ContentWorkspace({
 
   const activeWordCount = active?.bodyText ? countWordsClean(active.bodyText) : active?.wordCount ?? 0;
 
+  const hostedPreviewHtml = useMemo(() => {
+    if (!active) return "";
+    return buildExportHtml({
+      title: active.title,
+      metaTitle: activeBundle.metaTitle,
+      metaDesc: activeBundle.metaDesc,
+      tldrAnswer: activeBundle.tldrAnswer,
+      bodyText: active.bodyText,
+      faqs: activeBundle.faqs,
+      jsonLd: activeBundle.jsonLd,
+      authorName: activeBundle.authorName,
+      reviewerName: activeBundle.reviewerName,
+      projectName: projectMap.get(active.projectId)?.name,
+    });
+  }, [active, activeBundle, projectMap]);
+
   return (
     <div className="flex min-h-full flex-col bg-slate-50">
       <ModuleHeader
@@ -519,7 +570,7 @@ export function ContentWorkspace({
             {activeGeneratingCount > 0 && (
               <span className="inline-flex h-7 items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 text-[11px] font-semibold text-blue-700">
                 <Loader2 className="h-3 w-3 animate-spin" />
-                <span>{activeGeneratingCount} Generating</span>
+                <span>{activeGeneratingCount} Writing</span>
               </span>
             )}
             {notice && (
@@ -533,7 +584,7 @@ export function ContentWorkspace({
               className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
             >
               <Settings2 className="h-3.5 w-3.5 text-violet-600" />
-              <span>Free AI Models</span>
+              <span>AI Setup</span>
             </button>
             <button
               type="button"
@@ -544,7 +595,7 @@ export function ContentWorkspace({
               className="inline-flex h-7 items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Discover / CSV</span>
+              <span>Find Topics / Paste List</span>
             </button>
             <button
               type="button"
@@ -555,7 +606,7 @@ export function ContentWorkspace({
               className="inline-flex h-7 items-center gap-1 rounded-md bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>New Brief</span>
+              <span>New Topic</span>
             </button>
           </div>
         }
@@ -582,14 +633,14 @@ export function ContentWorkspace({
               required
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Article Title"
+              placeholder="Topic / Article Title"
               className="h-8 min-w-[220px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
             />
             <input
               required
               value={newKeyword}
               onChange={(e) => setNewKeyword(e.target.value)}
-              placeholder="Primary Target Keyword"
+              placeholder="Main Keyword"
               className="h-8 w-52 rounded-lg border border-slate-200 px-2.5 text-xs"
             />
             <select
@@ -597,11 +648,11 @@ export function ContentWorkspace({
               onChange={(e) => setNewContentType(e.target.value as ContentType)}
               className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
             >
-              <option value="guide">Guide</option>
-              <option value="comparison">Comparison</option>
+              <option value="guide">How-To / Guide</option>
+              <option value="comparison">Comparison / Review</option>
               <option value="service">Service Page</option>
-              <option value="listicle">Listicle</option>
-              <option value="local">Local Landing</option>
+              <option value="listicle">Top List / Listicle</option>
+              <option value="local">Local City Page</option>
               <option value="custom">Custom</option>
             </select>
             <input
@@ -618,7 +669,7 @@ export function ContentWorkspace({
               disabled={busy}
               className="h-8 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
             >
-              Create Brief
+              Add Topic
             </button>
           </form>
         )}
@@ -627,13 +678,13 @@ export function ContentWorkspace({
           <div className="grid grid-cols-1 gap-3 rounded-xl border border-violet-200 bg-white p-3 lg:grid-cols-2">
             <div className="space-y-2">
               <div className="text-xs font-bold text-slate-800">
-                Free Google Suggest Topic Discovery
+                1. Find Free Topic Ideas from Google
               </div>
               <form onSubmit={runTopicDiscovery} className="flex flex-wrap gap-1.5">
                 <input
                   value={seedQuery}
                   onChange={(e) => setSeedQuery(e.target.value)}
-                  placeholder="Enter any topic / niche seed..."
+                  placeholder="Type a topic (e.g. payroll software, dental implants)..."
                   className="h-8 min-w-[180px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
                 />
                 <select
@@ -644,16 +695,16 @@ export function ContentWorkspace({
                   <option value="GLOBAL">Global</option>
                   <option value="US">US</option>
                   <option value="UK">UK</option>
-                  <option value="IN">IN</option>
-                  <option value="AU">AU</option>
-                  <option value="EU">EU</option>
+                  <option value="IN">India</option>
+                  <option value="AU">Australia</option>
+                  <option value="EU">Europe</option>
                 </select>
                 <button
                   type="submit"
                   disabled={discovering || !seedQuery.trim()}
                   className="h-8 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
                 >
-                  {discovering ? "Searching..." : "Discover"}
+                  {discovering ? "Searching..." : "Find Ideas"}
                 </button>
               </form>
               {discoveredTopics.length > 0 && (
@@ -673,7 +724,7 @@ export function ContentWorkspace({
                         }
                         className="shrink-0 rounded bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-slate-800"
                       >
-                        + {t.suggestedType}
+                        + Add ({t.suggestedType})
                       </button>
                     </div>
                   ))}
@@ -683,13 +734,13 @@ export function ContentWorkspace({
 
             <form onSubmit={importBulkBriefs} className="space-y-2">
               <div className="text-xs font-bold text-slate-800">
-                Bulk Add Content Briefs (1 per line: keyword, optional title)
+                2. Paste Keyword List (One Topic Per Line)
               </div>
               <textarea
                 rows={4}
                 value={bulkLines}
                 onChange={(e) => setBulkLines(e.target.value)}
-                placeholder="crm automation workflow, Best CRM Automation Workflow&#10;b2b email deliverability checklist"
+                placeholder="crm software comparison, Best CRM Software for Teams&#10;how to lower fleet fuel cost"
                 className="w-full rounded-lg border border-slate-200 p-2 text-xs"
               />
               <div className="flex justify-end">
@@ -698,14 +749,14 @@ export function ContentWorkspace({
                   disabled={busy || !bulkLines.trim()}
                   className="h-7.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                 >
-                  Import Briefs
+                  Import Topics
                 </button>
               </div>
             </form>
           </div>
         )}
 
-        {/* Stage Counter Strip */}
+        {/* Stage Filter Pills */}
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
           {(
             Object.entries(STAGE_META) as Array<
@@ -742,13 +793,13 @@ export function ContentWorkspace({
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             }`}
           >
-            <span className="text-xs font-semibold">All</span>
+            <span className="text-xs font-semibold">All Topics</span>
             <span className="tabular-nums text-sm font-bold">{items.length}</span>
           </button>
         </div>
 
         <div className="grid flex-1 grid-cols-1 gap-2.5 lg:grid-cols-12">
-          {/* Left Queue Sidebar */}
+          {/* Left Queue */}
           <section className="flex flex-col rounded-xl border border-slate-200 bg-white lg:col-span-4">
             <div className="space-y-1.5 border-b border-slate-100 p-2">
               <div className="relative">
@@ -756,18 +807,18 @@ export function ContentWorkspace({
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search keyword, title, project..."
+                  placeholder="Find article or keyword..."
                   className="h-7.5 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2.5 text-xs outline-none focus:border-slate-400 focus:bg-white"
                 />
               </div>
               <div className="flex gap-1.5">
                 <select
-                  aria-label="Filter by project"
+                  aria-label="Filter by client site"
                   value={projectFilter}
                   onChange={(e) => setProjectFilter(Number(e.target.value))}
                   className="h-7 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700"
                 >
-                  <option value={0}>All Projects</option>
+                  <option value={0}>All Client Sites</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -777,7 +828,6 @@ export function ContentWorkspace({
                 <button
                   type="button"
                   onClick={() => setOwnerScope((s) => (s === "all" ? "mine" : "all"))}
-                  title="Toggle All Team vs My Briefs"
                   className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-semibold ${
                     ownerScope === "mine"
                       ? "border-violet-300 bg-violet-50 text-violet-800"
@@ -785,7 +835,7 @@ export function ContentWorkspace({
                   }`}
                 >
                   <Users className="h-3 w-3" />
-                  {ownerScope === "mine" ? "Mine" : "Team"}
+                  {ownerScope === "mine" ? "My Work" : "All Team"}
                 </button>
               </div>
             </div>
@@ -793,7 +843,7 @@ export function ContentWorkspace({
             <div className="max-h-[calc(100vh-270px)] divide-y divide-slate-100 overflow-y-auto">
               {filtered.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400">
-                  No briefs in this view.
+                  No articles here yet. Click &quot;New Topic&quot; above to start.
                 </div>
               ) : (
                 filtered.map((it) => {
@@ -828,7 +878,7 @@ export function ContentWorkspace({
                         <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-xs font-bold text-slate-900">
                           <span
                             className={`h-2 w-2 shrink-0 rounded-full ${dotCls}`}
-                            title={`SEO Readiness ${tl.score}%`}
+                            title={`Readiness ${tl.score}%`}
                           />
                           <span className="truncate">{it.title}</span>
                         </span>
@@ -847,7 +897,7 @@ export function ContentWorkspace({
                       </div>
                       <div className="flex items-center justify-between text-[11px] text-slate-500">
                         <span className="truncate">
-                          {proj?.name || "Project"}
+                          {proj?.name || "Client"}
                           {authorLabel ? ` · ${authorLabel}` : ""}
                         </span>
                         <span className="tabular-nums">{it.wordCount}w</span>
@@ -855,7 +905,7 @@ export function ContentWorkspace({
                       {generating && (
                         <div className="mt-0.5 space-y-0.5">
                           <div className="flex justify-between text-[10px] font-semibold text-blue-700">
-                            <span className="truncate">{it.generationStep || "Generating..."}</span>
+                            <span className="truncate">{it.generationStep || "Writing..."}</span>
                             <span>{it.generationProgress ?? 15}%</span>
                           </div>
                           <div className="h-1 w-full overflow-hidden rounded-full bg-blue-100">
@@ -873,19 +923,19 @@ export function ContentWorkspace({
             </div>
           </section>
 
-          {/* Right Multi-Tab Content Studio */}
+          {/* Right Layman 4-Step Workspace */}
           <section className="flex flex-col rounded-xl border border-slate-200 bg-white p-3.5 lg:col-span-8">
             {!active ? (
               <div className="flex flex-1 items-center justify-center text-xs text-slate-400">
-                Select or create a content brief
+                Pick a topic on the left or click &quot;New Topic&quot;
               </div>
             ) : (
               <div className="flex flex-1 flex-col gap-3">
-                {/* Item Header & Sub-Tabs */}
+                {/* Item Header */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                      {projectMap.get(active.projectId)?.name || "Project"}
+                      {projectMap.get(active.projectId)?.name || "Client"}
                     </span>
                     <span
                       className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${STAGE_META[active.stage].badge}`}
@@ -900,14 +950,20 @@ export function ContentWorkspace({
                             : "border-amber-200 bg-amber-50 text-amber-800"
                         }`}
                       >
-                        Grade {liveAudit.grade} ({liveAudit.pct}%)
+                        Score {liveAudit.pct}% (Grade {liveAudit.grade})
                       </span>
                     )}
-                    {activeBundle.engineUsed && (
-                      <span className="rounded bg-violet-50 px-2 py-0.5 text-[10px] font-medium text-violet-700">
-                        {activeBundle.engineUsed}
-                      </span>
-                    )}
+                    <a
+                      href={`/api/modules/content/preview?id=${active.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open formatted external preview page in a new tab"
+                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+                    >
+                      <Eye className="h-3 w-3" />
+                      Preview Article
+                      <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -915,7 +971,7 @@ export function ContentWorkspace({
                       type="button"
                       disabled={active.generationStatus === "generating"}
                       onClick={() => void startAiGeneration(active.id)}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-violet-600 px-2.5 text-[11px] font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+                      className="inline-flex h-7.5 items-center gap-1 rounded-lg bg-violet-600 px-3 text-[11px] font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
                     >
                       {active.generationStatus === "generating" ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -924,22 +980,22 @@ export function ContentWorkspace({
                       )}
                       <span>
                         {active.generationStatus === "generating"
-                          ? `${active.generationProgress ?? 15}%`
-                          : "Generate (Free AI)"}
+                          ? `Writing ${active.generationProgress ?? 15}%`
+                          : "Write Automatically"}
                       </span>
                     </button>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void saveActive()}
-                      className="h-7 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                      className="h-7.5 rounded-lg border border-slate-300 bg-white px-3 text-[11px] font-semibold text-slate-800 hover:bg-slate-50"
                     >
                       Save
                     </button>
                     <button
                       type="button"
                       onClick={() => void removeItem(active.id)}
-                      aria-label="Delete brief"
+                      aria-label="Delete topic"
                       className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -949,45 +1005,53 @@ export function ContentWorkspace({
 
                 {active.generationError && (
                   <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
-                    Generation note: {active.generationError}
+                    {active.generationError}
                   </div>
                 )}
 
-                {/* 4 Studio Tabs */}
-                <div className="flex flex-wrap gap-1 border-b border-slate-100 pb-2">
+                {/* Clear Step-by-Step Navigation */}
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                   {(
                     [
-                      ["brief", "1. Brief & Requirements"],
-                      ["writer", `2. Writer & SEO (${activeWordCount}w)`],
+                      ["brief", "Step 1: Set Brief", "Topic & rules"],
+                      ["writer", "Step 2: Write & Edit", `${activeWordCount} words`],
                       [
                         "checklist",
-                        `3. Full Checklist (${liveAudit?.checks.filter((c) => c.status === "PASS").length ?? 0}/${liveAudit?.checks.length ?? 0})`,
+                        "Step 3: Check & Fix",
+                        `${liveAudit?.checks.filter((c) => c.status === "PASS").length ?? 0}/${liveAudit?.checks.length ?? 0} passed`,
                       ],
-                      ["export", "4. Publish & Backlinks"],
+                      ["export", "Step 4: Preview & Publish", active.liveUrl ? "Live URL set" : "Preview ready"],
                     ] as const
-                  ).map(([tId, lbl]) => (
+                  ).map(([tId, title, sub]) => (
                     <button
                       key={tId}
                       type="button"
                       onClick={() => setActiveTab(tId)}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      className={`rounded-xl border px-3 py-2 text-left transition ${
                         activeTab === tId
-                          ? "bg-slate-900 text-white"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100"
                       }`}
                     >
-                      {lbl}
+                      <div className="text-xs font-bold">{title}</div>
+                      <div
+                        className={`text-[10px] ${
+                          activeTab === tId ? "text-slate-300" : "text-slate-500"
+                        }`}
+                      >
+                        {sub}
+                      </div>
                     </button>
                   ))}
                 </div>
 
-                {/* Tab 1: Brief & Requirements */}
+                {/* Step 1: Set Brief & Requirements */}
                 {activeTab === "brief" && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Article Title
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Topic / Headline
                         </label>
                         <input
                           value={active.title}
@@ -996,8 +1060,8 @@ export function ContentWorkspace({
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Primary Keyword
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Main Search Keyword
                         </label>
                         <input
                           value={active.targetKeyword}
@@ -1009,8 +1073,8 @@ export function ContentWorkspace({
 
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Format
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Article Type
                         </label>
                         <select
                           value={activeReqs.contentType}
@@ -1019,17 +1083,17 @@ export function ContentWorkspace({
                           }
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
                         >
-                          <option value="guide">Authority Guide</option>
-                          <option value="comparison">Comparison / VS</option>
-                          <option value="service">Service / Money Page</option>
-                          <option value="listicle">Listicle / Top Tools</option>
-                          <option value="local">Local Landing Page</option>
-                          <option value="custom">Custom Spec</option>
+                          <option value="guide">How-To / Authority Guide</option>
+                          <option value="comparison">Product Comparison / VS</option>
+                          <option value="service">Service / Business Page</option>
+                          <option value="listicle">Top List / Best Tools</option>
+                          <option value="local">City / Local Service Page</option>
+                          <option value="custom">Custom Layout</option>
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Market / Geo
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Target Country
                         </label>
                         <select
                           value={activeReqs.geoTarget}
@@ -1038,17 +1102,17 @@ export function ContentWorkspace({
                           }
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
                         >
-                          <option value="GLOBAL">Global</option>
-                          <option value="US">US</option>
-                          <option value="UK">UK</option>
+                          <option value="GLOBAL">Global (English)</option>
+                          <option value="US">United States</option>
+                          <option value="UK">United Kingdom</option>
                           <option value="IN">India</option>
                           <option value="AU">Australia</option>
                           <option value="EU">Europe</option>
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Tone
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Writing Style
                         </label>
                         <select
                           value={activeReqs.tone}
@@ -1057,15 +1121,15 @@ export function ContentWorkspace({
                           }
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
                         >
-                          <option value="authoritative">Authoritative</option>
-                          <option value="conversational">Conversational</option>
-                          <option value="technical">Technical</option>
-                          <option value="executive">Executive</option>
+                          <option value="authoritative">Clear & Expert</option>
+                          <option value="conversational">Friendly & Simple</option>
+                          <option value="technical">Detailed & Technical</option>
+                          <option value="executive">Short & Executive</option>
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Target Word Floor
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Minimum Words Needed
                         </label>
                         <input
                           type="number"
@@ -1084,19 +1148,19 @@ export function ContentWorkspace({
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Primary Internal Target URL
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Website Page URL to Promote Inside Article
                         </label>
                         <input
                           value={activeReqs.targetUrl}
                           onChange={(e) => updateLocalReqs({ targetUrl: e.target.value })}
-                          placeholder="/features or https://client.com/service"
+                          placeholder="https://client.com/service-page"
                           className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Google Doc URL (Optional)
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Google Doc Link (If writing externally)
                         </label>
                         <input
                           value={active.docUrl ?? ""}
@@ -1110,13 +1174,16 @@ export function ContentWorkspace({
                     <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
                       {(
                         [
-                          ["includeTables", "Include Comparison Tables"],
-                          ["includeFaqs", "Include FAQ Bank"],
-                          ["includeSchema", "Include Article + FAQ JSON-LD"],
-                          ["requireReviewerSignoff", "Require HITL Reviewer Sign-Off"],
+                          ["includeTables", "Add Comparison Tables"],
+                          ["includeFaqs", "Add FAQ Section"],
+                          ["includeSchema", "Add Google Schema (Auto)"],
+                          ["requireReviewerSignoff", "Require Editor Approval"],
                         ] as const
                       ).map(([k, lbl]) => (
-                        <label key={k} className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
+                        <label
+                          key={k}
+                          className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700"
+                        >
                           <input
                             type="checkbox"
                             checked={Boolean(activeReqs[k])}
@@ -1129,8 +1196,8 @@ export function ContentWorkspace({
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                        Custom Client Content Requirements / Outline Notes
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                        Client Notes & Special Points to Cover
                       </label>
                       <textarea
                         rows={4}
@@ -1138,38 +1205,111 @@ export function ContentWorkspace({
                         onChange={(e) =>
                           updateLocalReqs({ customInstructions: e.target.value })
                         }
-                        placeholder="Audience persona, mandatory points to cover, pricing/SLA facts, banned phrases, CTA..."
+                        placeholder="Write any client points, offer details, prices to mention, audience type, or things NOT to say..."
                         className="w-full rounded-lg border border-slate-200 p-2.5 text-xs"
                       />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+                      <span className="text-xs font-medium text-violet-900">
+                        Save your settings and click Write Automatically to generate the full article matching these exact rules.
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void saveActive()}
+                          className="h-8 rounded-lg border border-violet-200 bg-white px-3 text-xs font-semibold text-violet-800 hover:bg-violet-50"
+                        >
+                          Save Brief Only
+                        </button>
+                        <button
+                          type="button"
+                          disabled={active.generationStatus === "generating"}
+                          onClick={() => void startAiGeneration(active.id)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3.5 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          Save Brief & Write Article
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
 
-                {/* Tab 2: Writer & SEO */}
+                {/* Step 2: Write & Edit (Pinned Brief Strip + Live Preview Toggle) */}
                 {activeTab === "writer" && (
                   <div className="space-y-3">
+                    {/* Pinned Brief Alignment Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
+                        <span>
+                          <strong>Keyword:</strong> {active.targetKeyword}
+                        </span>
+                        <span>
+                          <strong>Type:</strong> {activeReqs.contentType} ({activeReqs.geoTarget})
+                        </span>
+                        <span>
+                          <strong>Target:</strong> {activeWordCount} / {activeReqs.wordFloor}w
+                        </span>
+                        <span>
+                          <strong>Link:</strong> {activeReqs.targetUrl}
+                        </span>
+                        {activeReqs.customInstructions && (
+                          <span className="max-w-xs truncate text-violet-800" title={activeReqs.customInstructions}>
+                            <strong>Notes:</strong> {activeReqs.customInstructions}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("brief")}
+                        className="font-semibold text-violet-700 hover:underline"
+                      >
+                        Change Brief
+                      </button>
+                    </div>
+
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
                         <div className="mb-1 flex justify-between text-[11px] font-semibold text-slate-600">
-                          <span>Meta Title</span>
-                          <span>{(activeBundle.metaTitle ?? "").length}/65</span>
+                          <span>Google Title (Shown in search results)</span>
+                          <span
+                            className={
+                              (activeBundle.metaTitle ?? "").length >= 35 &&
+                              (activeBundle.metaTitle ?? "").length <= 65
+                                ? "text-emerald-700"
+                                : "text-amber-700"
+                            }
+                          >
+                            {(activeBundle.metaTitle ?? "").length}/65 chars
+                          </span>
                         </div>
                         <input
                           value={activeBundle.metaTitle ?? ""}
                           onChange={(e) => updateLocalBundle({ metaTitle: e.target.value })}
-                          placeholder="SEO Meta Title (35-65 chars)"
+                          placeholder="Catchy title with your main keyword (35-65 chars)"
                           className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
                         />
                       </div>
                       <div>
                         <div className="mb-1 flex justify-between text-[11px] font-semibold text-slate-600">
-                          <span>Meta Description</span>
-                          <span>{(activeBundle.metaDesc ?? "").length}/165</span>
+                          <span>Google Description (1-2 sentences)</span>
+                          <span
+                            className={
+                              (activeBundle.metaDesc ?? "").length >= 110 &&
+                              (activeBundle.metaDesc ?? "").length <= 165
+                                ? "text-emerald-700"
+                                : "text-amber-700"
+                            }
+                          >
+                            {(activeBundle.metaDesc ?? "").length}/165 chars
+                          </span>
                         </div>
                         <input
                           value={activeBundle.metaDesc ?? ""}
                           onChange={(e) => updateLocalBundle({ metaDesc: e.target.value })}
-                          placeholder="SEO Meta Description (110-165 chars)"
+                          placeholder="Short summary encouraging clicks (110-165 chars)"
                           className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
                         />
                       </div>
@@ -1177,42 +1317,72 @@ export function ContentWorkspace({
 
                     <div>
                       <div className="mb-1 flex justify-between text-[11px] font-semibold text-slate-600">
-                        <span>TL;DR Direct Snippet Answer (Target 35-85w)</span>
-                        <span>{countWordsClean(activeBundle.tldrAnswer ?? "")}w</span>
+                        <span>Quick Summary Box (At top of article for readers & Google)</span>
+                        <span>{countWordsClean(activeBundle.tldrAnswer ?? "")} words (ideal 35-85)</span>
                       </div>
                       <textarea
                         rows={2}
                         value={activeBundle.tldrAnswer ?? ""}
                         onChange={(e) => updateLocalBundle({ tldrAnswer: e.target.value })}
-                        placeholder="Concise direct answer for featured snippets and AI citations..."
+                        placeholder="Quick direct answer summarizing the page..."
                         className="w-full rounded-lg border border-slate-200 p-2 text-xs"
                       />
                     </div>
 
                     <div>
-                      <div className="mb-1 flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-slate-600">
-                          Article Markdown Body ({activeWordCount}w / {activeReqs.wordFloor}w target)
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-slate-700">
+                          Article Content ({activeWordCount} words / {activeReqs.wordFloor} goal)
                         </span>
                         <div className="flex items-center gap-1.5">
+                          <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold">
+                            <button
+                              type="button"
+                              onClick={() => setWriterView("edit")}
+                              className={`rounded px-2 py-0.5 ${
+                                writerView === "edit" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+                              }`}
+                            >
+                              Edit Text
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setWriterView("preview")}
+                              className={`rounded px-2 py-0.5 ${
+                                writerView === "preview" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+                              }`}
+                            >
+                              Formatted View
+                            </button>
+                          </div>
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => void saveActive({ humanize: true })}
-                            className="inline-flex h-6 items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
+                            className="inline-flex h-6.5 items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-semibold text-violet-700 hover:bg-violet-100"
                           >
                             <Wand2 className="h-3 w-3" />
-                            Humanize & Re-Audit
+                            Make Sound Human
                           </button>
                         </div>
                       </div>
-                      <textarea
-                        rows={11}
-                        value={active.bodyText ?? ""}
-                        onChange={(e) => updateLocal({ bodyText: e.target.value })}
-                        placeholder="Generate with Free AI or paste/write Markdown content..."
-                        className="w-full rounded-lg border border-slate-200 p-2.5 font-mono text-xs leading-relaxed"
-                      />
+
+                      {writerView === "edit" ? (
+                        <textarea
+                          rows={12}
+                          value={active.bodyText ?? ""}
+                          onChange={(e) => updateLocal({ bodyText: e.target.value })}
+                          placeholder="Click 'Write Automatically' or write/paste your article here..."
+                          className="w-full rounded-lg border border-slate-200 p-2.5 font-mono text-xs leading-relaxed"
+                        />
+                      ) : (
+                        <iframe
+                          title="Formatted article preview"
+                          srcDoc={hostedPreviewHtml}
+                          sandbox=""
+                          className="h-[340px] w-full rounded-lg border border-slate-200 bg-white"
+                        />
+                      )}
                     </div>
 
                     {/* Structured FAQs */}
@@ -1220,7 +1390,7 @@ export function ContentWorkspace({
                       <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                         <span className="inline-flex items-center gap-1">
                           <ListChecks className="h-3.5 w-3.5 text-violet-600" />
-                          FAQs ({(activeBundle.faqs ?? []).length})
+                          Questions & Answers ({(activeBundle.faqs ?? []).length})
                         </span>
                       </div>
                       {(activeBundle.faqs ?? []).length > 0 && (
@@ -1253,13 +1423,13 @@ export function ContentWorkspace({
                         <input
                           value={newFaqQ}
                           onChange={(e) => setNewFaqQ(e.target.value)}
-                          placeholder="FAQ Question..."
+                          placeholder="Add question..."
                           className="h-7 flex-1 rounded border border-slate-200 bg-white px-2 text-xs"
                         />
                         <input
                           value={newFaqA}
                           onChange={(e) => setNewFaqA(e.target.value)}
-                          placeholder="FAQ Answer..."
+                          placeholder="Short answer..."
                           className="h-7 flex-1 rounded border border-slate-200 bg-white px-2 text-xs"
                         />
                         <button
@@ -1277,14 +1447,14 @@ export function ContentWorkspace({
                           }}
                           className="h-7 rounded bg-slate-900 px-2.5 text-[11px] font-semibold text-white"
                         >
-                          + FAQ
+                          + Add Q&A
                         </button>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Tab 3: Full Checklist (Audit + Manual + Live QA) */}
+                {/* Step 3: Check & Fix All Issues */}
                 {activeTab === "checklist" && liveAudit && (
                   <ContentChecklistPanel
                     audit={liveAudit}
@@ -1293,6 +1463,7 @@ export function ContentWorkspace({
                       const nextVal = !(active.customChecklist?.[key] ?? false);
                       void saveActive({ customChecklistPatch: { [key]: nextVal } });
                     }}
+                    onAutoFix={(fixKey) => void saveActive({ autoFixKey: fixKey })}
                     reviewerName={activeBundle.reviewerName}
                     reviewedAt={activeBundle.reviewedAt}
                     onSignOff={() => void saveActive({ signOffReview: true })}
@@ -1300,19 +1471,34 @@ export function ContentWorkspace({
                     seoCheck={active.seoCheck}
                     onChangeLiveUrl={(v) => updateLocal({ liveUrl: v })}
                     onCheckLive={() => void saveActive({ checkLive: true })}
+                    onJumpToWriter={() => setActiveTab("writer")}
                     busy={busy}
                   />
                 )}
 
-                {/* Tab 4: Publish, Export & Cross-Module Links */}
+                {/* Step 4: Preview, Publish & Backlinks */}
                 {activeTab === "export" && (
                   <div className="space-y-3">
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                      {/* Card A: Shareable External Draft Preview & Download */}
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
                         <div className="text-xs font-bold text-slate-800">
-                          Export Ready Package
+                          1. Preview & Download for Website Upload
                         </div>
+                        <p className="text-[11px] text-slate-600">
+                          Open the formatted page in a new tab to inspect tables, links, and layout with your manager or client before uploading.
+                        </p>
                         <div className="flex flex-wrap gap-1.5">
+                          <a
+                            href={`/api/modules/content/preview?id=${active.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-700"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            Open External Preview
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
                           <button
                             type="button"
                             onClick={async () => {
@@ -1331,7 +1517,21 @@ export function ContentWorkspace({
                             ) : (
                               <Copy className="h-3.5 w-3.5" />
                             )}
-                            Copy Markdown
+                            Copy Text
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerDownload(
+                                `${active.targetKeyword.replace(/\s+/g, "-")}.html`,
+                                hostedPreviewHtml,
+                                "text/html"
+                              )
+                            }
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            HTML
                           </button>
                           <button
                             type="button"
@@ -1345,51 +1545,46 @@ export function ContentWorkspace({
                             className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                           >
                             <Download className="h-3.5 w-3.5" />
-                            Download .md
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              triggerDownload(
-                                `${active.targetKeyword.replace(/\s+/g, "-")}.html`,
-                                buildExportHtml({
-                                  title: active.title,
-                                  metaTitle: activeBundle.metaTitle,
-                                  metaDesc: activeBundle.metaDesc,
-                                  tldrAnswer: activeBundle.tldrAnswer,
-                                  bodyText: active.bodyText,
-                                  faqs: activeBundle.faqs,
-                                  jsonLd: activeBundle.jsonLd,
-                                }),
-                                "text/html"
-                              )
-                            }
-                            className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-2.5 text-xs font-semibold text-white hover:bg-slate-800"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Download HTML + Schema
+                            .MD
                           </button>
                         </div>
                       </div>
 
-                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                      {/* Card B: Live Website URL + Verify + Publish */}
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
                         <div className="text-xs font-bold text-slate-800">
-                          Live URL & Stage Workflow
+                          2. Save Live Website Link & Go Live
                         </div>
-                        <input
-                          value={active.liveUrl ?? ""}
-                          onChange={(e) => updateLocal({ liveUrl: e.target.value })}
-                          placeholder="https://client.com/published-article-url"
-                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
-                        />
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            value={active.liveUrl ?? ""}
+                            onChange={(e) => updateLocal({ liveUrl: e.target.value })}
+                            placeholder="https://client.com/published-article-url"
+                            className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                          />
+                          {active.liveUrl?.trim() && (
+                            <a
+                              href={
+                                /^https?:\/\//i.test(active.liveUrl.trim())
+                                  ? active.liveUrl.trim()
+                                  : `https://${active.liveUrl.trim()}`
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                            >
+                              Visit <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
                         <div className="flex flex-wrap gap-1.5">
                           <button
                             type="button"
-                            disabled={busy}
-                            onClick={() => void saveActive({ stage: "writing" })}
-                            className="h-7 rounded-md border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-semibold text-blue-700"
+                            disabled={busy || !(active.liveUrl?.trim())}
+                            onClick={() => void saveActive({ checkLive: true })}
+                            className="h-7 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                           >
-                            Writing
+                            Verify Live Tags
                           </button>
                           <button
                             type="button"
@@ -1397,15 +1592,7 @@ export function ContentWorkspace({
                             onClick={() => void saveActive({ stage: "review" })}
                             className="h-7 rounded-md border border-amber-200 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-800"
                           >
-                            Review
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void saveActive({ stage: "qa" })}
-                            className="h-7 rounded-md border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-semibold text-violet-700"
-                          >
-                            QA
+                            Send Review
                           </button>
                           <button
                             type="button"
@@ -1413,49 +1600,59 @@ export function ContentWorkspace({
                             onClick={() => void saveActive({ stage: "published" })}
                             className="h-7 rounded-md bg-emerald-600 px-3 text-[11px] font-semibold text-white hover:bg-emerald-700"
                           >
-                            Publish Live
+                            Mark Live & Register Target URL
                           </button>
                         </div>
                       </div>
                     </div>
 
+                    {/* Optional Collapsible Technical Schema */}
                     {activeBundle.jsonLd && (
-                      <div>
-                        <div className="mb-1 flex justify-between text-[11px] font-semibold text-slate-600">
-                          <span>JSON-LD Structured Schema (Article + FAQPage)</span>
+                      <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setShowSchemaRaw((v) => !v)}
+                            className="font-semibold text-slate-600 hover:text-slate-900"
+                          >
+                            {showSchemaRaw ? "Hide" : "Show"} Technical Google Schema Code (Optional)
+                          </button>
                           <button
                             type="button"
                             onClick={() => void copyTextToClipboard(activeBundle.jsonLd!)}
-                            className="text-violet-700 hover:underline"
+                            className="font-semibold text-violet-700 hover:underline"
                           >
                             Copy Schema
                           </button>
                         </div>
-                        <pre className="max-h-40 overflow-auto rounded-lg border border-slate-200 bg-slate-900 p-2.5 text-[11px] text-emerald-300">
-                          {activeBundle.jsonLd}
-                        </pre>
+                        {showSchemaRaw && (
+                          <pre className="mt-2 max-h-40 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-emerald-300">
+                            {activeBundle.jsonLd}
+                          </pre>
+                        )}
                       </div>
                     )}
 
+                    {/* E2E Handoff to Backlinks & Outreach */}
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
                       <input
                         value={active.reviewNote ?? ""}
                         onChange={(e) => updateLocal({ reviewNote: e.target.value })}
-                        placeholder="Editorial review note..."
+                        placeholder="Manager / client note..."
                         className="h-8 min-w-[200px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
                       />
                       <div className="flex flex-wrap gap-1.5">
                         <a
                           href={`/backlinks?projectId=${active.projectId}`}
-                          className="inline-flex h-8 items-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                          className="inline-flex h-8 items-center rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
                         >
-                          Build Backlinks →
+                          3. Build Backlinks →
                         </a>
                         <a
                           href={`/outreach?projectId=${active.projectId}`}
-                          className="inline-flex h-8 items-center rounded-lg border border-violet-200 bg-violet-50 px-2.5 text-xs font-semibold text-violet-700 hover:bg-violet-100"
+                          className="inline-flex h-8 items-center rounded-lg border border-violet-200 bg-violet-50 px-3 text-xs font-semibold text-violet-700 hover:bg-violet-100"
                         >
-                          Pitch Outreach →
+                          4. Start Email Outreach →
                         </a>
                       </div>
                     </div>

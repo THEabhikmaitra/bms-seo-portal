@@ -5,19 +5,23 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
+  ExternalLink,
   Globe,
   ShieldCheck,
+  Wand2,
   XCircle,
 } from "lucide-react";
 import {
   MANUAL_CONTENT_CHECKLIST,
   type ContentAuditReport,
+  type ContentFixKey,
 } from "@/lib/content-engine";
 
 export function ContentChecklistPanel({
   audit,
   customChecklist,
   onToggleManual,
+  onAutoFix,
   reviewerName,
   reviewedAt,
   onSignOff,
@@ -25,11 +29,13 @@ export function ContentChecklistPanel({
   seoCheck,
   onChangeLiveUrl,
   onCheckLive,
+  onJumpToWriter,
   busy,
 }: {
   audit: ContentAuditReport;
   customChecklist: Record<string, boolean>;
   onToggleManual: (key: string) => void;
+  onAutoFix: (fixKey: ContentFixKey | "all") => void;
   reviewerName?: string;
   reviewedAt?: string;
   onSignOff: () => void;
@@ -43,6 +49,7 @@ export function ContentChecklistPanel({
   } | null;
   onChangeLiveUrl: (v: string) => void;
   onCheckLive: () => void;
+  onJumpToWriter: () => void;
   busy: boolean;
 }) {
   const gradeTone =
@@ -52,9 +59,13 @@ export function ContentChecklistPanel({
       ? "border-amber-200 bg-amber-50 text-amber-800"
       : "border-rose-200 bg-rose-50 text-rose-800";
 
+  const hasAutoFixables = audit.checks.some(
+    (c) => c.status !== "PASS" && c.autoFixable
+  );
+
   return (
     <div className="space-y-3">
-      {/* Top Score & Blockers Summary */}
+      {/* Top Score + 1-Click Auto-Fix All + Reviewer Sign-Off */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
         <div className="flex items-center gap-3">
           <div
@@ -63,7 +74,7 @@ export function ContentChecklistPanel({
             {audit.grade}
           </div>
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-900">
               <span>
                 Quality Score: {audit.totalScore}/{audit.maxScore} ({audit.pct}%)
               </span>
@@ -74,35 +85,48 @@ export function ContentChecklistPanel({
                     : "bg-amber-100 text-amber-800"
                 }`}
               >
-                {audit.readyToPublish ? "Publish Ready ✓" : "Checklist Pending"}
+                {audit.readyToPublish ? "Ready to Publish ✓" : "Needs Attention"}
               </span>
             </div>
             {audit.blockers.length > 0 ? (
               <p className="mt-0.5 text-[11px] font-medium text-rose-700">
-                Blockers: {audit.blockers.join(" · ")}
+                Required before publish: {audit.blockers.join(" · ")}
               </p>
             ) : (
               <p className="mt-0.5 text-[11px] text-slate-500">
-                All mandatory release gates clear.
+                All release checks passed cleanly.
               </p>
             )}
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onSignOff}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-        >
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          {reviewerName
-            ? `Re-Sign (${reviewerName}${reviewedAt ? ` · ${reviewedAt.slice(0, 10)}` : ""})`
-            : "HITL Reviewer Sign-Off"}
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {hasAutoFixables && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onAutoFix("all")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              Auto-Fix All Issues
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onSignOff}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+            {reviewerName
+              ? `Approved by ${reviewerName}${reviewedAt ? ` (${reviewedAt.slice(0, 10)})` : ""}`
+              : "Approve as Reviewer"}
+          </button>
+        </div>
       </div>
 
-      {/* Category Breakdown Grid */}
+      {/* Category Progress Cards */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
         {audit.categories.map((cat) => (
           <div
@@ -137,19 +161,25 @@ export function ContentChecklistPanel({
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {/* Automated Requirements + SEO/AI/Readability Checklist */}
+        {/* Automated Requirements + SEO/AI Checklist with 1-Click Fix buttons */}
         <div className="rounded-xl border border-slate-200 bg-white p-2.5">
           <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-800">
             <span className="inline-flex items-center gap-1.5">
               <ClipboardCheck className="h-3.5 w-3.5 text-violet-600" />
-              Automated SEO & Content Checks ({audit.checks.length})
+              Article Health Checks ({audit.checks.filter((c) => c.status === "PASS").length}/{audit.checks.length})
             </span>
           </div>
-          <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+          <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">
             {audit.checks.map((c, idx) => (
               <div
                 key={`${c.category}-${idx}`}
-                className="flex items-start justify-between gap-2 rounded-lg border border-slate-100 px-2 py-1.5 text-[11px]"
+                className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                  c.status === "FAIL"
+                    ? "border-rose-100 bg-rose-50/40"
+                    : c.status === "WARN"
+                    ? "border-amber-100 bg-amber-50/30"
+                    : "border-slate-100"
+                }`}
               >
                 <div className="flex min-w-0 items-start gap-1.5">
                   {c.status === "PASS" ? (
@@ -166,19 +196,56 @@ export function ContentChecklistPanel({
                     </div>
                   </div>
                 </div>
-                <span className="shrink-0 tabular-nums text-[10px] font-bold text-slate-600">
-                  {c.score}/{c.maxScore}
-                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {c.status !== "PASS" && c.autoFixable && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onAutoFix(c.fixKey)}
+                      className="rounded border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-700 hover:bg-violet-100 disabled:opacity-40"
+                    >
+                      Fix
+                    </button>
+                  )}
+                  {c.status !== "PASS" && c.fixKey === "reviewer" && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={onSignOff}
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Approve
+                    </button>
+                  )}
+                  {c.status !== "PASS" &&
+                    !c.autoFixable &&
+                    c.fixKey !== "reviewer" &&
+                    c.fixKey !== "manual_checklist" && (
+                      <button
+                        type="button"
+                        onClick={onJumpToWriter}
+                        className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:bg-slate-50"
+                      >
+                        Edit
+                      </button>
+                    )}
+                  <span className="tabular-nums text-[10px] font-bold text-slate-600">
+                    {c.score}/{c.maxScore}
+                  </span>
+                </div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Interactive Team Manual Sign-Off Checklist */}
+        {/* Manual Sign-Off Checklist + Live URL Checker */}
         <div className="space-y-3">
           <div className="rounded-xl border border-slate-200 bg-white p-2.5">
-            <div className="mb-2 text-xs font-bold text-slate-800">
-              Editorial & Requirement Sign-Off Checklist
+            <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-800">
+              <span>Team Final Sign-Off Checklist</span>
+              <span className="text-[10px] font-medium text-slate-500">
+                Tick at least 6 before publish
+              </span>
             </div>
             <div className="space-y-1.5">
               {MANUAL_CONTENT_CHECKLIST.map((item) => {
@@ -208,23 +275,36 @@ export function ContentChecklistPanel({
             </div>
           </div>
 
-          {/* Live URL Technical QA */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="text-[11px] font-bold text-slate-700">
+              Live Page Check (After Publishing on Website)
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
               <Globe className="h-3.5 w-3.5 text-slate-500" />
               <input
                 value={liveUrl}
                 onChange={(e) => onChangeLiveUrl(e.target.value)}
-                placeholder="Live published URL to verify tags..."
-                className="h-7.5 min-w-[200px] flex-1 rounded-md border border-slate-200 bg-white px-2 text-xs"
+                placeholder="https://client.com/live-article-url"
+                className="h-7.5 min-w-[180px] flex-1 rounded-md border border-slate-200 bg-white px-2 text-xs"
               />
+              {liveUrl.trim() && (
+                <a
+                  href={/^https?:\/\//i.test(liveUrl.trim()) ? liveUrl.trim() : `https://${liveUrl.trim()}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open Live URL in new tab"
+                  className="inline-flex h-7.5 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+                >
+                  Open <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
               <button
                 type="button"
                 disabled={busy || !liveUrl.trim()}
                 onClick={onCheckLive}
-                className="h-7.5 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                className="h-7.5 rounded-md bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
               >
-                Check Live Page
+                Check Tags
               </button>
             </div>
 
@@ -267,7 +347,7 @@ export function ContentChecklistPanel({
                       : "bg-rose-50 text-rose-700"
                   }`}
                 >
-                  {!seoCheck.noindex ? "Indexed ✓" : "NoIndex !"}
+                  {!seoCheck.noindex ? "Indexed ✓" : "Blocked (NoIndex) !"}
                 </span>
               </div>
             )}

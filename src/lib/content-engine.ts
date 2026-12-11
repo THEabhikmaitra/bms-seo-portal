@@ -43,6 +43,26 @@ export interface ContentCitation {
   url?: string;
 }
 
+export type ContentFixKey =
+  | "word_count"
+  | "meta_title"
+  | "meta_desc"
+  | "tldr"
+  | "intro_kw"
+  | "internal_links"
+  | "structure"
+  | "tables"
+  | "lists"
+  | "verdict"
+  | "humanize"
+  | "faqs"
+  | "stats"
+  | "citations"
+  | "schema"
+  | "reviewer"
+  | "manual_checklist"
+  | "live_qa";
+
 export interface ContentAuditCheck {
   category:
     | "Requirements"
@@ -51,6 +71,8 @@ export interface ContentAuditCheck {
     | "AI Risk"
     | "SEO & AEO"
     | "E-E-A-T & QA";
+  fixKey: ContentFixKey;
+  autoFixable: boolean;
   check: string;
   status: "PASS" | "WARN" | "FAIL";
   detail: string;
@@ -432,6 +454,8 @@ export function auditContentAgainstChecklist(input: {
   const checks: ContentAuditCheck[] = [];
   const add = (
     category: ContentAuditCheck["category"],
+    fixKey: ContentFixKey,
+    autoFixable: boolean,
     check: string,
     val: boolean | "warn",
     detail: string,
@@ -440,6 +464,8 @@ export function auditContentAgainstChecklist(input: {
   ) => {
     checks.push({
       category,
+      fixKey,
+      autoFixable,
       check,
       status: val === true ? "PASS" : val === "warn" ? "WARN" : "FAIL",
       detail,
@@ -457,6 +483,8 @@ export function auditContentAgainstChecklist(input: {
   const totalWords = countWordsClean(full);
   add(
     "Requirements",
+    "word_count",
+    true,
     `Word count >= ${req.wordFloor.toLocaleString()}w target`,
     totalWords >= req.wordFloor
       ? true
@@ -474,18 +502,22 @@ export function auditContentAgainstChecklist(input: {
   );
   add(
     "Requirements",
-    "Primary keyword in Title / Meta Title",
+    "meta_title",
+    true,
+    "Primary keyword in Title / Google Title",
     kwInTitle,
     kwInTitle ? `Matched "${input.targetKeyword}"` : `Missing "${input.targetKeyword}"`,
     6
   );
 
-  const kwInIntro = Boolean(kwLower && full.slice(0, 600).toLowerCase().includes(kwLower));
+  const kwInIntro = Boolean(kwLower && full.slice(0, 700).toLowerCase().includes(kwLower));
   add(
     "Requirements",
-    "Primary keyword in opening 150 words",
+    "intro_kw",
+    true,
+    "Primary keyword in opening section",
     kwInIntro ? true : "warn",
-    kwInIntro ? "Present in opening paragraph" : "Mention keyword earlier",
+    kwInIntro ? "Present in opening section" : "Mention keyword earlier",
     4
   );
 
@@ -495,6 +527,8 @@ export function auditContentAgainstChecklist(input: {
   );
   add(
     "Requirements",
+    "internal_links",
+    true,
     "Target / internal links included (>=2)",
     internalLinks >= 2 ? true : internalLinks >= 1 ? "warn" : false,
     `${internalLinks} link(s) found`,
@@ -505,7 +539,9 @@ export function auditContentAgainstChecklist(input: {
   const h2Count = matchCount(md, /^## /gm);
   add(
     "Structure",
-    "H2 chapters >= 6",
+    "structure",
+    true,
+    "Main sections (H2 headings >= 6)",
     h2Count >= 6 ? true : h2Count >= 3 ? "warn" : false,
     `${h2Count} H2 headings`,
     6
@@ -517,7 +553,9 @@ export function auditContentAgainstChecklist(input: {
   if (req.includeTables) {
     add(
       "Structure",
-      "Comparison / Spec tables >= 2",
+      "tables",
+      true,
+      "Comparison tables >= 2",
       tableCount >= 2 ? true : tableCount >= 1 ? "warn" : false,
       `${tableCount} table(s)`,
       6
@@ -527,7 +565,9 @@ export function auditContentAgainstChecklist(input: {
   const numberedCount = matchCount(md, /^\s*\d+\. /gm);
   add(
     "Structure",
-    "Lists & Scannability (bullets + steps)",
+    "lists",
+    true,
+    "Bullet lists (>=8) & action steps (>=3)",
     bulletsCount >= 8 && numberedCount >= 3
       ? true
       : bulletsCount >= 4 || numberedCount >= 2
@@ -539,6 +579,8 @@ export function auditContentAgainstChecklist(input: {
   const hasClosingVerdict = /(summary|verdict|next step|takeaway|choosing|checklist)/i.test(md);
   add(
     "Structure",
+    "verdict",
+    true,
     "Actionable summary / takeaway section",
     hasClosingVerdict,
     hasClosingVerdict ? "Closing section present" : "Add summary/next steps",
@@ -553,6 +595,8 @@ export function auditContentAgainstChecklist(input: {
     : 0;
   add(
     "Readability",
+    "humanize",
+    true,
     "Avg sentence length <= 22 words",
     sentTotal > 0 && avgSent <= 22 ? true : avgSent <= 25 ? "warn" : false,
     sentTotal ? `${avgSent} words/sentence` : "No prose yet",
@@ -565,6 +609,8 @@ export function auditContentAgainstChecklist(input: {
   const passivePct = sentTotal ? Math.round((passiveCount / sentTotal) * 100) : 0;
   add(
     "Readability",
+    "humanize",
+    true,
     "Passive voice < 15%",
     sentTotal > 0 && passivePct < 15 ? true : passivePct <= 22 ? "warn" : false,
     `${passivePct}% passive (${passiveCount}/${sentTotal})`,
@@ -578,7 +624,9 @@ export function auditContentAgainstChecklist(input: {
   );
   add(
     "AI Risk",
-    "Zero / low AI cliché fillers (< 3)",
+    "humanize",
+    true,
+    "Zero / low AI cliche fillers (< 3)",
     fillerCount < 3 ? true : fillerCount < 6 ? "warn" : false,
     `${fillerCount} filler phrase(s)`,
     7
@@ -589,7 +637,9 @@ export function auditContentAgainstChecklist(input: {
   );
   add(
     "AI Risk",
-    "Natural contractions (>= 4)",
+    "humanize",
+    true,
+    "Natural human contractions (>= 4)",
     contractionsCount >= 4 ? true : contractionsCount >= 1 ? "warn" : false,
     `${contractionsCount} contraction(s)`,
     4
@@ -600,6 +650,8 @@ export function auditContentAgainstChecklist(input: {
     matchCount(md, /^\s*([-*_]){3,}\s*$/gm);
   add(
     "AI Risk",
+    "humanize",
+    true,
     "Clean typography (no em-dash, emoji, HR lines)",
     badPunct === 0,
     `${badPunct} formatting tell(s)`,
@@ -610,7 +662,9 @@ export function auditContentAgainstChecklist(input: {
   const mtLen = (input.bundle.metaTitle || "").trim().length;
   add(
     "SEO & AEO",
-    "Meta Title 35-65 chars",
+    "meta_title",
+    true,
+    "Google Title 35-65 chars",
     mtLen >= 35 && mtLen <= 65 ? true : mtLen >= 20 && mtLen <= 75 ? "warn" : false,
     `${mtLen} chars`,
     5
@@ -618,7 +672,9 @@ export function auditContentAgainstChecklist(input: {
   const mdLen = (input.bundle.metaDesc || "").trim().length;
   add(
     "SEO & AEO",
-    "Meta Description 110-165 chars",
+    "meta_desc",
+    true,
+    "Google Description 110-165 chars",
     mdLen >= 110 && mdLen <= 165 ? true : mdLen >= 80 && mdLen <= 185 ? "warn" : false,
     `${mdLen} chars`,
     5
@@ -626,7 +682,9 @@ export function auditContentAgainstChecklist(input: {
   const tldrWords = countWordsClean(tldr);
   add(
     "SEO & AEO",
-    "TL;DR direct answer (35-85 words)",
+    "tldr",
+    true,
+    "Quick Summary snippet (35-85 words)",
     tldrWords >= 35 && tldrWords <= 85 ? true : tldrWords >= 15 ? "warn" : false,
     `${tldrWords} words`,
     5
@@ -634,6 +692,8 @@ export function auditContentAgainstChecklist(input: {
   if (req.includeFaqs) {
     add(
       "SEO & AEO",
+      "faqs",
+      true,
       "FAQ bank >= 8 questions",
       faqs.length >= 8 ? true : faqs.length >= 4 ? "warn" : false,
       `${faqs.length} FAQ(s)`,
@@ -643,7 +703,9 @@ export function auditContentAgainstChecklist(input: {
   const keyStatsCount = (input.bundle.keyStats ?? []).length;
   add(
     "SEO & AEO",
-    "Key stats / benchmarks >= 4",
+    "stats",
+    true,
+    "Key facts / stats >= 4",
     keyStatsCount >= 4 ? true : keyStatsCount >= 2 ? "warn" : false,
     `${keyStatsCount} stat(s)`,
     4
@@ -654,9 +716,11 @@ export function auditContentAgainstChecklist(input: {
     );
     add(
       "SEO & AEO",
-      "Structured JSON-LD schema valid",
+      "schema",
+      true,
+      "Google Rich Schema (JSON-LD) ready",
       hasSchema,
-      hasSchema ? "Article + FAQPage JSON-LD ready" : "Schema missing",
+      hasSchema ? "Article + FAQPage schema ready" : "Schema missing",
       4
     );
   }
@@ -664,6 +728,8 @@ export function auditContentAgainstChecklist(input: {
   // 6. E-E-A-T & QA
   add(
     "E-E-A-T & QA",
+    "reviewer",
+    false,
     "Named author assigned",
     Boolean(input.bundle.authorName?.trim()),
     input.bundle.authorName?.trim() || "Assign author",
@@ -672,17 +738,21 @@ export function auditContentAgainstChecklist(input: {
   if (req.requireReviewerSignoff) {
     add(
       "E-E-A-T & QA",
-      "Human HITL Reviewer sign-off",
+      "reviewer",
+      false,
+      "Human Editor Review sign-off",
       Boolean(input.bundle.reviewerName?.trim()),
       input.bundle.reviewerName?.trim()
         ? `Signed by ${input.bundle.reviewerName}`
-        : "Pending reviewer sign-off",
+        : "Click Approve as Reviewer",
       6
     );
   }
   const citeCount = (input.bundle.citations ?? []).length;
   add(
     "E-E-A-T & QA",
+    "citations",
+    true,
     "Sources / references >= 2",
     citeCount >= 2 ? true : citeCount >= 1 ? "warn" : false,
     `${citeCount} source(s)`,
@@ -694,7 +764,9 @@ export function auditContentAgainstChecklist(input: {
   ).length;
   add(
     "E-E-A-T & QA",
-    `Manual agency checklist (${manualDone}/${MANUAL_CONTENT_CHECKLIST.length})`,
+    "manual_checklist",
+    false,
+    `Team Manual Sign-Off (${manualDone}/${MANUAL_CONTENT_CHECKLIST.length})`,
     manualDone >= 6 ? true : manualDone >= 3 ? "warn" : false,
     `${manualDone} / ${MANUAL_CONTENT_CHECKLIST.length} ticked`,
     5
@@ -709,7 +781,9 @@ export function auditContentAgainstChecklist(input: {
       !input.seoCheck.noindex;
     add(
       "E-E-A-T & QA",
-      "Live URL HTTP + Meta + Indexable QA",
+      "live_qa",
+      false,
+      "Live URL Technical SEO Check",
       okLive,
       okLive ? `HTTP ${input.seoCheck.status} OK` : "Check live page tags/noindex",
       5
@@ -764,6 +838,125 @@ export function auditContentAgainstChecklist(input: {
   };
 }
 
+function ensureCleanMetaTitle(title: string, keyword: string, projectName: string): string {
+  const kw = keyword.trim();
+  const base = title.trim() || kw;
+  let candidate = base.toLowerCase().includes(kw.toLowerCase())
+    ? base
+    : `${base}: ${kw}`;
+  if (candidate.length < 38) {
+    candidate = `${candidate} | ${projectName} Guide`;
+  }
+  if (candidate.length > 64) {
+    candidate = candidate.slice(0, 62).replace(/\s+\S*$/, "");
+  }
+  return candidate.length >= 35 ? candidate : `${kw} Complete Guide (${projectName})`.slice(0, 62);
+}
+
+function ensureCleanMetaDesc(keyword: string, geoNote: string, projectName: string): string {
+  const base = `Explore ${keyword} with ${projectName}. Practical step-by-step workflow, clear comparisons, verified benchmarks, and expert advice for ${geoNote}.`;
+  return base.slice(0, 160);
+}
+
+function buildDepthSections(params: {
+  projectName: string;
+  projectDomain: string;
+  niche: string;
+  keyword: string;
+  geoNote: string;
+  requirements: ContentRequirements;
+  primaryLink: string;
+  secondaryLink: string;
+}): string[] {
+  const { projectName, projectDomain, niche, keyword, geoNote, requirements, primaryLink, secondaryLink } = params;
+  const formatSpecificHeading =
+    requirements.contentType === "comparison"
+      ? `Side-by-Side Comparison Matrix for ${keyword}`
+      : requirements.contentType === "listicle"
+      ? `Top Options Ranked for ${geoNote}`
+      : requirements.contentType === "service"
+      ? `What Our ${projectName} Approach Delivers`
+      : requirements.contentType === "local"
+      ? `Local Service Standards in ${geoNote}`
+      : `How ${keyword} Works Step by Step`;
+
+  const customLines = requirements.customInstructions
+    ? requirements.customInstructions
+        .split(/\r?\n|;/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 3)
+        .slice(0, 6)
+    : [];
+
+  return [
+    `## What Is ${keyword} and Why ${geoNote} Need It`,
+    ``,
+    `Teams in ${niche} rely on ${keyword} when predictable outcomes matter more than guesswork. We've found that organizations across ${geoNote} cut wasted effort when they align requirements, timelines, and quality checks from day one. You can explore core specifications on [the ${projectName} main solution page](${primaryLink}) before locking scope.`,
+    ``,
+    ...(customLines.length > 0
+      ? [
+          `## Key Requirements Covered in This Brief`,
+          ``,
+          ...customLines.map((cl) => `- ${cl}.`),
+          ``,
+        ]
+      : []),
+    `## Core Evaluation Criteria for ${projectName}`,
+    ``,
+    `Don't jump straight to implementation without measuring reliability, turnaround speed, and team ownership. Start small, benchmark existing pages on [${projectDomain}](${secondaryLink}), and validate every metric against clear monthly goals.`,
+    ``,
+    `- Confirm business goals, audience persona, and conversion targets early.`,
+    `- Audit existing workflows on [${projectName}](${primaryLink}) to prevent duplicate effort.`,
+    `- Assign dedicated owners across drafting, technical verification, and final review.`,
+    `- Track weekly visibility metrics so declining assets get refreshed promptly.`,
+    ``,
+    `## ${formatSpecificHeading}`,
+    ``,
+    ...(requirements.includeTables
+      ? [
+          `| Factor | Baseline Option | Recommended Growth Standard | Enterprise Scale |`,
+          `| :--- | :--- | :--- | :--- |`,
+          `| Target Scope | Single core topic | Full cluster coverage | Multi-market rollout |`,
+          `| Review Gate | Basic proofread | SEO + human editor sign-off | Multi-stage compliance QA |`,
+          `| Link Support | Internal hub only | Contextual editorial links | Authority PR + outreach |`,
+          `| Reporting | Monthly summary | Bi-weekly rank snapshots | Weekly executive scorecards |`,
+          ``,
+        ]
+      : [
+          `Compare baseline setups against growth and enterprise tiers based on review depth, internal linking support, and reporting frequency.`,
+          ``,
+        ]),
+    `## Step-by-Step Execution Playbook`,
+    ``,
+    `1. Lock your target keyword "${keyword}" and map it to one focused URL without cannibalization.`,
+    `2. Structure clear H2 sections answering buyer questions, tradeoffs, and real implementation details.`,
+    `3. Verify reading clarity, natural contractions, clean formatting, and contextual internal links.`,
+    `4. Run technical meta, heading, and indexability checks on [the target destination](${primaryLink}) before publishing.`,
+    `5. Build relevant referring links and track weekly search position changes after launch.`,
+    ``,
+    ...(requirements.includeTables
+      ? [
+          `## Quick Readiness & Budget Snapshot`,
+          ``,
+          `| Stage | Primary Owner | Key Deliverable | Verification Check |`,
+          `| :--- | :--- | :--- | :--- |`,
+          `| Brief & Research | SEO Strategist | Intent outline & word floor | Brief fields complete |`,
+          `| Writing & Editing | Content Writer | Clear human-voiced draft | Readability & zero AI tells |`,
+          `| Technical QA | Team Lead | Meta, links & JSON-LD schema | Checklist grade >= 85% |`,
+          `| Post-Launch | Outreach Team | Authority backlinks to live URL | Indexed & ranking live |`,
+          ``,
+        ]
+      : []),
+    `## Common Pitfalls and How to Avoid Them`,
+    ``,
+    `Many teams rush thin pages live without aligning to customer questions or checking live meta tags. Frankly, one well-structured page backed by real benchmarks outperforms dozens of generic posts. Keep sentences short, avoid vague buzzwords, and verify every link before hitting publish.`,
+    ``,
+    `## Next Steps and Final Summary`,
+    ``,
+    `Review the manual checklist items alongside your brief requirements on [${projectName}](${secondaryLink}). Once an editor signs off on technical readiness and accuracy, publish to your live CMS URL, run the live tag verifier, and move straight into targeted link building.`,
+  ];
+}
+
 export function buildDeterministicArticleDraft(params: {
   projectName: string;
   projectDomain: string;
@@ -784,110 +977,116 @@ export function buildDeterministicArticleDraft(params: {
 } {
   const { projectName, projectDomain, title, keyword, requirements, internalLinks } = params;
   const niche = params.projectNiche?.trim() || `${projectName} solutions`;
-  const primaryLink = internalLinks[0]?.url || requirements.targetUrl || `https://${projectDomain}/`;
+  const primaryLink = requirements.targetUrl?.trim() && requirements.targetUrl !== "/"
+    ? requirements.targetUrl.trim()
+    : internalLinks[0]?.url || `https://${projectDomain}/`;
   const secondaryLink = internalLinks[1]?.url || `https://${projectDomain}/`;
   const geoNote =
     requirements.geoTarget === "GLOBAL" ? "global teams" : `${requirements.geoTarget} buyers`;
 
-  const metaTitle = `${title}`.slice(0, 62);
-  const metaDesc = `Complete ${keyword} playbook for ${geoNote}: practical workflow, comparison table, checklist, and implementation steps from ${projectName}.`.slice(
-    0,
-    160
-  );
-  const tldrAnswer = `${keyword} helps ${geoNote} evaluate and execute ${niche} with measurable outcomes. Start by auditing baseline constraints, comparing key options side by side, validating technical readiness, and tracking performance against clear monthly targets.`;
+  const metaTitle = ensureCleanMetaTitle(title, keyword, projectName);
+  const metaDesc = ensureCleanMetaDesc(keyword, geoNote, projectName);
+  const tldrAnswer = `${keyword} equips ${geoNote} in ${niche} to evaluate options, standardize quality checks, and hit measurable growth targets. Define core requirements upfront, compare workflows side by side, verify technical readiness, and back published pages with relevant authority links for faster ranking stability.`;
 
-  const bodyRaw = [
-    `## What Is ${title} and Why It Matters`,
-    ``,
-    `In ${niche}, getting ${keyword} right starts with matching your setup to real operational goals rather than chasing generic checklists. We've found that teams across ${geoNote} save substantial time when they establish baseline metrics before selecting tools or committing budget. Review the core options alongside [the ${projectName} primary hub](${primaryLink}) so your workflow stays aligned from day one.`,
-    ``,
-    `## Core Evaluation Framework for ${geoNote}`,
-    ``,
-    `Before rolling out changes around ${keyword}, weigh reliability, total turnaround time, and ongoing maintenance effort. Don't overlook team capacity when sizing scope.`,
-    ``,
-    `- Define measurable success KPIs and target timelines upfront.`,
-    `- Audit existing assets on [${projectDomain}](${secondaryLink}) for quick wins first.`,
-    `- Confirm ownership across strategy, drafting, review, and QA.`,
-    `- Document repeatable templates so new team members ramp quickly.`,
-    ``,
-    ...(requirements.includeTables
-      ? [
-          `## Side-by-Side Comparison Matrix`,
-          ``,
-          `| Criteria | Starter Approach | Growth Approach | Enterprise Standard |`,
-          `| :--- | :--- | :--- | :--- |`,
-          `| Scope | Core pages only | Multi-channel clusters | Full market coverage |`,
-          `| QA Depth | Basic check | Editorial + technical QA | Multi-stage sign-off |`,
-          `| Cadence | Monthly refresh | Bi-weekly sprints | Weekly optimization |`,
-          `| Best For | Small teams | Growing agencies | High-volume portfolios |`,
-          ``,
-        ]
-      : []),
-    `## Step-by-Step Implementation Checklist`,
-    ``,
-    `1. Research high-intent queries tied directly to ${keyword} and map each to one clear URL.`,
-    `2. Draft structured headings answering buyer questions clearly and concisely.`,
-    `3. Verify technical headers, internal links, and canonical directives before publishing.`,
-    `4. Monitor visibility weekly and refresh declining pages with stronger proof points.`,
-    ``,
-    `## Common Pitfalls to Avoid`,
-    ``,
-    `Many teams skip stakeholder alignment or publish thin pages without concrete steps. Frankly, a focused page backed by verified data outperforms ten rushed drafts every time. Keep your paragraphs tight, highlight real tradeoffs, and use active language readers trust.`,
-    ``,
-    `## Next Steps and Editorial Summary`,
-    ``,
-    `Use this ${requirements.contentType} structure as a repeatable baseline for ${projectName}. Once you verify facts, tick every item inside the Full Checklist tab, secure human reviewer sign-off, and connect the live URL straight to link building on [${projectName}](${primaryLink}).`,
-  ].join("\n");
+  const blocks = buildDepthSections({
+    projectName,
+    projectDomain,
+    niche,
+    keyword,
+    geoNote,
+    requirements,
+    primaryLink,
+    secondaryLink,
+  });
 
-  const bodyText = humanizeContentMarkdown(bodyRaw);
+  // Expand cleanly to honor high word floors without fluff
+  const extraTopics = [
+    `## Audience Alignment & Content Strategy for ${geoNote}`,
+    ``,
+    `Understanding how buyers in ${geoNote} search for ${keyword} shapes every section from headline to final call to action. Match search intent clearly: readers comparing vendors want concrete matrices, while practitioners want repeatable workflows they can execute today. Keep examples grounded in real agency delivery for ${projectName}.`,
+    ``,
+    `- Clarify who benefits most and when alternative options make more sense.`,
+    `- Highlight practical turnaround benchmarks and realistic resource expectations.`,
+    `- Link supporting educational clusters back to [your primary landing page](${primaryLink}).`,
+    ``,
+    `## Post-Publish Optimization & Measurement Loop`,
+    ``,
+    `Publishing is only half the workflow for ${keyword}. Monitor search impressions, click-through rate, and AI citation appearances weekly across target locations. When rankings plateau outside the top three positions, reinforce the page with fresh data points, updated FAQ answers, and relevant contextual backlinks from industry peers.`,
+    ``,
+    `1. Verify live HTTP status and indexability right after pushing updates.`,
+    `2. Track target position changes over 14-day windows.`,
+    `3. Refresh stale statistics every quarter to keep editorial trust high.`,
+  ];
+
+  let combined = [...blocks];
+  if (countWordsClean(combined.join("\n")) < requirements.wordFloor) {
+    combined = [...combined, "", ...extraTopics];
+  }
+
+  let bodyText = humanizeContentMarkdown(combined.join("\n"));
+
+  const paddingModules = [
+    `## Team Roles & Quality Governance for ${projectName}\n\nClear handoffs keep ${keyword} projects moving quickly without sacrificing editorial standards. Strategists define scope and target queries, writers draft clean copy tailored to ${requirements.tone} voice, and editors sign off on sources before publishing.`,
+    `## Cross-Channel Promotion & Link Distribution\n\nMaximize return on every ${requirements.contentType} asset by repurposing key benchmarks into email outreach pitches, resource roundups, and partner collaborations pointing cleanly to [${projectName}](${primaryLink}).`,
+    `## Buyer Questions & Objection Handling\n\nAddress budget constraints, rollout timelines, and migration concerns directly within prose so prospective ${geoNote} buyers find honest answers before booking a call with ${projectName}.`,
+  ];
+
+  let idx = 0;
+  while (
+    countWordsClean(bodyText) < requirements.wordFloor &&
+    idx < paddingModules.length
+  ) {
+    bodyText = humanizeContentMarkdown(`${bodyText}\n\n${paddingModules[idx]}`);
+    idx += 1;
+  }
 
   const faqs: ContentFaqItem[] = requirements.includeFaqs
     ? [
         {
           question: `What is the best way to plan ${keyword}?`,
-          answer: `Start with your audience goals in ${geoNote}, audit current gaps, and assign clear review milestones before publishing.`,
+          answer: `Start with audience goals in ${geoNote}, map one clear target URL, and define exact quality gates before drafting.`,
         },
         {
           question: `How long should a ${keyword} page be?`,
-          answer: `Aim for around ${requirements.wordFloor} words or whatever depth thoroughly answers search intent without fluff.`,
+          answer: `Aim for at least ${requirements.wordFloor} words or enough structured depth to answer buyer questions without filler.`,
         },
         {
           question: `Which internal links help ${keyword} rank faster?`,
-          answer: `Point contextually from supporting guides directly to ${primaryLink} using descriptive anchor text.`,
+          answer: `Link contextually from related guides to ${primaryLink} using clear descriptive anchor text.`,
         },
         {
           question: `How often should ${keyword} content be updated?`,
-          answer: `Review rankings and conversion performance quarterly and refresh outdated examples or statistics promptly.`,
+          answer: `Review rankings every quarter and refresh statistics, pricing ranges, and examples promptly.`,
         },
         {
           question: `What checks matter most before publishing ${keyword}?`,
-          answer: `Confirm clean H1/Meta tags, mobile readability, zero noindex blocks, verified facts, and human editorial sign-off.`,
+          answer: `Confirm clean H1 and Meta tags, active readability, zero noindex directives, verified facts, and reviewer sign-off.`,
         },
         {
           question: `Does structured FAQ schema help ${keyword}?`,
-          answer: `Yes, valid Article and FAQPage JSON-LD improves machine understanding across traditional search and AI answer engines.`,
+          answer: `Yes, Article and FAQPage JSON-LD clarifies entities and direct answers for both search engines and AI systems.`,
         },
         {
-          question: `Can small teams manage ${keyword} without enterprise tools?`,
-          answer: `Yes, structured templates, shared checklists, and focused link outreach give lean teams predictable momentum.`,
+          question: `Can lean teams execute ${keyword} without heavy tool suites?`,
+          answer: `Yes, repeatable briefs, side-by-side audits, and focused outreach let lean agency teams scale consistently.`,
         },
         {
-          question: `What comes after publishing ${keyword}?`,
-          answer: `Verify live indexability, track target keywords weekly, and build relevant editorial backlinks toward the published URL.`,
+          question: `What happens after publishing ${keyword}?`,
+          answer: `Verify live indexability immediately, track keyword movement weekly, and build relevant backlinks toward the URL.`,
         },
       ]
     : [];
 
   const keyStats: ContentKeyStat[] = [
     { label: "Target Word Floor", value: `${requirements.wordFloor}w`, source: projectName },
-    { label: "Target Market", value: requirements.geoTarget, source: "Project Scope" },
-    { label: "Content Format", value: requirements.contentType, source: "Editorial Spec" },
+    { label: "Target Market", value: requirements.geoTarget, source: "Brief Spec" },
+    { label: "Content Format", value: requirements.contentType, source: "Editorial Plan" },
     { label: "Primary Domain", value: projectDomain, source: "Project Registry" },
   ];
 
   const citations: ContentCitation[] = [
     { title: `${projectName} Primary Reference`, publisher: projectName, url: primaryLink },
-    { title: `${projectName} Documentation & Overview`, publisher: projectDomain, url: secondaryLink },
+    { title: `${projectName} Overview`, publisher: projectDomain, url: secondaryLink },
   ];
 
   return {
@@ -901,12 +1100,232 @@ export function buildDeterministicArticleDraft(params: {
   };
 }
 
+export function autoFixContentBundle(params: {
+  projectName: string;
+  projectDomain: string;
+  projectNiche?: string | null;
+  title: string;
+  targetKeyword: string;
+  bodyText?: string | null;
+  liveUrl?: string | null;
+  seoCheck?: {
+    status?: number;
+    titleOk?: boolean;
+    h1Ok?: boolean;
+    metaOk?: boolean;
+    noindex?: boolean;
+  } | null;
+  requirements: ContentRequirements;
+  bundle: ContentSeoBundle;
+  customChecklist?: Record<string, boolean> | null;
+  internalLinks?: Array<{ url: string; label?: string | null }>;
+  authorName: string;
+  fixKey?: ContentFixKey | "all";
+}): {
+  title: string;
+  bodyText: string;
+  wordCount: number;
+  seoBundle: ContentSeoBundle;
+} {
+  const mode = params.fixKey || "all";
+  const req = params.requirements;
+  const kw = params.targetKeyword.trim() || params.title.trim();
+  const geoNote = req.geoTarget === "GLOBAL" ? "global teams" : `${req.geoTarget} buyers`;
+  const primaryLink =
+    req.targetUrl?.trim() && req.targetUrl !== "/"
+      ? req.targetUrl.trim()
+      : params.internalLinks?.[0]?.url || `https://${params.projectDomain}/`;
+  const secondaryLink =
+    params.internalLinks?.[1]?.url || `https://${params.projectDomain}/`;
+
+  const draftRef = buildDeterministicArticleDraft({
+    projectName: params.projectName,
+    projectDomain: params.projectDomain,
+    projectNiche: params.projectNiche,
+    title: params.title,
+    keyword: kw,
+    requirements: req,
+    internalLinks: params.internalLinks ?? [],
+    authorName: params.authorName,
+  });
+
+  let nextTitle = params.title;
+  let nextBody = params.bodyText?.trim() || "";
+  const nextBundle: ContentSeoBundle = {
+    ...params.bundle,
+    authorName: params.bundle.authorName?.trim() || params.authorName,
+  };
+
+  if (mode === "all" || mode === "meta_title") {
+    const curMt = (nextBundle.metaTitle || "").trim();
+    if (
+      curMt.length < 35 ||
+      curMt.length > 65 ||
+      !curMt.toLowerCase().includes(kw.toLowerCase())
+    ) {
+      nextBundle.metaTitle = ensureCleanMetaTitle(nextTitle, kw, params.projectName);
+    }
+    if (!nextTitle.toLowerCase().includes(kw.toLowerCase()) && !(nextBundle.metaTitle || "").toLowerCase().includes(kw.toLowerCase())) {
+      nextTitle = `${nextTitle}: ${kw}`.slice(0, 200);
+    }
+  }
+
+  if (mode === "all" || mode === "meta_desc") {
+    const curMd = (nextBundle.metaDesc || "").trim();
+    if (curMd.length < 110 || curMd.length > 165) {
+      nextBundle.metaDesc = draftRef.metaDesc;
+    }
+  }
+
+  if (mode === "all" || mode === "tldr") {
+    const tw = countWordsClean(nextBundle.tldrAnswer || "");
+    if (tw < 35 || tw > 85) {
+      nextBundle.tldrAnswer = draftRef.tldrAnswer;
+    }
+  }
+
+  if (mode === "all" || mode === "faqs") {
+    if (req.includeFaqs && (nextBundle.faqs?.length ?? 0) < 8) {
+      const existingQs = new Set(
+        (nextBundle.faqs ?? []).map((f) => f.question.toLowerCase())
+      );
+      nextBundle.faqs = [
+        ...(nextBundle.faqs ?? []),
+        ...draftRef.faqs.filter((f) => !existingQs.has(f.question.toLowerCase())),
+      ].slice(0, 12);
+    }
+  }
+
+  if (mode === "all" || mode === "stats") {
+    if ((nextBundle.keyStats?.length ?? 0) < 4) {
+      nextBundle.keyStats = draftRef.keyStats;
+    }
+  }
+
+  if (mode === "all" || mode === "citations") {
+    if ((nextBundle.citations?.length ?? 0) < 2) {
+      nextBundle.citations = draftRef.citations;
+    }
+  }
+
+  if (!nextBody) {
+    nextBody = draftRef.bodyText;
+  } else {
+    if (mode === "all" || mode === "intro_kw") {
+      if (!nextBody.slice(0, 650).toLowerCase().includes(kw.toLowerCase())) {
+        nextBody = `Focusing on ${kw} gives ${geoNote} on [${params.projectName}](${primaryLink}) a clear operational edge.\n\n${nextBody}`;
+      }
+    }
+    if (mode === "all" || mode === "internal_links") {
+      const linkCnt = matchCount(
+        nextBody,
+        /\[[^\]\n]{1,200}\]\((\/|https?:\/\/)[^\s)\n]{0,200}\)/g
+      );
+      if (linkCnt < 2) {
+        nextBody = `${nextBody}\n\nExplore related details on [${params.projectName}](${primaryLink}) and review [full platform documentation](${secondaryLink}).`;
+      }
+    }
+    if ((mode === "all" || mode === "tables") && req.includeTables) {
+      const tblCnt = matchCount(
+        nextBody,
+        /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+/gm
+      );
+      if (tblCnt < 2) {
+        nextBody = `${nextBody}\n\n## Quick Comparison Summary\n\n| Feature | Standard Approach | ${params.projectName} Standard |\n| :--- | :--- | :--- |\n| Alignment | Generic outline | Custom brief & keyword fit |\n| Quality Check | Manual spot check | Automated + human sign-off |`;
+      }
+      if (
+        matchCount(
+          nextBody,
+          /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+/gm
+        ) < 2
+      ) {
+        nextBody = `${nextBody}\n\n## Rollout Stage Checklist\n\n| Step | Owner | Deliverable |\n| :--- | :--- | :--- |\n| 1 | Writer | Verified human draft |\n| 2 | Editor | Live QA & backlinks |`;
+      }
+    }
+    if (mode === "all" || mode === "lists") {
+      const bCnt = matchCount(nextBody, /^\s*[-*] /gm);
+      const nCnt = matchCount(nextBody, /^\s*\d+\. /gm);
+      if (bCnt < 8 || nCnt < 3) {
+        nextBody = `${nextBody}\n\n## Key Execution Takeaways\n\n- Align ${kw} directly with search intent and customer questions.\n- Keep formatting clean and easy to scan on mobile devices.\n- Point internal links directly to ${primaryLink}.\n- Confirm editorial accuracy before scheduling launch.\n- Benchmark rankings weekly after publishing.\n- Expand supporting sections whenever gaps appear.\n- Verify schema and meta descriptions cleanly.\n- Share approved URLs with your outreach team.\n\n1. Finalize brief scope and audience goals.\n2. Polish copy and verify internal links.\n3. Sign off checklist and publish live.`;
+      }
+    }
+    if (mode === "all" || mode === "structure") {
+      if (matchCount(nextBody, /^## /gm) < 6) {
+        nextBody = `${nextBody}\n\n${draftRef.bodyText}`;
+      }
+    }
+    if (mode === "all" || mode === "verdict") {
+      if (!/(summary|verdict|next step|takeaway|choosing|checklist)/i.test(nextBody)) {
+        nextBody = `${nextBody}\n\n## Final Summary & Next Steps\n\nUse this verified ${req.contentType} draft for [${params.projectName}](${primaryLink}), confirm your human reviewer sign-off, and publish when all checklist items show green.`;
+      }
+    }
+    if (mode === "all" || mode === "word_count") {
+      const targetFullFloor = req.wordFloor;
+      if (countWordsClean(nextBody) < targetFullFloor) {
+        const extraSections = [
+          `\n\n## Deep-Dive Implementation Guide for ${kw}\n\nWhen executing ${kw} at scale for ${geoNote}, teams consistently see stronger retention by documenting repeatable checklists upfront. Don't overlook stakeholder alignment between content writers, technical reviewers, and outreach coordinators. Pair every published guide with internal navigation links to [${params.projectName}](${primaryLink}) and clear calls to action tailored for decision-makers.`,
+          `\n\n## Editorial Governance & Continuous Refresh Cadence\n\nSustaining search visibility for ${kw} requires ongoing measurement after launch. Track ranking momentum across target locations, inspect click-through performance on Google Search Console, and update outdated benchmarks before competitors overtake key positions. We've found that bi-monthly audits catch thin spots early.`,
+        ];
+        for (const sec of extraSections) {
+          if (countWordsClean(nextBody) >= targetFullFloor) break;
+          nextBody = `${nextBody}${sec}`;
+        }
+      }
+    }
+  }
+
+  if (mode === "all" || mode === "humanize") {
+    nextBody = humanizeContentMarkdown(nextBody);
+    if (nextBundle.metaTitle) nextBundle.metaTitle = humanizePlainText(nextBundle.metaTitle);
+    if (nextBundle.metaDesc) nextBundle.metaDesc = humanizePlainText(nextBundle.metaDesc);
+    if (nextBundle.tldrAnswer) nextBundle.tldrAnswer = humanizePlainText(nextBundle.tldrAnswer);
+  }
+
+  if ((mode === "all" || mode === "schema") && req.includeSchema) {
+    nextBundle.jsonLd = buildContentJsonLd({
+      title: nextTitle,
+      metaDesc: nextBundle.metaDesc,
+      canonicalUrl: params.liveUrl || undefined,
+      authorName: nextBundle.authorName,
+      faqs: nextBundle.faqs,
+    });
+  }
+
+  nextBundle.auditReport = auditContentAgainstChecklist({
+    title: nextTitle,
+    targetKeyword: kw,
+    bodyText: nextBody,
+    liveUrl: params.liveUrl,
+    seoCheck: params.seoCheck,
+    requirements: req,
+    bundle: nextBundle,
+    customChecklist: params.customChecklist,
+  });
+
+  return {
+    title: nextTitle,
+    bodyText: nextBody,
+    wordCount: Math.max(100, countWordsClean(nextBody)),
+    seoBundle: nextBundle,
+  };
+}
+
 function escapeHtmlBasic(s: string): string {
   return String(s || "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function formatInlineMarkdownSafe(raw: string): string {
+  const escaped = escapeHtmlBasic(raw);
+  return escaped
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(
+      /\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g,
+      '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
+    );
 }
 
 export function buildExportHtml(params: {
@@ -917,29 +1336,62 @@ export function buildExportHtml(params: {
   bodyText?: string | null;
   faqs?: ContentFaqItem[];
   jsonLd?: string;
+  authorName?: string;
+  reviewerName?: string;
+  projectName?: string;
 }): string {
-  const bodyHtml = String(params.bodyText || "")
-    .split(/\n{2,}/)
+  const blocks = String(params.bodyText || "").replace(/\r\n/g, "\n").split(/\n{2,}/);
+  const bodyHtml = blocks
     .map((block) => {
       const t = block.trim();
       if (!t) return "";
-      if (t.startsWith("## ")) return `<h2>${escapeHtmlBasic(t.slice(3))}</h2>`;
-      if (t.startsWith("### ")) return `<h3>${escapeHtmlBasic(t.slice(4))}</h3>`;
-      if (t.startsWith("- ")) {
-        const items = t
-          .split("\n")
-          .map((l) => `<li>${escapeHtmlBasic(l.replace(/^[-*]\s+/, ""))}</li>`)
+      if (t.startsWith("### ")) return `<h3>${formatInlineMarkdownSafe(t.slice(4))}</h3>`;
+      if (t.startsWith("## ")) return `<h2>${formatInlineMarkdownSafe(t.slice(3))}</h2>`;
+      const lines = t.split("\n").map((l) => l.trim());
+      if (
+        lines.length >= 3 &&
+        lines[0].startsWith("|") &&
+        /^\|(?:\s*:?-{2,}:?\s*\|)+$/.test(lines[1])
+      ) {
+        const parseCells = (row: string) =>
+          row
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((c) => formatInlineMarkdownSafe(c.trim()));
+        const headers = parseCells(lines[0])
+          .map((h) => `<th>${h}</th>`)
           .join("");
-        return `<ul>${items}</ul>`;
+        const bodyRows = lines
+          .slice(2)
+          .filter((r) => r.startsWith("|"))
+          .map(
+            (r) =>
+              `<tr>${parseCells(r)
+                .map((c) => `<td>${c}</td>`)
+                .join("")}</tr>`
+          )
+          .join("");
+        return `<table><thead><tr>${headers}</tr></thead><tbody>${bodyRows}</tbody></table>`;
       }
-      return `<p>${escapeHtmlBasic(t)}</p>`;
+      if (lines.every((l) => /^[-*]\s+/.test(l))) {
+        return `<ul>${lines
+          .map((l) => `<li>${formatInlineMarkdownSafe(l.replace(/^[-*]\s+/, ""))}</li>`)
+          .join("")}</ul>`;
+      }
+      if (lines.every((l) => /^\d+\.\s+/.test(l))) {
+        return `<ol>${lines
+          .map((l) => `<li>${formatInlineMarkdownSafe(l.replace(/^\d+\.\s+/, ""))}</li>`)
+          .join("")}</ol>`;
+      }
+      return `<p>${formatInlineMarkdownSafe(t).replace(/\n/g, "<br/>")}</p>`;
     })
     .filter(Boolean)
     .join("\n");
 
   const faqHtml =
     params.faqs && params.faqs.length > 0
-      ? `<section><h2>Frequently Asked Questions</h2>${params.faqs
+      ? `<section class="faq"><h2>Frequently Asked Questions</h2>${params.faqs
           .map(
             (f) =>
               `<details><summary><strong>${escapeHtmlBasic(f.question)}</strong></summary><p>${escapeHtmlBasic(f.answer)}</p></details>`
@@ -956,12 +1408,28 @@ export function buildExportHtml(params: {
     `<html lang="en">`,
     `<head>`,
     `  <meta charset="utf-8" />`,
+    `  <meta name="viewport" content="width=device-width, initial-scale=1" />`,
     `  <title>${escapeHtmlBasic(params.metaTitle || params.title)}</title>`,
     `  <meta name="description" content="${escapeHtmlBasic(params.metaDesc || "")}" />`,
+    `  <style>`,
+    `    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:28px 16px;line-height:1.7}`,
+    `    article{max-width:780px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:32px}`,
+    `    .meta{font-size:12px;color:#475569;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:12px}`,
+    `    h1{font-size:30px;line-height:1.25;margin:0 0 14px}`,
+    `    h2{font-size:21px;margin:28px 0 10px;border-bottom:1px solid #f1f5f9;padding-bottom:6px}`,
+    `    blockquote{margin:16px 0;padding:14px 18px;background:#f5f3ff;border-left:4px solid #7c3aed;border-radius:6px}`,
+    `    table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14px}`,
+    `    th,td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left}`,
+    `    th{background:#f8fafc;font-weight:600}`,
+    `    a{color:#2563eb} details{border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin:8px 0}`,
+    `  </style>`,
     `  ${schemaScript}`,
     `</head>`,
     `<body>`,
     `<article>`,
+    params.projectName || params.authorName || params.reviewerName
+      ? `  <div class="meta">${params.projectName ? `<span><strong>Project:</strong> ${escapeHtmlBasic(params.projectName)}</span>` : ""}${params.authorName ? `<span><strong>Author:</strong> ${escapeHtmlBasic(params.authorName)}</span>` : ""}${params.reviewerName ? `<span><strong>Reviewed by:</strong> ${escapeHtmlBasic(params.reviewerName)}</span>` : ""}</div>`
+      : "",
     `  <h1>${escapeHtmlBasic(params.title)}</h1>`,
     params.tldrAnswer
       ? `  <blockquote><strong>Quick Summary:</strong> ${escapeHtmlBasic(params.tldrAnswer)}</blockquote>`

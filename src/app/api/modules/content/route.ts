@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { contentItems, projects, targetLinks, users } from "@/db/schema";
+import { contentItems, projectProfiles, projects, targetLinks, users } from "@/db/schema";
 import {
   auditContentAgainstChecklist,
+  autoFixContentBundle,
   buildContentJsonLd,
+  type ContentFixKey,
   humanizeContentMarkdown,
   humanizePlainText,
   normalizeContentRequirements,
@@ -78,7 +80,33 @@ const patchContentSchema = z.object({
   checkLive: z.boolean().optional(),
   humanize: z.boolean().optional(),
   signOffReview: z.boolean().optional(),
+  autoFixKey: z.string().trim().max(40).optional(),
 });
+
+function serializeContentRow(r: typeof contentItems.$inferSelect) {
+  return {
+    id: r.id,
+    projectId: r.projectId,
+    authorUserId: r.authorUserId ?? null,
+    reviewerUserId: r.reviewerUserId ?? null,
+    title: r.title,
+    targetKeyword: r.targetKeyword,
+    stage: r.stage || "brief",
+    wordCount: r.wordCount,
+    docUrl: r.docUrl,
+    bodyText: r.bodyText,
+    liveUrl: r.liveUrl,
+    seoCheck: r.seoCheck ?? null,
+    requirements: normalizeContentRequirements(r.requirementsJson),
+    seoBundle: normalizeSeoBundle(r.seoBundleJson),
+    customChecklist: r.customChecklist ?? {},
+    generationStatus: r.generationStatus || "idle",
+    generationProgress: r.generationProgress ?? 0,
+    generationStep: r.generationStep ?? null,
+    generationError: r.generationError ?? null,
+    reviewNote: r.reviewNote,
+  };
+}
 
 function inspectOnPageHtml(html: string, status: number) {
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
@@ -141,7 +169,11 @@ export async function GET(request: Request) {
 
   const userNameMap = Object.fromEntries(userRows.map((u) => [u.id, u.displayName]));
 
-  return NextResponse.json({ items, projects: projectRows, userNameMap });
+  return NextResponse.json({
+    items: items.map(serializeContentRow),
+    projects: projectRows,
+    userNameMap,
+  });
 }
 
 export async function POST(request: Request) {
@@ -227,7 +259,7 @@ export async function POST(request: Request) {
     });
 
     const created = await db.insert(contentItems).values(rowsToInsert).returning();
-    return NextResponse.json({ items: created }, { status: 201 });
+    return NextResponse.json({ items: created.map(serializeContentRow) }, { status: 201 });
   }
 
   const parsed = createContentSchema.safeParse(body);
@@ -274,7 +306,7 @@ export async function POST(request: Request) {
     })
     .returning();
 
-  return NextResponse.json({ item: created }, { status: 201 });
+  return NextResponse.json({ item: serializeContentRow(created) }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
@@ -338,6 +370,7 @@ export async function PATCH(request: Request) {
       })
     : normalizeContentRequirements(existing.requirementsJson);
 
+  let nextTitleFinal = nextTitle;
   let nextBody = d.bodyText !== undefined ? d.bodyText : existing.bodyText;
   let nextBundle = normalizeSeoBundle(
     d.seoBundle
@@ -370,7 +403,7 @@ export async function PATCH(request: Request) {
 
   if (nextReqs.includeSchema) {
     nextBundle.jsonLd = buildContentJsonLd({
-      title: nextTitle,
+      title: nextTitleFinal,
       metaDesc: nextBundle.metaDesc,
       canonicalUrl: nextLiveUrl || undefined,
       authorName: nextBundle.authorName,
@@ -379,10 +412,36 @@ export async function PATCH(request: Request) {
   }
 
   const nextCustomChecklist = d.customChecklist ?? existing.customChecklist ?? {};
-  nextBundle = {
-    ...nextBundle,
-    auditReport: auditContentAgainstChecklist({
-      title: nextTitle,
+
+  if (d.autoFixKey) {
+    const [[proj], [prof], projLinks] = await Promise.all([
+      db
+        .select({ name: projects.name, domain: projects.domain })
+        .from(projects)
+        .where(eq(projects.id, existing.projectId))
+        .limit(1),
+      db
+        .select({ niche: projectProfiles.niche })
+        .from(projectProfiles)
+        .where(eq(projectProfiles.projectId, existing.projectId))
+        .limit(1),
+      db
+        .select({ url: targetLinks.url, label: targetLinks.label })
+        .from(targetLinks)
+        .where(
+          and(
+            eq(targetLinks.projectId, existing.projectId),
+            eq(targetLinks.isActive, true)
+          )
+        )
+        .limit(6),
+    ]);
+
+    const fixed = autoFixContentBundle({
+      projectName: proj?.name || "Client Project",
+      projectDomain: proj?.domain || "example.com",
+      projectNiche: prof?.niche ?? null,
+      title: nextTitleFinal,
       targetKeyword: nextKeyword,
       bodyText: nextBody,
       liveUrl: nextLiveUrl,
@@ -390,8 +449,28 @@ export async function PATCH(request: Request) {
       requirements: nextReqs,
       bundle: nextBundle,
       customChecklist: nextCustomChecklist,
-    }),
-  };
+      internalLinks: projLinks,
+      authorName: nextBundle.authorName || auth.user.displayName,
+      fixKey: d.autoFixKey as ContentFixKey | "all",
+    });
+    nextTitleFinal = fixed.title;
+    nextBody = fixed.bodyText;
+    nextBundle = fixed.seoBundle;
+  } else {
+    nextBundle = {
+      ...nextBundle,
+      auditReport: auditContentAgainstChecklist({
+        title: nextTitleFinal,
+        targetKeyword: nextKeyword,
+        bodyText: nextBody,
+        liveUrl: nextLiveUrl,
+        seoCheck: nextSeoCheck,
+        requirements: nextReqs,
+        bundle: nextBundle,
+        customChecklist: nextCustomChecklist,
+      }),
+    };
+  }
 
   const nextStage = d.stage ?? existing.stage;
   if (nextStage === "published" && nextLiveUrl) {
@@ -410,7 +489,7 @@ export async function PATCH(request: Request) {
             url: nextLiveUrl,
             normalizedUrl: resolved.normalizedUrl,
             urlHash: resolved.hash,
-            label: nextTitle.slice(0, 160),
+            label: nextTitleFinal.slice(0, 160),
             createdBy: auth.user.id,
           })
           .onConflictDoNothing();
@@ -428,7 +507,7 @@ export async function PATCH(request: Request) {
   const [updated] = await db
     .update(contentItems)
     .set({
-      title: nextTitle,
+      title: nextTitleFinal,
       targetKeyword: nextKeyword,
       stage: nextStage,
       wordCount: computedWc,
@@ -450,7 +529,7 @@ export async function PATCH(request: Request) {
     .where(eq(contentItems.id, d.id))
     .returning();
 
-  return NextResponse.json({ item: updated });
+  return NextResponse.json({ item: serializeContentRow(updated) });
 }
 
 export async function DELETE(request: Request) {

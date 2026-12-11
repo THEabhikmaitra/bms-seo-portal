@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   auditContentAgainstChecklist,
+  autoFixContentBundle,
   buildContentJsonLd,
   buildDeterministicArticleDraft,
   buildExportHtml,
@@ -99,9 +100,42 @@ test("auditContentAgainstChecklist scores requirement match, humanizer & reviewe
 test("buildExportHtml safely escapes script-breaking tags", () => {
   const html = buildExportHtml({
     title: "Test Title",
-    bodyText: "## Heading\n\nBody paragraph.",
+    bodyText: "## Heading\n\n| A | B |\n| :--- | :--- |\n| 1 | 2 |\n\nBody paragraph.",
     jsonLd: '{"ok":"</script><script>alert(1)</script>"}',
   });
   assert.ok(html.includes("<\\/script>"));
   assert.ok(!html.includes("</script><script>alert(1)</script>"));
+  assert.ok(html.includes("<table><thead><tr><th>A</th><th>B</th></tr></thead>"));
+});
+
+test("autoFixContentBundle repairs short meta, word count, tables, links and improves score", () => {
+  const req = {
+    ...DEFAULT_CONTENT_REQUIREMENTS,
+    wordFloor: 800,
+    targetUrl: "https://client.example.com/service",
+    includeTables: true,
+    includeFaqs: true,
+    includeSchema: true,
+  };
+  const fixed = autoFixContentBundle({
+    projectName: "Client Co",
+    projectDomain: "client.example.com",
+    projectNiche: "HR Tech",
+    title: "Payroll Guide",
+    targetKeyword: "cloud payroll software",
+    bodyText: "Short rough draft without links or tables.",
+    requirements: req,
+    bundle: {},
+    customChecklist: Object.fromEntries(MANUAL_CONTENT_CHECKLIST.map((c) => [c.key, true])),
+    internalLinks: [{ url: "https://client.example.com/pricing", label: "Pricing" }],
+    authorName: "Riya",
+    fixKey: "all",
+  });
+
+  assert.ok(fixed.wordCount >= 650, `Expected expanded word count, got ${fixed.wordCount}`);
+  assert.ok(fixed.bodyText.includes("https://client.example.com/service"));
+  assert.ok((fixed.seoBundle.faqs?.length ?? 0) >= 8);
+  assert.ok((fixed.seoBundle.metaTitle?.length ?? 0) >= 35);
+  assert.ok((fixed.seoBundle.metaDesc?.length ?? 0) >= 110);
+  assert.ok((fixed.seoBundle.auditReport?.pct ?? 0) >= 80);
 });
