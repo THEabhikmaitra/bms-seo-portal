@@ -595,7 +595,10 @@ export async function runFullFreeContentPipeline(input: FullGenerationInput): Pr
 
   const userMetaPrompt = `Target Keyword: "${input.targetKeyword}"
 Working Title: "${input.title}"
-Content Format: ${req.contentType} | Geo: ${ctx.geography.displayPlace} (${req.geoTarget}) | Tone: ${req.tone} | Word Floor: ${req.wordFloor}
+Article Type: ${req.contentType} (${ctx.blueprint.label})
+Structural Goal: ${ctx.blueprint.structuralGoal}
+Local Hierarchy (Country -> State -> City -> Locality): ${ctx.geography.hierarchyLabel}
+Display Location: ${ctx.geography.displayPlace} (${req.geoTarget}) | Tone: ${req.tone} | Word Floor: ${req.wordFloor}
 Reader Use Case: ${ctx.useCaseSummary}
 Demography & Local Context: ${ctx.demographyNote}
 Verified Provider / Brief Facts: ${factsLines || "None provided - do NOT invent fake addresses, phones, or licenses."}
@@ -606,8 +609,8 @@ Return valid JSON:
   "metaTitle": "35-62 char title containing keyword",
   "metaDesc": "120-160 char compelling meta description for a real reader",
   "tldrAnswer": "45-70 word direct practical answer for the reader",
-  "outlineHeadings": ["6 to 9 specific domain-accurate H2 headings without numbers or duplicate Deep Dives"],
-  "faqs": [{"question": "real customer/patient question", "answer": "concise factual 2-sentence answer"}] (6-10 items),
+  "outlineHeadings": ["6 to 9 H2 headings tailored strictly to ${req.contentType} format and ${ctx.geography.displayPlace}, without Deep Dive clones"],
+  "faqs": [{"question": "real customer/patient question mentioning ${ctx.geography.locality || ctx.geography.city || ctx.geography.displayPlace}", "answer": "concise factual 2-sentence answer"}] (6-10 items),
   "keyStats": [{"label": "practical metric/price/check", "value": "realistic fact or verify-with-clinic note", "source": "relevant public authority"}] (4-6 items),
   "citations": [{"title": "${ctx.authorityReference.title}", "publisher": "${ctx.authorityReference.publisher}", "url": "${ctx.authorityReference.url || ""}"}] (2-3 items)
 }`;
@@ -636,13 +639,7 @@ Return valid JSON:
   const headings =
     parsedMeta?.outlineHeadings && parsedMeta.outlineHeadings.length >= 4
       ? parsedMeta.outlineHeadings.slice(0, 10)
-      : [
-          `What to Expect From ${ctx.keywordTitle} in ${ctx.geography.displayPlace}`,
-          `Clinician Credentials, Licensing & Experience`,
-          `Core Treatments, Costs & Insurance Planning`,
-          `Preparing for Your Visit & Questions to Ask`,
-          `Urgent Issues, Follow-Up Care & Next Steps`,
-        ];
+      : ctx.blueprint.requiredH2Guides;
 
   let bodyRaw = fallback.bodyText;
   let finalEngine = metaRes.ok ? metaRes.engineUsed : "bms-blueprint-v1";
@@ -664,20 +661,23 @@ Return valid JSON:
     const bodyUser = `Write a complete Markdown article (start directly with the first ## heading, no # title) for ${input.projectName} (${input.projectDomain}).
 Keyword: "${input.targetKeyword}"
 Title: "${input.title}"
+Article Type Blueprint: ${req.contentType} — ${ctx.blueprint.label}
+Format Requirement: ${ctx.blueprint.structuralGoal}
 Target Reader: ${ctx.customerPersona}
+Full Location Hierarchy (Country -> State -> City -> Locality): ${ctx.geography.hierarchyLabel}
 Demography & Location: ${ctx.geography.displayPlace} — ${ctx.demographyNote}
 Reader Use Case: ${ctx.useCaseSummary}
 YMYL Level: ${ctx.ymylLevel} (include clear verification guidance citing ${ctx.authorityReference.title})
 Verified Provider Facts to weave naturally: ${factsLines || "Only refer to facts you can verify from the project page."}
 Target Length: write rich, non-repetitive guidance aiming toward ${req.wordFloor} words (never pad with duplicate text).
 Required H2 Headings:
-${headings.map((h) => `- ## ${h}`).join("\n")}
+${headings.map((h) => (h.startsWith("## ") ? `- ${h}` : `- ## ${h}`)).join("\n")}
 
 Include:
-${req.includeTables ? "- At least 2 structured Markdown comparison tables relevant to a real buyer/patient (e.g. cost/service factors, clinic verification checklist)." : "- Prose & lists without tables."}
+${req.includeTables ? "- At least 2 structured Markdown comparison tables relevant to a real buyer/patient (plus local service-area coverage when city/locality is set)." : "- Prose & lists without tables."}
 - Practical bullet lists and numbered preparation/decision steps.
 - At least 2 natural internal links chosen from:\n${linksSummary}
-- Exact keyword "${input.targetKeyword}" naturally in the first 120 words.
+- Exact keyword "${input.targetKeyword}" and local target "${ctx.geography.displayPlace}" naturally in the first 120 words.
 ${input.projectCompetitors ? `Differentiate cleanly without praising competitors: ${input.projectCompetitors}` : ""}`;
 
     const bodyRes = await generateWithFreeBestModel({

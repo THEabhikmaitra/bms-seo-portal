@@ -524,7 +524,11 @@ export function ContentWorkspace({
           action: "bulk_briefs",
           projectId: pid,
           rawLines: bulkLines.trim(),
-          requirements: DEFAULT_CONTENT_REQUIREMENTS,
+          requirements: {
+            ...DEFAULT_CONTENT_REQUIREMENTS,
+            contentType: newContentType,
+            geoTarget: discoverGeo,
+          },
         }),
       });
       const data = (await res.json()) as { items?: Array<Record<string, unknown>>; error?: string };
@@ -1223,6 +1227,42 @@ export function ContentWorkspace({
                       </div>
                     </div>
 
+                    <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          State / Province
+                        </label>
+                        <input
+                          value={activeReqs.geoState ?? ""}
+                          onChange={(e) => updateLocalReqs({ geoState: e.target.value })}
+                          placeholder="e.g. Texas, West Bengal, NSW"
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          City / Town
+                        </label>
+                        <input
+                          value={activeReqs.geoCity ?? ""}
+                          onChange={(e) => updateLocalReqs({ geoCity: e.target.value })}
+                          placeholder="e.g. Texas City, Kolkata, Austin"
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Locality / Neighborhood / ZIP
+                        </label>
+                        <input
+                          value={activeReqs.geoLocality ?? ""}
+                          onChange={(e) => updateLocalReqs({ geoLocality: e.target.value })}
+                          placeholder="e.g. Palmer Hwy, Salt Lake Sector V, 77590"
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
@@ -1324,7 +1364,16 @@ export function ContentWorkspace({
                           <strong>Keyword:</strong> {active.targetKeyword}
                         </span>
                         <span>
-                          <strong>Type:</strong> {activeReqs.contentType} ({activeReqs.geoTarget})
+                          <strong>Type:</strong> {activeReqs.contentType} (
+                          {[
+                            activeReqs.geoLocality,
+                            activeReqs.geoCity,
+                            activeReqs.geoState,
+                            activeReqs.geoTarget,
+                          ]
+                            .filter(Boolean)
+                            .join(", ")}
+                          )
                         </span>
                         <span>
                           <strong>Target:</strong> {activeWordCount} / {activeReqs.wordFloor}w

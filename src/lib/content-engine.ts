@@ -22,6 +22,9 @@ export type ContentTone =
 export interface ContentRequirements {
   contentType: ContentType;
   geoTarget: ContentGeoTarget;
+  geoState?: string;
+  geoCity?: string;
+  geoLocality?: string;
   tone: ContentTone;
   wordFloor: number;
   targetUrl: string;
@@ -63,6 +66,7 @@ export type ContentFixKey =
   | "humanize"
   | "dedupe"
   | "ymyl"
+  | "content_type"
   | "faqs"
   | "stats"
   | "citations"
@@ -170,6 +174,9 @@ export const MANUAL_CONTENT_CHECKLIST: Array<{
 export const DEFAULT_CONTENT_REQUIREMENTS: ContentRequirements = {
   contentType: "guide",
   geoTarget: "GLOBAL",
+  geoState: "",
+  geoCity: "",
+  geoLocality: "",
   tone: "authoritative",
   wordFloor: 1500,
   targetUrl: "/",
@@ -179,6 +186,10 @@ export const DEFAULT_CONTENT_REQUIREMENTS: ContentRequirements = {
   requireReviewerSignoff: true,
   customInstructions: "",
 };
+
+function cleanGeoText(v: unknown): string {
+  return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+}
 
 export function normalizeContentRequirements(
   raw?: Record<string, unknown> | null
@@ -212,6 +223,9 @@ export function normalizeContentRequirements(
   return {
     contentType: ct,
     geoTarget: geo,
+    geoState: cleanGeoText(r.geoState),
+    geoCity: cleanGeoText(r.geoCity),
+    geoLocality: cleanGeoText(r.geoLocality),
     tone,
     wordFloor: Number.isFinite(wf) && wf >= 400 && wf <= 8000 ? Math.round(wf) : 1500,
     targetUrl: typeof r.targetUrl === "string" && r.targetUrl.trim() ? r.targetUrl.trim() : "/",
@@ -606,6 +620,41 @@ export function auditContentAgainstChecklist(input: {
     4
   );
 
+  // Selected Content Type format check
+  let formatOk = true;
+  let formatDetail = `Matches ${req.contentType} layout`;
+  if (req.contentType === "comparison") {
+    const hasVs = /\b(vs\.?|versus|compare|comparison|pros\b|cons\b|option a|option b|side-by-side)\b/i.test(md);
+    formatOk = hasVs && tableCount >= 1;
+    formatDetail = formatOk ? "Comparison matrix & vs breakdown present" : "Add side-by-side VS comparison & table";
+  } else if (req.contentType === "listicle") {
+    const numberedH2 = matchCount(md, /^##\s*(?:#?\d+[\.\)]|\d+\s*[-:])/gm);
+    const rankedHits = matchCount(md, /\b(best overall|best budget|best value|runner-up|top pick|#1|#2|#3)\b/gi);
+    formatOk = numberedH2 >= 3 || rankedHits >= 2;
+    formatDetail = formatOk ? `${Math.max(numberedH2, rankedHits)} ranked picks structured` : "Add numbered ## 1..5 ranked list sections";
+  } else if (req.contentType === "service") {
+    const hasSvc = /\b(deliverables|included scope|service tier|book|consultation|request a quote|our process)\b/i.test(md);
+    formatOk = hasSvc;
+    formatDetail = formatOk ? "Service scope, process & booking CTA present" : "Add deliverables, tiers & consultation CTA";
+  } else if (req.contentType === "local") {
+    const hasLocalCtx = Boolean(ctx.geography.city || ctx.geography.locality || /\b(neighborhood|locality|hours|parking|directions|service area)\b/i.test(md));
+    formatOk = hasLocalCtx;
+    formatDetail = formatOk ? `Local hierarchy (${ctx.geography.displayPlace}) covered` : "Add state/city/locality service coverage";
+  } else if (req.contentType === "guide") {
+    const hasSteps = numberedCount >= 3 || /^##\s*step\s+\d+/im.test(md);
+    formatOk = hasSteps;
+    formatDetail = formatOk ? "Step-by-step instructional flow present" : "Add numbered step-by-step walkthrough";
+  }
+  add(
+    "Requirements",
+    "content_type",
+    true,
+    `Matches Article Type (${req.contentType})`,
+    formatOk,
+    formatDetail,
+    6
+  );
+
   // 3. Readability
   const sents = splitSentencesClean(full);
   const sentTotal = sents.length;
@@ -825,20 +874,30 @@ export function auditContentAgainstChecklist(input: {
     7
   );
 
-  if (ctx.geography.city) {
-    const hasLocalCity = `${input.title}\n${md}\n${faqText}`
-      .toLowerCase()
-      .includes(ctx.geography.city.toLowerCase());
+  if (ctx.geography.locality || ctx.geography.city || ctx.geography.stateName) {
+    const bodyLower = `${input.title}\n${md}\n${faqText}`.toLowerCase();
+    const checksGeo: Array<[string, boolean]> = [];
+    if (ctx.geography.locality) checksGeo.push([ctx.geography.locality, bodyLower.includes(ctx.geography.locality.toLowerCase())]);
+    if (ctx.geography.city) checksGeo.push([ctx.geography.city, bodyLower.includes(ctx.geography.city.toLowerCase())]);
+    if (ctx.geography.stateName) {
+      checksGeo.push([
+        ctx.geography.stateName,
+        bodyLower.includes(ctx.geography.stateName.toLowerCase()) ||
+          (ctx.geography.stateCode ? new RegExp(`\\b${ctx.geography.stateCode}\\b`, "i").test(`${input.title}\n${md}\n${faqText}`) : false),
+      ]);
+    }
+    const passedTiers = checksGeo.filter(([, ok]) => ok).length;
+    const geoStatus = passedTiers === checksGeo.length ? true : passedTiers >= 1 ? "warn" : false;
     add(
       "Requirements",
       "intro_kw",
       true,
-      `Local geography (${ctx.geography.displayPlace}) covered`,
-      hasLocalCity,
-      hasLocalCity
-        ? `Includes ${ctx.geography.displayPlace}`
-        : `Add specific ${ctx.geography.displayPlace} context`,
-      5
+      `Local hierarchy (${ctx.geography.hierarchyLabel})`,
+      geoStatus,
+      passedTiers === checksGeo.length
+        ? `All ${checksGeo.length} local tiers covered`
+        : `Missing: ${checksGeo.filter(([, ok]) => !ok).map(([n]) => n).join(", ")}`,
+      6
     );
   }
 
@@ -1148,9 +1207,15 @@ export function autoFixContentBundle(params: {
     if (mode === "all" || mode === "dedupe" || mode === "humanize") {
       nextBody = stripDuplicateAndSeoLeakBlocks(nextBody, ctx.isSeoTopic);
     }
-    if (mode === "all" || mode === "intro_kw") {
+    if (mode === "all" || mode === "intro_kw" || mode === "content_type") {
       if (!nextBody.slice(0, 650).toLowerCase().includes(kw.toLowerCase())) {
-        nextBody = `If you're looking for ${kw} in ${ctx.geography.displayPlace}, this guide covers qualifications, care scope, and transparent expectations on [${params.projectName}](${primaryLink}).\n\n${nextBody}`;
+        nextBody = `If you're looking for ${kw} in ${ctx.geography.displayPlace}, this ${req.contentType} covers real scope, verified qualifications, and pricing transparency on [${params.projectName}](${primaryLink}).\n\n${nextBody}`;
+      }
+      const missingGeoParts = [ctx.geography.locality, ctx.geography.city, ctx.geography.stateName].filter(
+        (g): g is string => Boolean(g && !nextBody.toLowerCase().includes(g.toLowerCase()))
+      );
+      if (missingGeoParts.length > 0 && !nextBody.toLowerCase().includes("service area")) {
+        nextBody = `${nextBody}\n\n## Service Area Coverage (${ctx.geography.hierarchyLabel})\n\nReaders and clients in **${ctx.geography.displayPlace}** (${ctx.geography.hierarchyLabel}) can verify exact office directions, neighborhood access, hours, and booking availability on [${params.projectName}](${primaryLink}).`;
       }
     }
     if (mode === "all" || mode === "ymyl") {
@@ -1183,9 +1248,22 @@ export function autoFixContentBundle(params: {
         nextBody = draftRef.bodyText;
       }
     }
-    if (mode === "all" || mode === "structure") {
+    if (mode === "all" || mode === "structure" || mode === "content_type") {
       if (matchCount(nextBody, /^## /gm) < 5) {
         nextBody = `${nextBody}\n\n${draftRef.bodyText}`;
+      } else if (mode === "content_type") {
+        const existingLower = nextBody.toLowerCase();
+        const draftSections = draftRef.bodyText
+          .split(/(?=^##\s+)/gm)
+          .map((s) => s.trim())
+          .filter((s) => s.startsWith("## "));
+        for (const sec of draftSections) {
+          const h = sec.split("\n")[0]?.replace(/^##\s+/, "").trim().toLowerCase() || "";
+          if (h && !existingLower.includes(h.slice(0, 20))) {
+            nextBody = `${nextBody}\n\n${sec}`;
+            if (mode === "content_type" && matchCount(nextBody, /^## /gm) >= 8) break;
+          }
+        }
       }
     }
     if ((mode === "all" || mode === "word_count") && countWordsClean(nextBody) < Math.min(850, Math.round(req.wordFloor * 0.85))) {

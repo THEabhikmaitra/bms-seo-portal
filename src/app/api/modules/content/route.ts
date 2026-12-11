@@ -29,6 +29,9 @@ const requirementsSchema = z
       .enum(["guide", "comparison", "service", "listicle", "local", "custom"])
       .optional(),
     geoTarget: z.enum(["GLOBAL", "US", "UK", "IN", "AU", "EU"]).optional(),
+    geoState: z.string().trim().max(80).optional(),
+    geoCity: z.string().trim().max(80).optional(),
+    geoLocality: z.string().trim().max(80).optional(),
     tone: z
       .enum(["authoritative", "conversational", "technical", "executive"])
       .optional(),
@@ -492,6 +495,11 @@ export async function PATCH(request: Request) {
     nextBody = fixed.bodyText;
     nextBundle = fixed.seoBundle;
   } else {
+    const [proj] = await db
+      .select({ name: projects.name, domain: projects.domain })
+      .from(projects)
+      .where(eq(projects.id, existing.projectId))
+      .limit(1);
     nextBundle = {
       ...nextBundle,
       auditReport: auditContentAgainstChecklist({
@@ -503,6 +511,8 @@ export async function PATCH(request: Request) {
         requirements: nextReqs,
         bundle: nextBundle,
         customChecklist: nextCustomChecklist,
+        projectName: proj?.name,
+        projectDomain: proj?.domain,
       }),
     };
   }

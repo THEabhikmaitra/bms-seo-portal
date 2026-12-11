@@ -264,3 +264,67 @@ test("auditContentAgainstChecklist flags SEO jargon leaks & duplicate chapters a
     !fixed.seoBundle.faqs?.some((f) => /json-ld|internal link|how long should/i.test(`${f.question} ${f.answer}`))
   );
 });
+
+test("4-tier geography hierarchy (Country -> State -> City -> Locality) and distinct contentType outputs", () => {
+  const localReq = {
+    ...DEFAULT_CONTENT_REQUIREMENTS,
+    contentType: "local" as const,
+    geoTarget: "US" as const,
+    geoState: "Texas",
+    geoCity: "Texas City",
+    geoLocality: "Palmer Hwy / Downtown",
+    wordFloor: 650,
+    targetUrl: "https://zelmu.com/",
+    customInstructions: "dr.name is jhon, 11+ years of exp.",
+  };
+
+  const ctx = analyzeTopicContext({
+    title: "Dentist Near Palmer Hwy",
+    keyword: "dentist in texas city tx 77590",
+    requirements: localReq,
+    projectName: "ZELMU",
+    projectDomain: "zelmu.com",
+  });
+  assert.equal(ctx.geography.countryName, "United States");
+  assert.equal(ctx.geography.stateCode, "TX");
+  assert.equal(ctx.geography.city, "Texas City");
+  assert.equal(ctx.geography.locality, "Palmer Hwy / Downtown");
+  assert.equal(ctx.geography.zipCode, "77590");
+  assert.equal(ctx.geography.precisionLevel, "locality");
+  assert.ok(ctx.geography.hierarchyLabel.includes("United States -> Texas -> Texas City -> Palmer Hwy / Downtown"));
+
+  for (const ct of ["local", "service", "comparison", "listicle", "guide"] as const) {
+    const req = { ...localReq, contentType: ct };
+    const draft = buildDeterministicArticleDraft({
+      projectName: "ZELMU",
+      projectDomain: "zelmu.com",
+      title: `Dentist ${ct} Test`,
+      keyword: "dentist in texas city tx",
+      requirements: req,
+      internalLinks: [{ url: "https://zelmu.com/", label: "ZELMU Clinic" }],
+      authorName: "Admin",
+    });
+    const audit = auditContentAgainstChecklist({
+      projectName: "ZELMU",
+      projectDomain: "zelmu.com",
+      title: `Dentist ${ct} Test`,
+      targetKeyword: "dentist in texas city tx",
+      bodyText: draft.bodyText,
+      requirements: req,
+      bundle: draft,
+    });
+    const typeCheck = audit.checks.find((x) => x.fixKey === "content_type");
+    assert.equal(typeCheck?.status, "PASS", `contentType=${ct} failed format check: ${typeCheck?.detail}`);
+    const geoCheck = audit.checks.find((x) => x.fixKey === "intro_kw" && x.check.startsWith("Local hierarchy"));
+    assert.equal(geoCheck?.status, "PASS", `contentType=${ct} failed local hierarchy check: ${geoCheck?.detail}`);
+    if (ct === "listicle") {
+      assert.ok(draft.bodyText.includes("## 1."), "listicle must emit ## 1. ranked pick");
+    }
+    if (ct === "comparison") {
+      assert.ok(/\bOption A vs Option B\b/i.test(draft.bodyText), "comparison must emit Option A vs Option B");
+    }
+    if (ct === "service") {
+      assert.ok(/\bDeliverables\b/i.test(draft.bodyText), "service must emit Deliverables");
+    }
+  }
+});
