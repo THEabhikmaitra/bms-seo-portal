@@ -1,6 +1,7 @@
 import { desc, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { agentLogs, agentWorkers, backlinks } from "@/db/schema";
+import { checkBrowserSidecarHealth, listAgentRagPlaybooks } from "@/lib/agent-runtime";
 import { requireModuleSession } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { AgentWorkspace } from "@/components/AgentWorkspace";
@@ -11,7 +12,7 @@ export default async function AgentPage() {
   const user = await requireModuleSession("canViewAgent");
   await ensureModulesReady();
 
-  const [workers, logs, [qaSummary]] = await Promise.all([
+  const [workers, logs, [qaSummary], ragPlaybooks, sidecar] = await Promise.all([
     db.select().from(agentWorkers),
     db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50),
     db
@@ -21,6 +22,8 @@ export default async function AgentPage() {
         verified: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.qaStatus} = 'verified')::int`,
       })
       .from(backlinks),
+    listAgentRagPlaybooks(30),
+    checkBrowserSidecarHealth(),
   ]);
 
   return (
@@ -36,6 +39,13 @@ export default async function AgentPage() {
         pending: qaSummary?.pending ?? 0,
         verified: qaSummary?.verified ?? 0,
       }}
+      initialRagPlaybooks={ragPlaybooks.map((p) => ({
+        ...p,
+        lastUsedAt: p.lastUsedAt ? p.lastUsedAt.toISOString() : null,
+        createdAt: p.createdAt.toISOString(),
+        updatedAt: p.updatedAt.toISOString(),
+      }))}
+      initialSidecar={sidecar}
     />
   );
 }

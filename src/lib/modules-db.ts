@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { db, pool } from "@/db";
 import {
   agentLogs,
+  agentRagPlaybooks,
   agentWorkers,
   exchangeListings,
   exchangeSwaps,
@@ -11,7 +12,7 @@ import {
 } from "@/db/schema";
 
 const globalModules = globalThis as unknown as {
-  bmsModulesSchemaV10Ready?: boolean;
+  bmsModulesSchemaV11Ready?: boolean;
   bmsModulesInitPromise?: Promise<void>;
 };
 
@@ -312,10 +313,30 @@ CREATE TABLE IF NOT EXISTS user_ai_configs (
   nvidia_key_enc TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS agent_rag_playbooks (
+  id SERIAL PRIMARY KEY,
+  domain_pattern VARCHAR(255) NOT NULL DEFAULT 'default',
+  cms_signature VARCHAR(48) NOT NULL DEFAULT 'generic',
+  module_scope VARCHAR(24) NOT NULL DEFAULT 'agent',
+  backlink_type VARCHAR(48) NOT NULL DEFAULT 'citation',
+  error_signature VARCHAR(255) NOT NULL DEFAULT 'none',
+  title VARCHAR(160) NOT NULL,
+  steps_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  fix_patch TEXT NOT NULL DEFAULT '',
+  success_count INTEGER NOT NULL DEFAULT 0,
+  fail_count INTEGER NOT NULL DEFAULT 0,
+  verified_live_200 BOOLEAN NOT NULL DEFAULT FALSE,
+  last_used_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_agent_rag_cms_scope ON agent_rag_playbooks (cms_signature, module_scope);
+CREATE INDEX IF NOT EXISTS idx_agent_rag_domain_type ON agent_rag_playbooks (domain_pattern, backlink_type);
 `;
 
 async function seedIfEmpty(): Promise<void> {
-  const [[outCount], [workerCount], [logCount], [exCount], [swapCount], [mktCount], [ordCount]] =
+  const [[outCount], [workerCount], [logCount], [exCount], [swapCount], [mktCount], [ordCount], [ragCount]] =
     await Promise.all([
       db.select({ cnt: sql<number>`COUNT(*)::int` }).from(outreachProspects),
       db.select({ cnt: sql<number>`COUNT(*)::int` }).from(agentWorkers),
@@ -324,6 +345,7 @@ async function seedIfEmpty(): Promise<void> {
       db.select({ cnt: sql<number>`COUNT(*)::int` }).from(exchangeSwaps),
       db.select({ cnt: sql<number>`COUNT(*)::int` }).from(marketListings),
       db.select({ cnt: sql<number>`COUNT(*)::int` }).from(marketOrders),
+      db.select({ cnt: sql<number>`COUNT(*)::int` }).from(agentRagPlaybooks),
     ]);
 
   if ((outCount?.cnt ?? 0) === 0) {
@@ -503,16 +525,112 @@ async function seedIfEmpty(): Promise<void> {
       },
     ]);
   }
+
+  if ((ragCount?.cnt ?? 0) === 0) {
+    await db.insert(agentRagPlaybooks).values([
+      {
+        domainPattern: "default",
+        cmsSignature: "directory",
+        moduleScope: "agent",
+        backlinkType: "citation",
+        errorSignature: "none",
+        title: "Directory & Business Citation Form Playbook",
+        stepsJson: [
+          { action: "navigate", valueHint: "submit-listing-or-add-business" },
+          { action: "fill", selector: "input[name*=business],input[name*=company],input[name*=title]", valueHint: "companyName" },
+          { action: "fill", selector: "input[type=url],input[name*=website],input[name*=url]", valueHint: "clientTargetUrl" },
+          { action: "fill", selector: "textarea[name*=desc],textarea[name*=bio]", valueHint: "bioText" },
+          { action: "click", selector: "button[type=submit],input[type=submit]", note: "Pause on CAPTCHA if present" },
+        ],
+        fixPatch: "If website field fails validation, prepend https:// explicitly and strip tracking parameters.",
+        successCount: 4,
+        failCount: 0,
+        verifiedLive200: true,
+      },
+      {
+        domainPattern: "default",
+        cmsSignature: "discourse",
+        moduleScope: "agent",
+        backlinkType: "profile",
+        errorSignature: "email_verify_required",
+        title: "Discourse Profile Website & Bio Playbook",
+        stepsJson: [
+          { action: "click", selector: ".sign-up-button,button:has-text('Sign Up')" },
+          { action: "check_mailbox", note: "Poll Outreach IMAP mailbox for Discourse activation URL" },
+          { action: "navigate", valueHint: "/my/preferences/profile" },
+          { action: "fill", selector: "#user-website,input[name=website]", valueHint: "clientTargetUrl" },
+          { action: "fill", selector: "textarea.bio-composer", valueHint: "bioText" },
+        ],
+        fixPatch: "New Discourse trust-level 0 profiles may require brief onboarding wait or IMAP activation click before #user-website saves.",
+        successCount: 3,
+        failCount: 0,
+        verifiedLive200: true,
+      },
+      {
+        domainPattern: "default",
+        cmsSignature: "wordpress",
+        moduleScope: "agent",
+        backlinkType: "comment",
+        errorSignature: "selector_missing:input",
+        title: "WordPress Author URL & Comment Form Playbook",
+        stepsJson: [
+          { action: "scroll", selector: "#respond,#commentform" },
+          { action: "fill", selector: "input#author,input[name=author]", valueHint: "companyName" },
+          { action: "fill", selector: "input#email,input[name=email]", valueHint: "outreachEmail" },
+          { action: "fill", selector: "input#url,input[name=url]", valueHint: "clientTargetUrl" },
+          { action: "fill", selector: "textarea#comment,textarea[name=comment]", valueHint: "bioText" },
+        ],
+        fixPatch: "When JetPack or WPForms wraps the comment block, locate iframe/label for 'Website' before typing URL.",
+        successCount: 5,
+        failCount: 1,
+        verifiedLive200: true,
+      },
+      {
+        domainPattern: "default",
+        cmsSignature: "wordpress",
+        moduleScope: "outreach",
+        backlinkType: "guest_post",
+        errorSignature: "none",
+        title: "Editorial Contact & Write-For-Us Discovery",
+        stepsJson: [
+          { action: "crawl_links", valueHint: "/contact,/contact-us,/write-for-us,/guest-post,/about" },
+          { action: "extract_emails", note: "Prefer mailto: editor/pitch addresses; skip noreply@" },
+          { action: "extract_forms", note: "Map WPCF7 / WPForms message textarea if email hidden behind form" },
+        ],
+        fixPatch: "If contact page hides emails behind Contact Form 7, queue Web Form Submission for HITL approval.",
+        successCount: 6,
+        failCount: 0,
+        verifiedLive200: true,
+      },
+      {
+        domainPattern: "default",
+        cmsSignature: "generic",
+        moduleScope: "outreach",
+        backlinkType: "contact_form",
+        errorSignature: "form_validation",
+        title: "Outreach Web Contact Form Auto-Submission",
+        stepsJson: [
+          { action: "inspect_form", note: "Map name, email, subject/website, message fields; block if CAPTCHA" },
+          { action: "fill_from_prospect", valueHint: "approvedDraftBody" },
+          { action: "submit_if_approved", note: "Only submit when human approved stage != hitl_review" },
+        ],
+        fixPatch: "Fill required 'Subject' or 'Company' inputs from prospect domain & anchorText when generic forms enforce extra required inputs.",
+        successCount: 3,
+        failCount: 0,
+        verifiedLive200: true,
+      },
+    ]);
+  }
 }
 
 export async function ensureModulesReady(): Promise<void> {
-  if (globalModules.bmsModulesSchemaV10Ready) return;
+  if (globalModules.bmsModulesSchemaV11Ready) return;
   if (!globalModules.bmsModulesInitPromise) {
     globalModules.bmsModulesInitPromise = (async () => {
       try {
         await pool.query(MODULES_MIGRATION_SQL);
         await seedIfEmpty();
-        globalModules.bmsModulesSchemaV10Ready = true;
+        globalModules.bmsModulesSchemaV11Ready = true;
       } finally {
         globalModules.bmsModulesInitPromise = undefined;
       }

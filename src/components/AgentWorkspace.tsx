@@ -3,13 +3,17 @@
 import React, { useState } from "react";
 import {
   Activity,
+  AlertTriangle,
+  BookOpen,
   Bot,
   CheckCircle2,
   Globe2,
   Loader2,
   Pause,
   Play,
+  Plus,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Webhook,
   Zap,
@@ -39,6 +43,30 @@ export interface AgentLogRow {
   createdAt: string;
 }
 
+export interface AgentRagPlaybookRow {
+  id: number;
+  domainPattern: string;
+  cmsSignature: string;
+  moduleScope: string;
+  backlinkType: string;
+  errorSignature: string;
+  title: string;
+  fixPatch: string;
+  successCount: number;
+  failCount: number;
+  verifiedLive200: boolean;
+}
+
+export interface AgentExecutionOutcome {
+  status: string;
+  cmsSignature: string;
+  formsFound: number;
+  publishedUrl: string | null;
+  backlinkId: number | null;
+  advice: string;
+  blocker?: { kind: string; requiresHitl: boolean; reason: string };
+}
+
 const TASKS = [
   { id: "citation", title: "Citations & Directories", rate: "28/hr", auto: true },
   { id: "web20", title: "Profile Links", rate: "14/hr", auto: true },
@@ -50,20 +78,39 @@ export function AgentWorkspace({
   initialWorkers,
   initialLogs,
   initialQaSummary,
+  initialRagPlaybooks = [],
+  initialSidecar = { online: false, url: "http://127.0.0.1:8091", engine: "ts-http-rag" },
 }: {
   user: SessionUser;
   initialWorkers: AgentWorkerRow[];
   initialLogs: AgentLogRow[];
   initialQaSummary: { total: number; pending: number; verified: number };
+  initialRagPlaybooks?: AgentRagPlaybookRow[];
+  initialSidecar?: { online: boolean; url: string; engine: string };
 }) {
   const [nodes, setNodes] = useState<AgentWorkerRow[]>(initialWorkers);
   const [zeroHitl, setZeroHitl] = useState(initialWorkers[0]?.zeroHitl ?? true);
   const [logs, setLogs] = useState<AgentLogRow[]>(initialLogs);
+  const [ragPlaybooks, setRagPlaybooks] = useState<AgentRagPlaybookRow[]>(initialRagPlaybooks);
   const [activeTask, setActiveTask] = useState("citation");
   const [riskThreshold, setRiskThreshold] = useState(initialWorkers[0]?.riskThreshold ?? 92);
   const [running, setRunning] = useState(false);
   const [quickUrl, setQuickUrl] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Autonomous Browser + RAG Execution State
+  const [targetSiteUrl, setTargetSiteUrl] = useState("");
+  const [clientTargetUrl, setClientTargetUrl] = useState("");
+  const [backlinkType, setBacklinkType] = useState("citation");
+  const [anchorText, setAnchorText] = useState("");
+  const [lastOutcome, setLastOutcome] = useState<AgentExecutionOutcome | null>(null);
+
+  // Quick Teach Fix Patch to RAG State
+  const [showTeach, setShowTeach] = useState(false);
+  const [teachDomain, setTeachDomain] = useState("default");
+  const [teachCms, setTeachCms] = useState("wordpress");
+  const [teachTitle, setTeachTitle] = useState("");
+  const [teachPatch, setTeachPatch] = useState("");
 
   async function toggleNode(node: AgentWorkerRow) {
     const res = await fetch("/api/modules/agent", {
@@ -164,6 +211,96 @@ export function AgentWorkspace({
     }
   }
 
+  async function executeBrowserRagTask(e: React.FormEvent) {
+    e.preventDefault();
+    if (!targetSiteUrl.trim() || !clientTargetUrl.trim() || running) return;
+    setRunning(true);
+    setNotice(null);
+    setLastOutcome(null);
+    try {
+      const res = await fetch("/api/modules/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "execute_target",
+          targetSiteUrl: targetSiteUrl.trim(),
+          clientTargetUrl: clientTargetUrl.trim(),
+          backlinkType,
+          anchorText: anchorText.trim() || undefined,
+          zeroHitl,
+        }),
+      });
+      const data = (await res.json()) as {
+        outcome?: AgentExecutionOutcome;
+        logs?: AgentLogRow[];
+        ragPlaybooks?: AgentRagPlaybookRow[];
+        error?: string;
+      };
+      if (data.logs) setLogs(data.logs);
+      if (data.ragPlaybooks) setRagPlaybooks(data.ragPlaybooks);
+      if (res.ok && data.outcome) {
+        setLastOutcome(data.outcome);
+        setNotice(
+          data.outcome.status === "verified_live"
+            ? "Backlink verified & learned into RAG"
+            : data.outcome.status === "hitl_paused"
+            ? "Paused for HITL (CAPTCHA/WAF)"
+            : `Inspected (${data.outcome.cmsSignature})`
+        );
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function submitTeachPatch(e: React.FormEvent) {
+    e.preventDefault();
+    if (!teachTitle.trim() || !teachPatch.trim() || running) return;
+    setRunning(true);
+    try {
+      const res = await fetch("/api/modules/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "learn_patch",
+          domainPattern: teachDomain.trim() || "default",
+          cmsSignature: teachCms,
+          moduleScope: "agent",
+          backlinkType,
+          errorSignature: "manual_patch",
+          title: teachTitle.trim(),
+          fixPatch: teachPatch.trim(),
+          verifiedLive200: true,
+        }),
+      });
+      const data = (await res.json()) as {
+        ragPlaybooks?: AgentRagPlaybookRow[];
+        error?: string;
+      };
+      if (res.ok && data.ragPlaybooks) {
+        setRagPlaybooks(data.ragPlaybooks);
+        setTeachTitle("");
+        setTeachPatch("");
+        setShowTeach(false);
+        setNotice("Saved Fix Patch to RAG Memory");
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function removeRagLesson(id: number) {
+    const res = await fetch(`/api/modules/agent?playbookId=${id}`, { method: "DELETE" });
+    if (res.ok) {
+      const data = (await res.json()) as { ragPlaybooks?: AgentRagPlaybookRow[] };
+      if (data.ragPlaybooks) setRagPlaybooks(data.ragPlaybooks);
+    }
+  }
+
   return (
     <div className="flex min-h-full flex-col bg-slate-50">
       <ModuleHeader
@@ -177,6 +314,21 @@ export function AgentWorkspace({
                 {notice}
               </span>
             )}
+            <span
+              title={initialSidecar.url}
+              className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold ${
+                initialSidecar.online
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-slate-200 bg-slate-100 text-slate-600"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  initialSidecar.online ? "bg-emerald-500" : "bg-slate-400"
+                }`}
+              />
+              {initialSidecar.online ? `Browser-Use Online` : "Built-In TS+RAG Mode"}
+            </span>
             <button
               type="button"
               onClick={() => void pauseOrResumeAll(!nodes.some((n) => n.enabled))}
@@ -259,6 +411,97 @@ export function AgentWorkspace({
 
         <div className="grid flex-1 grid-cols-1 gap-2.5 lg:grid-cols-12">
           <div className="space-y-2.5 lg:col-span-5">
+            <section className="rounded-xl border border-slate-200 bg-white p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                  Run Browser + RAG Agent
+                </h2>
+                <span className="text-[10px] font-semibold text-slate-500">
+                  {ragPlaybooks.length} RAG lessons
+                </span>
+              </div>
+              <form onSubmit={executeBrowserRagTask} className="space-y-2">
+                <input
+                  required
+                  value={targetSiteUrl}
+                  onChange={(e) => setTargetSiteUrl(e.target.value)}
+                  placeholder="Target site URL (directory / profile / Web 2.0 / blog)..."
+                  className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    required
+                    value={clientTargetUrl}
+                    onChange={(e) => setClientTargetUrl(e.target.value)}
+                    placeholder="Client URL (https://...)"
+                    className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs"
+                  />
+                  <select
+                    value={backlinkType}
+                    onChange={(e) => setBacklinkType(e.target.value)}
+                    className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                  >
+                    <option value="citation">Citation / Dir</option>
+                    <option value="profile">Profile Bio</option>
+                    <option value="web20">Web 2.0</option>
+                    <option value="forum">Forum</option>
+                    <option value="comment">Comment</option>
+                    <option value="article">Article / Guest</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    value={anchorText}
+                    onChange={(e) => setAnchorText(e.target.value)}
+                    placeholder="Anchor / Business name (optional)"
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={running || !targetSiteUrl.trim() || !clientTargetUrl.trim()}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
+                  >
+                    {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bot className="h-3.5 w-3.5" />}
+                    Execute
+                  </button>
+                </div>
+              </form>
+
+              {lastOutcome && (
+                <div
+                  className={`mt-2.5 rounded-lg border p-2.5 text-[11px] ${
+                    lastOutcome.status === "hitl_paused"
+                      ? "border-amber-300 bg-amber-50 text-amber-900"
+                      : lastOutcome.status === "verified_live"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                      : "border-slate-200 bg-slate-50 text-slate-800"
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-semibold">
+                    <span className="flex items-center gap-1">
+                      {lastOutcome.status === "hitl_paused" && (
+                        <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                      )}
+                      CMS: {lastOutcome.cmsSignature} · Forms: {lastOutcome.formsFound}
+                    </span>
+                    <span className="uppercase">{lastOutcome.status.replace("_", " ")}</span>
+                  </div>
+                  <p className="mt-1 opacity-90">{lastOutcome.advice}</p>
+                  {lastOutcome.publishedUrl && (
+                    <a
+                      href={lastOutcome.publishedUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 inline-block font-semibold text-indigo-700 underline"
+                    >
+                      {lastOutcome.publishedUrl}
+                    </a>
+                  )}
+                </div>
+              )}
+            </section>
+
             <section className="rounded-xl border border-slate-200 bg-white p-3">
               <h2 className="mb-2 text-xs font-bold text-slate-800">Connectors</h2>
               <div className="space-y-1.5">
@@ -372,7 +615,109 @@ export function AgentWorkspace({
             </section>
           </div>
 
-          <section className="flex flex-col rounded-xl border border-slate-200 bg-white p-3 lg:col-span-7">
+          <div className="flex flex-col gap-2.5 lg:col-span-7">
+            <section className="flex flex-col rounded-xl border border-slate-200 bg-white p-3">
+              <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
+                <h2 className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <BookOpen className="h-3.5 w-3.5 text-indigo-600" />
+                  RAG Self-Learning Playbook Memory
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowTeach((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  <Plus className="h-3 w-3" />
+                  Teach Fix Patch
+                </button>
+              </div>
+
+              {showTeach && (
+                <form
+                  onSubmit={submitTeachPatch}
+                  className="mb-2.5 space-y-1.5 rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5"
+                >
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <input
+                      value={teachDomain}
+                      onChange={(e) => setTeachDomain(e.target.value)}
+                      placeholder="Domain (or default)"
+                      className="h-7 rounded border border-slate-200 bg-white px-2 text-xs"
+                    />
+                    <input
+                      value={teachCms}
+                      onChange={(e) => setTeachCms(e.target.value)}
+                      placeholder="CMS (wordpress, discourse...)"
+                      className="h-7 rounded border border-slate-200 bg-white px-2 text-xs"
+                    />
+                    <input
+                      required
+                      value={teachTitle}
+                      onChange={(e) => setTeachTitle(e.target.value)}
+                      placeholder="Short lesson title..."
+                      className="h-7 rounded border border-slate-200 bg-white px-2 text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      required
+                      value={teachPatch}
+                      onChange={(e) => setTeachPatch(e.target.value)}
+                      placeholder="How to fix/submit when this issue happens..."
+                      className="h-7 min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={running}
+                      className="h-7 rounded bg-indigo-600 px-2.5 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                    >
+                      Save RAG
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto">
+                {ragPlaybooks.map((pb) => (
+                  <div key={pb.id} className="flex items-start justify-between gap-2 py-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-slate-900">{pb.title}</span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                          {pb.cmsSignature}
+                        </span>
+                        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                          {pb.moduleScope}:{pb.backlinkType}
+                        </span>
+                        {pb.verifiedLive200 && (
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            200 QA
+                          </span>
+                        )}
+                      </div>
+                      {pb.fixPatch && (
+                        <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-600">
+                          {pb.fixPatch}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2 text-[10px] tabular-nums text-slate-500">
+                      <span>+{pb.successCount}/-{pb.failCount}</span>
+                      <button
+                        type="button"
+                        onClick={() => void removeRagLesson(pb.id)}
+                        title="Remove lesson"
+                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="flex flex-col rounded-xl border border-slate-200 bg-white p-3">
             <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2">
               <h2 className="text-xs font-bold text-slate-800">Recent Activity</h2>
               <button
@@ -415,7 +760,8 @@ export function AgentWorkspace({
                 );
               })}
             </div>
-          </section>
+            </section>
+          </div>
         </div>
       </main>
     </div>

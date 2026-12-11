@@ -3,6 +3,10 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { outreachMailboxes, outreachProspects } from "@/db/schema";
+import {
+  discoverOutreachContactAndForms,
+  submitOutreachFormViaAgent,
+} from "@/lib/agent-runtime";
 import { logBacklinkFromModule } from "@/lib/backlink-sync";
 import { decryptSecret } from "@/lib/crypto";
 import { getTodayDateString } from "@/lib/dates";
@@ -23,6 +27,18 @@ const logBacklinkSchema = z.object({
   action: z.literal("log_backlink"),
   prospectId: z.coerce.number().int().positive(),
   publishedUrl: z.string().trim().min(5).max(1000),
+});
+
+const discoverContactSchema = z.object({
+  action: z.literal("discover_contact"),
+  domain: z.string().trim().min(3).max(255),
+});
+
+const submitFormAgentSchema = z.object({
+  action: z.literal("submit_form_agent"),
+  prospectId: z.coerce.number().int().positive(),
+  subject: z.string().trim().min(1).max(255),
+  draftBody: z.string().trim().min(1).max(8000),
 });
 
 const createProspectSchema = z.object({
@@ -104,6 +120,27 @@ export async function POST(request: Request) {
   }
 
   const rawObj = body as { action?: string } | null;
+  if (rawObj?.action === "discover_contact") {
+    const dc = discoverContactSchema.safeParse(body);
+    if (!dc.success) {
+      return NextResponse.json({ error: "Enter valid domain" }, { status: 400 });
+    }
+    const discovery = await discoverOutreachContactAndForms(dc.data.domain);
+    return NextResponse.json({ discovery });
+  }
+
+  if (rawObj?.action === "submit_form_agent") {
+    const sf = submitFormAgentSchema.safeParse(body);
+    if (!sf.success) {
+      return NextResponse.json({ error: "Missing form pitch details" }, { status: 400 });
+    }
+    const result = await submitOutreachFormViaAgent({
+      userId: auth.user.id,
+      ...sf.data,
+    });
+    return NextResponse.json(result, { status: result.ok ? 200 : result.hitlPaused || result.sidecarOffline ? 202 : 400 });
+  }
+
   if (rawObj?.action === "batch_approve") {
     const ba = batchApproveSchema.safeParse(body);
     if (!ba.success) {

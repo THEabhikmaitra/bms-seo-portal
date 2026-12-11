@@ -494,6 +494,33 @@ export const agentLogs = pgTable(
   (table) => [index("idx_agent_logs_time").on(table.createdAt)]
 );
 
+export const agentRagPlaybooks = pgTable(
+  "agent_rag_playbooks",
+  {
+    id: serial("id").primaryKey(),
+    domainPattern: varchar("domain_pattern", { length: 255 }).notNull().default("default"),
+    cmsSignature: varchar("cms_signature", { length: 48 }).notNull().default("generic"),
+    moduleScope: varchar("module_scope", { length: 24 }).notNull().default("agent"),
+    backlinkType: varchar("backlink_type", { length: 48 }).notNull().default("citation"),
+    errorSignature: varchar("error_signature", { length: 255 }).notNull().default("none"),
+    title: varchar("title", { length: 160 }).notNull(),
+    stepsJson: jsonb("steps_json")
+      .$type<Array<{ action: string; selector?: string; valueHint?: string; note?: string }>>()
+      .notNull(),
+    fixPatch: text("fix_patch").notNull().default(""),
+    successCount: integer("success_count").notNull().default(0),
+    failCount: integer("fail_count").notNull().default(0),
+    verifiedLive200: boolean("verified_live_200").notNull().default(false),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_agent_rag_cms_scope").on(table.cmsSignature, table.moduleScope),
+    index("idx_agent_rag_domain_type").on(table.domainPattern, table.backlinkType),
+  ]
+);
+
 export const exchangeListings = pgTable("exchange_listings", {
   id: serial("id").primaryKey(),
   domain: varchar("domain", { length: 255 }).notNull().unique(),

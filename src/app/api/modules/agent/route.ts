@@ -2,7 +2,13 @@ import { NextResponse } from "next/server";
 import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { agentLogs, agentWorkers, backlinks } from "@/db/schema";
+import { agentLogs, agentRagPlaybooks, agentWorkers, backlinks } from "@/db/schema";
+import {
+  checkBrowserSidecarHealth,
+  listAgentRagPlaybooks,
+  runAutonomousBacklinkTask,
+  teachAgentRagPatch,
+} from "@/lib/agent-runtime";
 import { logBacklinkFromModule } from "@/lib/backlink-sync";
 import { runHttpStatusBatch } from "@/lib/http-checker";
 import { requireModuleApi } from "@/lib/module-guard";
@@ -37,6 +43,29 @@ const agentLogBacklinkSchema = z.object({
   publishedUrl: z.string().trim().min(5).max(1000),
   targetUrlHint: z.string().trim().max(500).optional(),
   playbook: z.string().trim().max(120).optional(),
+});
+
+const executeTargetSchema = z.object({
+  action: z.literal("execute_target"),
+  targetSiteUrl: z.string().trim().min(4).max(800),
+  clientTargetUrl: z.string().trim().min(2).max(500),
+  anchorText: z.string().trim().max(200).optional(),
+  companyName: z.string().trim().max(120).optional(),
+  bioText: z.string().trim().max(1000).optional(),
+  backlinkType: z.string().trim().max(48).default("citation"),
+  zeroHitl: z.boolean().default(true),
+});
+
+const teachPatchSchema = z.object({
+  action: z.literal("learn_patch"),
+  domainPattern: z.string().trim().min(1).max(255).default("default"),
+  cmsSignature: z.string().trim().min(1).max(48).default("generic"),
+  moduleScope: z.enum(["agent", "outreach"]).default("agent"),
+  backlinkType: z.string().trim().min(1).max(48).default("citation"),
+  errorSignature: z.string().trim().max(255).default("none"),
+  title: z.string().trim().min(2).max(160),
+  fixPatch: z.string().trim().min(3).max(2000),
+  verifiedLive200: z.boolean().default(true),
 });
 
 export async function GET(request: Request) {
@@ -83,7 +112,7 @@ export async function GET(request: Request) {
     });
   }
 
-  const [workers, logs, [qaSummary]] = await Promise.all([
+  const [workers, logs, [qaSummary], ragPlaybooks, sidecar] = await Promise.all([
     db.select().from(agentWorkers),
     db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50),
     db
@@ -93,6 +122,8 @@ export async function GET(request: Request) {
         verified: sql<number>`COUNT(*) FILTER (WHERE ${backlinks.qaStatus} = 'verified')::int`,
       })
       .from(backlinks),
+    listAgentRagPlaybooks(30),
+    checkBrowserSidecarHealth(),
   ]);
 
   const data = {
@@ -103,6 +134,8 @@ export async function GET(request: Request) {
       pending: qaSummary?.pending ?? 0,
       verified: qaSummary?.verified ?? 0,
     },
+    ragPlaybooks,
+    sidecar,
   };
 
   if (format === "msgpack") {
@@ -169,6 +202,55 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { action?: string }).action === "execute_target"
+  ) {
+    const ep = executeTargetSchema.safeParse(body);
+    if (!ep.success) {
+      return NextResponse.json({ error: "Enter valid target site URL and client link" }, { status: 400 });
+    }
+    try {
+      const outcome = await runAutonomousBacklinkTask({
+        userId: auth.user.id,
+        username: auth.user.username,
+        ...ep.data,
+      });
+      const [logs, ragPlaybooks] = await Promise.all([
+        db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50),
+        listAgentRagPlaybooks(30),
+      ]);
+      return NextResponse.json({ outcome, logs, ragPlaybooks });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Agent execution failed";
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
+  }
+
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { action?: string }).action === "learn_patch"
+  ) {
+    const tp = teachPatchSchema.safeParse(body);
+    if (!tp.success) {
+      return NextResponse.json({ error: "Enter title and fix patch note" }, { status: 400 });
+    }
+    const saved = await teachAgentRagPatch({
+      domainPattern: tp.data.domainPattern,
+      cmsSignature: tp.data.cmsSignature,
+      moduleScope: tp.data.moduleScope,
+      backlinkType: tp.data.backlinkType,
+      errorSignature: tp.data.errorSignature,
+      title: tp.data.title,
+      fixPatch: tp.data.fixPatch,
+      verifiedLive200: tp.data.verifiedLive200,
+    });
+    const ragPlaybooks = await listAgentRagPlaybooks(30);
+    return NextResponse.json({ playbook: saved, ragPlaybooks }, { status: 201 });
   }
 
   if (
@@ -292,11 +374,19 @@ export async function POST(request: Request) {
   return NextResponse.json({ checkedCount, logs });
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
   const auth = await requireModuleApi("canViewAgent");
   if (auth.error) return auth.error;
 
   await ensureModulesReady();
+  const { searchParams } = new URL(request.url);
+  const playbookId = Number(searchParams.get("playbookId"));
+  if (Number.isInteger(playbookId) && playbookId > 0) {
+    await db.delete(agentRagPlaybooks).where(eq(agentRagPlaybooks.id, playbookId));
+    const ragPlaybooks = await listAgentRagPlaybooks(30);
+    return NextResponse.json({ ragPlaybooks });
+  }
+
   await db.delete(agentLogs);
   await db.insert(agentLogs).values({
     userId: auth.user.id,

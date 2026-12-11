@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Bot,
   CheckCircle2,
   Clock,
   Inbox,
@@ -320,6 +321,77 @@ export function OutreachWorkspace({
     }
   }
 
+  async function discoverProspectContact() {
+    if (!newDomain.trim() || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/outreach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "discover_contact", domain: newDomain.trim() }),
+      });
+      const data = (await res.json()) as {
+        discovery?: {
+          emails?: string[];
+          contactPages?: string[];
+          forms?: Array<{ actionUrl: string; fields: unknown[] }>;
+          cmsSignature?: string;
+        };
+        error?: string;
+      };
+      if (res.ok && data.discovery) {
+        const foundEmail = data.discovery.emails?.[0];
+        if (foundEmail) setNewEmail(foundEmail);
+        const fc = data.discovery.forms?.length ?? 0;
+        const cp = data.discovery.contactPages?.[0] ?? "";
+        setNotice(
+          foundEmail
+            ? `Found ${foundEmail} (${data.discovery.cmsSignature}, ${fc} form)`
+            : fc > 0
+            ? `0 emails; found ${fc} web form(s) on ${cp || newDomain}`
+            : `Scanned (${data.discovery.cmsSignature}): 0 static emails/forms`
+        );
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitViaWebFormAgent() {
+    if (!active || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/outreach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "submit_form_agent",
+          prospectId: active.id,
+          subject: active.subject,
+          draftBody: active.draftBody,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        prospect?: OutreachProspectRow;
+        error?: string;
+        message?: string;
+      };
+      if (data.prospect) {
+        setProspects((prev) =>
+          prev.map((p) => (p.id === data.prospect!.id ? data.prospect! : p))
+        );
+      }
+      setNotice(data.ok ? data.message || "Web form submitted ✓" : data.error || "Check form requirements");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleAddProspect(e: React.FormEvent) {
     e.preventDefault();
     if (!newDomain.trim() || !newEmail.trim() || busy) return;
@@ -441,9 +513,18 @@ export function OutreachWorkspace({
               required
               value={newDomain}
               onChange={(e) => setNewDomain(e.target.value)}
-              placeholder="Domain"
+              placeholder="Domain (e.g. techblog.io)"
               className="h-8 min-w-[180px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs outline-none focus:border-slate-400"
             />
+            <button
+              type="button"
+              disabled={busy || !newDomain.trim()}
+              onClick={() => void discoverProspectContact()}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Find Contact / Form
+            </button>
             <input
               required
               type="email"
@@ -744,6 +825,20 @@ export function OutreachWorkspace({
                     >
                       <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Save</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || active.stage === "hitl_review"}
+                      onClick={() => void submitViaWebFormAgent()}
+                      title={
+                        active.stage === "hitl_review"
+                          ? "Approve draft first before running Web Form Agent"
+                          : "Discover & submit contact/write-for-us web form via Agent + RAG"
+                      }
+                      className="col-span-2 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-45"
+                    >
+                      <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Submit Web Form (Agent + RAG)</span>
                     </button>
                   </div>
 
