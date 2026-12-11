@@ -160,6 +160,36 @@ export function ContentChecklistPanel({
         ))}
       </div>
 
+      {/* Multi-Engine Serving Matrix: One Article -> SEO + AEO + GEO + AAO + SERP */}
+      {audit.engineScores && (
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5 sm:grid-cols-5">
+          {(
+            [
+              ["SEO (Google Rank)", audit.engineScores.seo],
+              ["AEO (Answer / Voice)", audit.engineScores.aeo],
+              ["GEO (AI Citations)", audit.engineScores.geo],
+              ["AAO (AI Agent Action)", audit.engineScores.aao],
+              ["SERP Competitor Beat", audit.engineScores.serpMatch],
+            ] as const
+          ).map(([lbl, val]) => (
+            <div key={lbl} className="rounded-lg border border-white/80 bg-white px-2.5 py-1.5">
+              <div className="truncate text-[10px] font-semibold text-slate-500">{lbl}</div>
+              <div
+                className={`mt-0.5 text-sm font-black tabular-nums ${
+                  val >= 80
+                    ? "text-emerald-700"
+                    : val >= 55
+                    ? "text-amber-700"
+                    : "text-rose-700"
+                }`}
+              >
+                {val}%
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {/* Automated Requirements + SEO/AI Checklist with 1-Click Fix buttons */}
         <div className="rounded-xl border border-slate-200 bg-white p-2.5">

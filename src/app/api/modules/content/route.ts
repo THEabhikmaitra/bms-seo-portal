@@ -15,6 +15,7 @@ import {
   normalizeSeoBundle,
 } from "@/lib/content-engine";
 import { discoverFreeKeywordTopics } from "@/lib/content-llm";
+import { analyzeLiveSerpCompetitors } from "@/lib/content-serp";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
@@ -32,6 +33,12 @@ const requirementsSchema = z
     geoState: z.string().trim().max(80).optional(),
     geoCity: z.string().trim().max(80).optional(),
     geoLocality: z.string().trim().max(80).optional(),
+    businessAddress: z.string().trim().max(180).optional(),
+    businessPhone: z.string().trim().max(60).optional(),
+    businessHours: z.string().trim().max(160).optional(),
+    priceRangeNote: z.string().trim().max(180).optional(),
+    acceptedPayments: z.string().trim().max(200).optional(),
+    competitorUrls: z.string().max(1200).optional(),
     tone: z
       .enum(["authoritative", "conversational", "technical", "executive"])
       .optional(),
@@ -66,6 +73,13 @@ const bulkCreateSchema = z.object({
   projectId: z.coerce.number().int().positive(),
   rawLines: z.string().trim().min(2).max(12000),
   requirements: requirementsSchema,
+});
+
+const analyzeSerpSchema = z.object({
+  action: z.literal("analyze_serp"),
+  contentItemId: z.coerce.number().int().positive(),
+  competitorUrls: z.string().max(1200).optional(),
+  forceRefresh: z.boolean().optional(),
 });
 
 const patchContentSchema = z.object({
@@ -246,6 +260,71 @@ export async function POST(request: Request) {
       maxResults: 20,
     });
     return NextResponse.json({ topics });
+  }
+
+  if (rawAction === "analyze_serp") {
+    const sp = analyzeSerpSchema.safeParse(body);
+    if (!sp.success) {
+      return NextResponse.json({ error: "Invalid SERP analysis request" }, { status: 400 });
+    }
+    const [existing] = await db
+      .select()
+      .from(contentItems)
+      .where(eq(contentItems.id, sp.data.contentItemId))
+      .limit(1);
+    if (!existing) {
+      return NextResponse.json({ error: "Content brief not found" }, { status: 404 });
+    }
+    if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
+      const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+      if (!assigned.includes(existing.projectId)) {
+        return NextResponse.json({ error: "Forbidden project" }, { status: 403 });
+      }
+    }
+    const [proj] = await db
+      .select({ name: projects.name, domain: projects.domain })
+      .from(projects)
+      .where(eq(projects.id, existing.projectId))
+      .limit(1);
+    const reqObj = normalizeContentRequirements(existing.requirementsJson);
+    const manualUrls = (sp.data.competitorUrls ?? reqObj.competitorUrls ?? "")
+      .split(/[\r\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const serpReport = await analyzeLiveSerpCompetitors({
+      keyword: existing.targetKeyword,
+      requirements: reqObj,
+      projectName: proj?.name || "Client Project",
+      projectDomain: proj?.domain || "example.com",
+      manualUrls,
+      forceRefresh: sp.data.forceRefresh,
+    });
+    const curBundle = normalizeSeoBundle(existing.seoBundleJson);
+    const nextBundle = {
+      ...curBundle,
+      serpReport,
+      auditReport: auditContentAgainstChecklist({
+        title: existing.title,
+        targetKeyword: existing.targetKeyword,
+        bodyText: existing.bodyText,
+        liveUrl: existing.liveUrl,
+        seoCheck: existing.seoCheck,
+        requirements: reqObj,
+        bundle: { ...curBundle, serpReport },
+        customChecklist: existing.customChecklist ?? {},
+        projectName: proj?.name,
+        projectDomain: proj?.domain,
+      }),
+    };
+    const [updated] = await db
+      .update(contentItems)
+      .set({
+        seoBundleJson: nextBundle as unknown as Record<string, unknown>,
+        updatedAt: new Date(),
+      })
+      .where(eq(contentItems.id, existing.id))
+      .returning();
+    return NextResponse.json({ item: serializeContentRow(updated), serpReport });
   }
 
   if (rawAction === "bulk_briefs") {
@@ -440,12 +519,22 @@ export async function PATCH(request: Request) {
   }
 
   if (nextReqs.includeSchema) {
+    const [projMeta] = await db
+      .select({ name: projects.name, domain: projects.domain })
+      .from(projects)
+      .where(eq(projects.id, existing.projectId))
+      .limit(1);
     nextBundle.jsonLd = buildContentJsonLd({
       title: nextTitleFinal,
       metaDesc: nextBundle.metaDesc,
       canonicalUrl: nextLiveUrl || undefined,
       authorName: nextBundle.authorName,
       faqs: nextBundle.faqs,
+      citations: nextBundle.citations,
+      projectName: projMeta?.name,
+      projectDomain: projMeta?.domain,
+      targetKeyword: nextKeyword,
+      requirements: nextReqs,
     });
   }
 

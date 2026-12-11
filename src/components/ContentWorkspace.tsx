@@ -148,6 +148,7 @@ export function ContentWorkspace({
   const [newFaqA, setNewFaqA] = useState("");
 
   const [busy, setBusy] = useState(false);
+  const [analyzingSerp, setAnalyzingSerp] = useState(false);
   const [copiedMode, setCopiedMode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -457,6 +458,45 @@ export function ContentWorkspace({
       setActiveTab("writer");
     } else if (data.error) {
       setNotice(data.error);
+    }
+  }
+
+  async function analyzeCompetitorsSerp() {
+    if (!active || analyzingSerp) return;
+    setAnalyzingSerp(true);
+    setNotice(null);
+    try {
+      await saveActive({ silent: true });
+      const res = await fetch("/api/modules/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "analyze_serp",
+          contentItemId: active.id,
+          competitorUrls: activeReqs.competitorUrls ?? "",
+          forceRefresh: true,
+        }),
+      });
+      const data = (await res.json()) as {
+        item?: Record<string, unknown>;
+        serpReport?: { competitorCount?: number; medianWordCount?: number; recommendedWordTarget?: number };
+        error?: string;
+      };
+      if (res.ok && data.item) {
+        const mapped = normalizeServerRow(data.item);
+        dirtyIdsRef.current.delete(mapped.id);
+        setItems((prev) => prev.map((it) => (it.id === mapped.id ? mapped : it)));
+        const cCount = data.serpReport?.competitorCount ?? 0;
+        setNotice(
+          cCount > 0
+            ? `Analyzed ${cCount} SERP competitors (Median ${data.serpReport?.medianWordCount}w)`
+            : "Gap benchmarks ready (paste 1-3 competitor URLs to inspect live HTML)"
+        );
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setAnalyzingSerp(false);
     }
   }
 
@@ -1020,15 +1060,22 @@ export function ContentWorkspace({
                       {STAGE_META[active.stage].label}
                     </span>
                     {liveAudit && activeWordCount > 0 ? (
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                          liveAudit.readyToPublish
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                            : "border-amber-200 bg-amber-50 text-amber-800"
-                        }`}
-                      >
-                        Score {liveAudit.pct}% (Grade {liveAudit.grade})
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                            liveAudit.readyToPublish
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-amber-200 bg-amber-50 text-amber-800"
+                          }`}
+                        >
+                          Score {liveAudit.pct}% ({liveAudit.grade})
+                        </span>
+                        {liveAudit.engineScores && (
+                          <span className="hidden rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600 sm:inline-block">
+                            SEO {liveAudit.engineScores.seo}% · AEO {liveAudit.engineScores.aeo}% · GEO {liveAudit.engineScores.geo}% · AAO {liveAudit.engineScores.aao}%
+                          </span>
+                        )}
+                      </div>
                     ) : (
                       <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600">
                         Not drafted yet
@@ -1317,14 +1364,133 @@ export function ContentWorkspace({
                         Client Notes & Special Points to Cover
                       </label>
                       <textarea
-                        rows={4}
+                        rows={3}
                         value={activeReqs.customInstructions}
                         onChange={(e) =>
                           updateLocalReqs({ customInstructions: e.target.value })
                         }
-                        placeholder="Write any client points, offer details, prices to mention, audience type, or things NOT to say..."
+                        placeholder="Doctor/lead name, years of experience, licensing #, unique offers, audience notes..."
                         className="w-full rounded-lg border border-slate-200 p-2.5 text-xs"
                       />
+                    </div>
+
+                    {/* Verified Proof Slots (Anti-Hallucination + Local/AAO Schema) */}
+                    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                      <div className="text-[11px] font-bold text-slate-800">
+                        Verified Business / Clinic Facts (Zero Hallucination & AAO Schema)
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <input
+                          value={activeReqs.businessAddress ?? ""}
+                          onChange={(e) => updateLocalReqs({ businessAddress: e.target.value })}
+                          placeholder="Street Address & Suite (e.g. 3448 Palmer Hwy, Ste B)"
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                        <input
+                          value={activeReqs.businessPhone ?? ""}
+                          onChange={(e) => updateLocalReqs({ businessPhone: e.target.value })}
+                          placeholder="Phone Number (e.g. (409) 419-2222)"
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                        <input
+                          value={activeReqs.businessHours ?? ""}
+                          onChange={(e) => updateLocalReqs({ businessHours: e.target.value })}
+                          placeholder="Hours (e.g. Mon-Sat 8am-6pm, Same-day ER)"
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <input
+                          value={activeReqs.priceRangeNote ?? ""}
+                          onChange={(e) => updateLocalReqs({ priceRangeNote: e.target.value })}
+                          placeholder="Price / Fee Range (e.g. $89-$165 new-patient exam & X-ray)"
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                        <input
+                          value={activeReqs.acceptedPayments ?? ""}
+                          onChange={(e) => updateLocalReqs({ acceptedPayments: e.target.value })}
+                          placeholder="Insurance / Payments (e.g. Delta Dental, MetLife, CareCredit, Cash)"
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    {/* SERP Competitor Spy & Information-Gain Analyzer */}
+                    <div className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] font-bold text-indigo-950">
+                            Competitor SERP Spy & Gap Analyzer (SEO · AEO · GEO · AAO)
+                          </div>
+                          <div className="text-[10px] text-indigo-700">
+                            Scans top local/organic results or custom competitor URLs to match structure & win missing buyer gaps.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={analyzingSerp}
+                          onClick={() => void analyzeCompetitorsSerp()}
+                          className="inline-flex h-7.5 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          {analyzingSerp ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Search className="h-3.5 w-3.5" />
+                          )}
+                          {analyzingSerp ? "Scanning Competitors..." : "Analyze Competitors"}
+                        </button>
+                      </div>
+                      <input
+                        value={activeReqs.competitorUrls ?? ""}
+                        onChange={(e) => updateLocalReqs({ competitorUrls: e.target.value })}
+                        placeholder="Optional: Paste 1-3 top competitor URLs separated by commas (auto-scans live search if left blank)"
+                        className="h-8 w-full rounded-lg border border-indigo-200 bg-white px-2.5 text-xs"
+                      />
+                      {activeBundle.serpReport && (
+                        <div className="space-y-1.5 rounded-lg border border-indigo-100 bg-white p-2 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
+                            <span>
+                              <strong>Query:</strong> {activeBundle.serpReport.queryUsed}
+                            </span>
+                            <span>
+                              <strong>Competitors:</strong> {activeBundle.serpReport.competitorCount}
+                            </span>
+                            <span>
+                              <strong>Median:</strong> {activeBundle.serpReport.medianWordCount}w (Target {activeBundle.serpReport.recommendedWordTarget}w)
+                            </span>
+                            <span>
+                              <strong>Tone:</strong> {activeBundle.serpReport.dominantTone} (Grade {activeBundle.serpReport.targetReadingGrade})
+                            </span>
+                          </div>
+                          {activeBundle.serpReport.competitors.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {activeBundle.serpReport.competitors.map((c) => (
+                                <a
+                                  key={c.url}
+                                  href={c.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                                >
+                                  <span>{c.domain}</span>
+                                  <span className="text-slate-400">({c.wordCount}w)</span>
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                          {activeBundle.serpReport.uncontestedGaps.length > 0 && (
+                            <div className="rounded bg-amber-50/70 px-2 py-1 text-[10px] text-amber-900">
+                              <strong>Gaps to Beat SERP #1:</strong>{" "}
+                              {activeBundle.serpReport.uncontestedGaps.slice(0, 3).join(" · ")}
+                            </div>
+                          )}
+                          {activeBundle.serpReport.blockedOrEmptyReason && (
+                            <p className="text-[10px] text-slate-500">
+                              {activeBundle.serpReport.blockedOrEmptyReason}
+                            </p>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50/60 p-3">

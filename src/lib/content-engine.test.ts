@@ -141,6 +141,11 @@ test("autoFixContentBundle repairs short meta, word count, tables, links and imp
 });
 
 import { analyzeTopicContext } from "./content-intent";
+import {
+  extractCompetitorPageSignals,
+  parseBingRssResults,
+  synthesizeSerpGapReport,
+} from "./content-serp";
 
 test("reader-first dental intent: detects Texas City TX geography, Dr. Jhon YMYL, zero SEO jargon & zero duplicate Deep Dives", () => {
   const req = {
@@ -327,4 +332,87 @@ test("4-tier geography hierarchy (Country -> State -> City -> Locality) and dist
       assert.ok(/\bDeliverables\b/i.test(draft.bodyText), "service must emit Deliverables");
     }
   }
+});
+
+test("SERP parser, gap detection, verified proof slots, rich JSON-LD & multi-engine scores (SEO/AEO/GEO/AAO)", () => {
+  const rssXml = `<rss><channel><item><title>Texas City Dental</title><link>https://txcitydental.com/services</link><description>Dental clinic</description></item></channel></rss>`;
+  const items = parseBingRssResults(rssXml);
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.domain, "txcitydental.com");
+
+  const compHtml = `<html><head><title>Texas City Dental | Family Care</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"Dentist"}</script></head><body><main><h1>Dentist in Texas City TX</h1><h2>Family Checkups</h2><h2>Cosmetic Whitening</h2><p>Welcome to our Palmer Hwy practice with evening hours. Call us for an estimate and modern gentle care in Texas City, TX 77590 for families, kids, and seniors looking for checkups and restorative visits every six months.</p></main></body></html>`;
+  const snap = extractCompetitorPageSignals("https://txcitydental.com/services", "Texas City Dental", compHtml);
+  assert.ok(snap.schemaTypes.includes("Dentist"));
+  assert.equal(snap.hasPricingNumbers, false);
+
+  const req = {
+    ...DEFAULT_CONTENT_REQUIREMENTS,
+    contentType: "local" as const,
+    geoTarget: "US" as const,
+    geoState: "Texas",
+    geoCity: "Texas City",
+    geoLocality: "Palmer Hwy",
+    businessAddress: "3448 Palmer Hwy, Ste B, Texas City, TX 77590",
+    businessPhone: "(409) 419-2222",
+    businessHours: "Mon-Sat 8am-6pm, Same-Day Emergency",
+    priceRangeNote: "$89-$165 new-patient exam & X-ray",
+    acceptedPayments: "Delta Dental, MetLife, CareCredit, Cash",
+    wordFloor: 700,
+    targetUrl: "https://zelmu.com/book",
+    customInstructions: "dr.name is jhon, 11+ years of exp.",
+  };
+
+  const serp = synthesizeSerpGapReport({
+    keyword: "dentist in texas city tx",
+    requirements: req,
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    pages: [{ ...snap, wordCount: 850 }],
+  });
+  assert.equal(serp.competitorCount, 1);
+  assert.ok(serp.uncontestedGaps.some((g) => g.toLowerCase().includes("pricing gap")));
+
+  const draft = buildDeterministicArticleDraft({
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    title: "Dentist In Texas City Tx",
+    keyword: "dentist in texas city tx",
+    requirements: req,
+    internalLinks: [{ url: "https://zelmu.com/book", label: "Book Visit" }],
+    authorName: "Admin",
+  });
+
+  const jsonLd = buildContentJsonLd({
+    title: "Dentist In Texas City Tx",
+    metaDesc: draft.metaDesc,
+    canonicalUrl: "https://zelmu.com/book",
+    authorName: "Admin",
+    faqs: draft.faqs,
+    citations: draft.citations,
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    targetKeyword: "dentist in texas city tx",
+    requirements: req,
+  });
+  assert.ok(jsonLd.includes('"Dentist"'));
+  assert.ok(jsonLd.includes('"SpeakableSpecification"'));
+  assert.ok(jsonLd.includes('"ScheduleAction"'));
+  assert.ok(jsonLd.includes('"$89-$165 new-patient exam & X-ray"'));
+  assert.ok(jsonLd.includes('"3448 Palmer Hwy, Ste B, Texas City, TX 77590"'));
+
+  const audit = auditContentAgainstChecklist({
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    title: "Dentist In Texas City Tx",
+    targetKeyword: "dentist in texas city tx",
+    bodyText: draft.bodyText,
+    requirements: req,
+    bundle: { ...draft, jsonLd, serpReport: serp },
+  });
+  assert.ok(audit.engineScores);
+  assert.ok((audit.engineScores?.seo ?? 0) >= 85);
+  assert.ok((audit.engineScores?.aeo ?? 0) >= 85);
+  assert.ok((audit.engineScores?.geo ?? 0) >= 85);
+  assert.ok((audit.engineScores?.aao ?? 0) >= 90);
+  assert.ok((audit.engineScores?.serpMatch ?? 0) >= 80);
 });

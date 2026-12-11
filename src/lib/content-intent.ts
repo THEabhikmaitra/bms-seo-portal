@@ -383,7 +383,16 @@ export function extractGeography(
   };
 }
 
-export function parseSpecialistInstructions(raw: string): ParsedSpecialistFacts {
+export function parseSpecialistInstructions(
+  raw: string,
+  proof?: {
+    businessAddress?: string;
+    businessPhone?: string;
+    businessHours?: string;
+    priceRangeNote?: string;
+    acceptedPayments?: string;
+  }
+): ParsedSpecialistFacts {
   const txt = String(raw || "").trim();
   const normalizedFacts: string[] = [];
   let providerName: string | undefined;
@@ -428,11 +437,24 @@ export function parseSpecialistInstructions(raw: string): ParsedSpecialistFacts 
     }
   }
 
+  if (proof?.businessAddress) normalizedFacts.push(`Address: ${proof.businessAddress}`);
+  if (proof?.businessPhone) normalizedFacts.push(`Phone: ${proof.businessPhone}`);
+  if (proof?.businessHours) normalizedFacts.push(`Hours: ${proof.businessHours}`);
+  if (proof?.priceRangeNote) normalizedFacts.push(`Fee range: ${proof.priceRangeNote}`);
+  if (proof?.acceptedPayments) normalizedFacts.push(`Accepted payments/insurance: ${proof.acceptedPayments}`);
+
+  const combinedProof = [
+    txt,
+    proof?.businessAddress || "",
+    proof?.businessPhone || "",
+    proof?.businessHours || "",
+  ].join(" ");
+
   const missingClinicProof: string[] = [];
-  if (!/\b(address|street|blvd|ave|hwy|road|ste|suite|sector|lane)\b/i.test(txt)) {
+  if (!proof?.businessAddress && !/\b(address|street|blvd|ave|hwy|road|ste|suite|sector|lane)\b/i.test(combinedProof)) {
     missingClinicProof.push("verified street address & suite");
   }
-  if (!/\b(\+?\d[\d\s()-]{7,})\b/.test(txt)) {
+  if (!proof?.businessPhone && !/\b(\+?\d[\d\s()-]{7,})\b/.test(combinedProof)) {
     missingClinicProof.push("office phone & emergency contact hours");
   }
   if (!/\b(dds|dmd|md|jd|cpa|license\s*#|npi|bds|mds)\b/i.test(txt)) {
@@ -609,7 +631,13 @@ export function analyzeTopicContext(params: {
     title: params.title,
     customInstructions: params.requirements.customInstructions,
   });
-  const spec = parseSpecialistInstructions(params.requirements.customInstructions);
+  const spec = parseSpecialistInstructions(params.requirements.customInstructions, {
+    businessAddress: params.requirements.businessAddress,
+    businessPhone: params.requirements.businessPhone,
+    businessHours: params.requirements.businessHours,
+    priceRangeNote: params.requirements.priceRangeNote,
+    acceptedPayments: params.requirements.acceptedPayments,
+  });
 
   let searchIntent: TopicSearchIntent = "how_to_guide";
   if (
@@ -1119,9 +1147,45 @@ export function buildReaderFocusedDraft(params: {
     specialistLine,
   });
 
+  const hasVerifiedProofRows = Boolean(
+    requirements.businessAddress ||
+      requirements.businessPhone ||
+      requirements.businessHours ||
+      requirements.priceRangeNote ||
+      requirements.acceptedPayments
+  );
+
+  const verifiedFactsBlock = hasVerifiedProofRows
+    ? [
+        `## Verified Location, Hours, Pricing & Booking Summary (${place})`,
+        ``,
+        ...(requirements.includeTables
+          ? [
+              `| Quick Fact | Verified Provider Details |`,
+              `| :--- | :--- |`,
+              `| Service Location | ${requirements.businessAddress ? `${requirements.businessAddress} (${ctx.geography.hierarchyLabel})` : ctx.geography.hierarchyLabel} |`,
+              ...(requirements.businessPhone ? [`| Direct Phone / Scheduling | ${requirements.businessPhone} |`] : []),
+              ...(requirements.businessHours ? [`| Hours & Urgent Access | ${requirements.businessHours} |`] : []),
+              ...(requirements.priceRangeNote ? [`| Published Price / Fee Range | ${requirements.priceRangeNote} |`] : []),
+              ...(requirements.acceptedPayments ? [`| Accepted Insurance / Payments | ${requirements.acceptedPayments} |`] : []),
+              `| Booking / Official Page | [${projectName}](${primaryLink}) |`,
+              ``,
+            ]
+          : [
+              ...(requirements.businessAddress ? [`- **Address:** ${requirements.businessAddress} (${place})`] : []),
+              ...(requirements.businessPhone ? [`- **Phone:** ${requirements.businessPhone}`] : []),
+              ...(requirements.businessHours ? [`- **Hours:** ${requirements.businessHours}`] : []),
+              ...(requirements.priceRangeNote ? [`- **Fee Range:** ${requirements.priceRangeNote}`] : []),
+              ...(requirements.acceptedPayments ? [`- **Insurance / Payment:** ${requirements.acceptedPayments}`] : []),
+              ``,
+            ]),
+      ]
+    : [];
+
   const bodyLines = [
     ...coreSections,
     ``,
+    ...verifiedFactsBlock,
     `## Pricing Factors, Fee Clarity & Budgeting for ${place}`,
     ``,
     `Headline prices rarely reflect your true net outlay for ${ctx.keyword}. Across ${ctx.geography.hierarchyLabel}, total cost typically moves with four practical inputs: baseline diagnostic or discovery scope, complexity or customization needed, specialist seniority, and whether follow-up adjustments are included or billed separately.`,
@@ -1244,6 +1308,12 @@ export function buildReaderFocusedDraft(params: {
     keyStats: [
       { label: "Target Geography", value: ctx.geography.hierarchyLabel, source: "4-Tier Local Scope" },
       { label: "Article Format", value: ctx.blueprint.label, source: "Brief Setting" },
+      ...(requirements.priceRangeNote
+        ? [{ label: "Fee Range", value: requirements.priceRangeNote, source: "Verified Brief" }]
+        : []),
+      ...(requirements.businessHours
+        ? [{ label: "Hours / Availability", value: requirements.businessHours, source: "Verified Brief" }]
+        : []),
       {
         label: isDental ? "Lead Clinician" : "Accountable Lead",
         value: specialistLine || "Verify named specialist",
@@ -1254,7 +1324,7 @@ export function buildReaderFocusedDraft(params: {
         value: ctx.authorityReference.publisher,
         source: ctx.authorityReference.title,
       },
-    ],
+    ].slice(0, 6),
     citations: [
       ctx.authorityReference,
       { title: `${projectName} Verified Page`, publisher: projectDomain, url: primaryLink },

@@ -25,6 +25,12 @@ export interface ContentRequirements {
   geoState?: string;
   geoCity?: string;
   geoLocality?: string;
+  businessAddress?: string;
+  businessPhone?: string;
+  businessHours?: string;
+  priceRangeNote?: string;
+  acceptedPayments?: string;
+  competitorUrls?: string;
   tone: ContentTone;
   wordFloor: number;
   targetUrl: string;
@@ -33,6 +39,39 @@ export interface ContentRequirements {
   includeSchema: boolean;
   requireReviewerSignoff: boolean;
   customInstructions: string;
+}
+
+export interface ContentEngineScores {
+  seo: number;
+  aeo: number;
+  geo: number;
+  aao: number;
+  serpMatch: number;
+}
+
+export interface SerpIntelligenceSummary {
+  analyzedAt: string;
+  queryUsed: string;
+  competitorCount: number;
+  competitors: Array<{
+    domain: string;
+    title: string;
+    url: string;
+    wordCount: number;
+    readingGrade: number;
+    toneLabel: string;
+    h2Count: number;
+    schemaTypes: string[];
+  }>;
+  medianWordCount: number;
+  recommendedWordTarget: number;
+  targetReadingGrade: number;
+  dominantTone: string;
+  tableStakesTopics: string[];
+  commonSchemas: string[];
+  uncontestedGaps: string[];
+  aeoQuestions: string[];
+  blockedOrEmptyReason?: string;
 }
 
 export interface ContentFaqItem {
@@ -67,6 +106,8 @@ export type ContentFixKey =
   | "dedupe"
   | "ymyl"
   | "content_type"
+  | "aao"
+  | "serp_gap"
   | "faqs"
   | "stats"
   | "citations"
@@ -107,6 +148,7 @@ export interface ContentAuditReport {
   topFixes: ContentAuditCheck[];
   readyToPublish: boolean;
   blockers: string[];
+  engineScores?: ContentEngineScores;
 }
 
 export interface ContentSeoBundle {
@@ -122,6 +164,8 @@ export interface ContentSeoBundle {
   reviewerName?: string;
   reviewedAt?: string;
   auditReport?: ContentAuditReport;
+  serpReport?: SerpIntelligenceSummary;
+  engineScores?: ContentEngineScores;
 }
 
 export const MANUAL_CONTENT_CHECKLIST: Array<{
@@ -177,6 +221,12 @@ export const DEFAULT_CONTENT_REQUIREMENTS: ContentRequirements = {
   geoState: "",
   geoCity: "",
   geoLocality: "",
+  businessAddress: "",
+  businessPhone: "",
+  businessHours: "",
+  priceRangeNote: "",
+  acceptedPayments: "",
+  competitorUrls: "",
   tone: "authoritative",
   wordFloor: 1500,
   targetUrl: "/",
@@ -187,8 +237,8 @@ export const DEFAULT_CONTENT_REQUIREMENTS: ContentRequirements = {
   customInstructions: "",
 };
 
-function cleanGeoText(v: unknown): string {
-  return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+function cleanGeoText(v: unknown, maxLen = 80): string {
+  return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, maxLen) : "";
 }
 
 export function normalizeContentRequirements(
@@ -226,6 +276,12 @@ export function normalizeContentRequirements(
     geoState: cleanGeoText(r.geoState),
     geoCity: cleanGeoText(r.geoCity),
     geoLocality: cleanGeoText(r.geoLocality),
+    businessAddress: cleanGeoText(r.businessAddress, 180),
+    businessPhone: cleanGeoText(r.businessPhone, 60),
+    businessHours: cleanGeoText(r.businessHours, 160),
+    priceRangeNote: cleanGeoText(r.priceRangeNote, 180),
+    acceptedPayments: cleanGeoText(r.acceptedPayments, 200),
+    competitorUrls: typeof r.competitorUrls === "string" ? r.competitorUrls.trim().slice(0, 1200) : "",
     tone,
     wordFloor: Number.isFinite(wf) && wf >= 400 && wf <= 8000 ? Math.round(wf) : 1500,
     targetUrl: typeof r.targetUrl === "string" && r.targetUrl.trim() ? r.targetUrl.trim() : "/",
@@ -256,6 +312,14 @@ export function normalizeSeoBundle(raw?: Record<string, unknown> | null): Conten
     auditReport:
       r.auditReport && typeof r.auditReport === "object"
         ? (r.auditReport as ContentAuditReport)
+        : undefined,
+    serpReport:
+      r.serpReport && typeof r.serpReport === "object"
+        ? (r.serpReport as SerpIntelligenceSummary)
+        : undefined,
+    engineScores:
+      r.engineScores && typeof r.engineScores === "object"
+        ? (r.engineScores as ContentEngineScores)
         : undefined,
   };
 }
@@ -388,21 +452,143 @@ export function buildContentJsonLd(params: {
   canonicalUrl?: string;
   authorName?: string;
   faqs?: ContentFaqItem[];
+  citations?: ContentCitation[];
   dateModified?: string;
+  projectName?: string;
+  projectDomain?: string;
+  targetKeyword?: string;
+  requirements?: ContentRequirements;
 }): string {
   const iso = params.dateModified || new Date().toISOString().slice(0, 10);
-  const graph: Array<Record<string, unknown>> = [
-    {
-      "@type": "Article",
-      headline: params.title,
-      description: params.metaDesc || params.title,
-      dateModified: iso,
-      ...(params.canonicalUrl ? { mainEntityOfPage: params.canonicalUrl } : {}),
-      ...(params.authorName
-        ? { author: { "@type": "Person", name: params.authorName } }
-        : {}),
+  const req = params.requirements;
+  const ctx =
+    req && params.targetKeyword
+      ? analyzeTopicContext({
+          title: params.title,
+          keyword: params.targetKeyword,
+          requirements: req,
+          projectName: params.projectName || "Organization",
+          projectDomain: params.projectDomain || "example.com",
+        })
+      : null;
+
+  const actionUrl =
+    params.canonicalUrl ||
+    (req?.targetUrl && /^https?:\/\//i.test(req.targetUrl)
+      ? req.targetUrl
+      : params.projectDomain
+      ? `https://${params.projectDomain}/`
+      : undefined);
+
+  const entityType =
+    ctx?.industryCluster === "healthcare_dental"
+      ? "Dentist"
+      : ctx?.industryCluster === "healthcare_medical"
+      ? "MedicalClinic"
+      : ctx?.industryCluster === "finance_legal"
+      ? "ProfessionalService"
+      : ctx?.industryCluster === "home_local_trades"
+      ? "HomeAndConstructionBusiness"
+      : ctx?.industryCluster === "saas_b2b"
+      ? "SoftwareApplication"
+      : "LocalBusiness";
+
+  const articleNode: Record<string, unknown> = {
+    "@type": "Article",
+    headline: params.title,
+    description: params.metaDesc || params.title,
+    dateModified: iso,
+    ...(params.targetKeyword ? { about: params.targetKeyword } : {}),
+    ...(actionUrl ? { mainEntityOfPage: actionUrl } : {}),
+    ...(params.authorName
+      ? { author: { "@type": "Person", name: params.authorName } }
+      : {}),
+    speakable: {
+      "@type": "SpeakableSpecification",
+      cssSelector: ["h1", "blockquote", ".faq"],
     },
-  ];
+    ...(params.citations && params.citations.length > 0
+      ? {
+          citation: params.citations
+            .filter((c) => c.url || c.title)
+            .map((c) => ({
+              "@type": "CreativeWork",
+              name: c.title,
+              publisher: c.publisher,
+              ...(c.url ? { url: c.url } : {}),
+            })),
+        }
+      : {}),
+  };
+
+  const graph: Array<Record<string, unknown>> = [articleNode];
+
+  if (ctx || params.projectName || req?.businessAddress || req?.businessPhone) {
+    const areaServed = [
+      ctx?.geography.locality,
+      ctx?.geography.city,
+      ctx?.geography.stateName,
+      ctx?.geography.countryName !== "International" ? ctx?.geography.countryName : undefined,
+    ].filter(Boolean) as string[];
+
+    const entityNode: Record<string, unknown> = {
+      "@type": entityType,
+      name: params.projectName || params.title,
+      ...(actionUrl ? { url: actionUrl } : {}),
+      ...(req?.businessPhone ? { telephone: req.businessPhone } : {}),
+      ...(req?.businessHours ? { openingHours: req.businessHours } : {}),
+      ...(req?.priceRangeNote ? { priceRange: req.priceRangeNote } : {}),
+      ...(req?.acceptedPayments ? { paymentAccepted: req.acceptedPayments } : {}),
+      ...(ctx?.specialistFacts.providerName
+        ? {
+            employee: {
+              "@type": "Person",
+              name: ctx.specialistFacts.providerName,
+              ...(ctx.specialistFacts.experienceYears
+                ? { description: ctx.specialistFacts.experienceYears }
+                : {}),
+            },
+          }
+        : {}),
+      ...(req?.businessAddress || ctx?.geography.city || ctx?.geography.stateName
+        ? {
+            address: {
+              "@type": "PostalAddress",
+              ...(req?.businessAddress ? { streetAddress: req.businessAddress } : {}),
+              ...(ctx?.geography.city
+                ? { addressLocality: ctx.geography.city }
+                : ctx?.geography.locality
+                ? { addressLocality: ctx.geography.locality }
+                : {}),
+              ...(ctx?.geography.stateCode || ctx?.geography.stateName
+                ? { addressRegion: ctx.geography.stateCode || ctx.geography.stateName }
+                : {}),
+              ...(ctx?.geography.zipCode ? { postalCode: ctx.geography.zipCode } : {}),
+              ...(ctx?.geography.countryCode && ctx.geography.countryCode !== "GLOBAL"
+                ? { addressCountry: ctx.geography.countryCode }
+                : {}),
+            },
+          }
+        : {}),
+      ...(areaServed.length > 0 ? { areaServed } : {}),
+      ...(actionUrl
+        ? {
+            potentialAction: {
+              "@type":
+                ctx?.industryCluster === "healthcare_dental" ||
+                ctx?.industryCluster === "healthcare_medical" ||
+                req?.contentType === "service" ||
+                req?.contentType === "local"
+                  ? "ScheduleAction"
+                  : "InteractAction",
+              target: actionUrl,
+            },
+          }
+        : {}),
+    };
+    graph.push(entityNode);
+  }
+
   const validFaqs = (params.faqs ?? []).filter(
     (f) => f.question?.trim() && f.answer?.trim()
   );
@@ -782,14 +968,53 @@ export function auditContentAgainstChecklist(input: {
     const hasSchema = Boolean(
       input.bundle.jsonLd && input.bundle.jsonLd.includes('"@context"')
     );
+    const hasSpeakable = Boolean(input.bundle.jsonLd?.includes("SpeakableSpecification"));
     add(
       "SEO & AEO",
       "schema",
       true,
-      "Google Rich Schema (JSON-LD) ready",
-      hasSchema,
-      hasSchema ? "Article + FAQPage schema ready" : "Schema missing",
-      4
+      "Rich Schema (Article + FAQ + Local + Speakable)",
+      hasSchema && hasSpeakable ? true : hasSchema ? "warn" : false,
+      hasSchema
+        ? hasSpeakable
+          ? "Article + FAQPage + Entity + Speakable ready"
+          : "Basic JSON-LD present (upgrade for Speakable & Entity)"
+        : "Schema missing",
+      5
+    );
+  }
+
+  // AAO Machine-Actionable Signals (Agent Booking Action + Clear Proof / Hours / Pricing)
+  const hasPotentialAction = Boolean(input.bundle.jsonLd?.includes("potentialAction"));
+  const hasActionClarity = /\b(book|schedule|call|verify|pricing|hours|insurance|same-day|estimate)\b/i.test(md);
+  add(
+    "SEO & AEO",
+    "aao",
+    true,
+    "AAO Agent-Ready Action Schema & Proof",
+    hasPotentialAction && hasActionClarity ? true : hasPotentialAction || hasActionClarity ? "warn" : false,
+    hasPotentialAction && hasActionClarity
+      ? "Action schema + unambiguous hours/pricing cues"
+      : "Auto-fix adds ScheduleAction JSON-LD & verified action scope",
+    5
+  );
+
+  // SERP Gap & Information Gain alignment
+  const serpGaps = input.bundle.serpReport?.uncontestedGaps ?? [];
+  if (serpGaps.length > 0) {
+    const hasPriceInfo = /\$\s?\d+|out-of-pocket|itemized/i.test(md);
+    const hasTablesAndFaqs = tableCount >= 1 && faqs.length >= 6;
+    const serpGapPass = hasPriceInfo && hasTablesAndFaqs;
+    add(
+      "Requirements",
+      "serp_gap",
+      true,
+      `SERP Info-Gain Coverage (${input.bundle.serpReport?.competitorCount || 0} competitors)`,
+      serpGapPass ? true : "warn",
+      serpGapPass
+        ? `Addresses pricing, structure & FAQ gaps vs SERP median (${input.bundle.serpReport?.recommendedWordTarget || req.wordFloor}w)`
+        : "Missing competitor pricing/table/FAQ Information Gain",
+      6
     );
   }
 
@@ -972,6 +1197,23 @@ export function auditContentAgainstChecklist(input: {
     blockers.push("Live URL marked noindex");
   }
 
+  const pickPct = (pred: (c: ContentAuditCheck) => boolean) => {
+    const sub = checks.filter(pred);
+    const s = sub.reduce((a, b) => a + b.score, 0);
+    const m = sub.reduce((a, b) => a + b.maxScore, 0);
+    return m ? Math.round((s / m) * 100) : pct;
+  };
+
+  const engineScores: ContentEngineScores = {
+    seo: pickPct((c) => ["word_count", "meta_title", "meta_desc", "internal_links", "structure", "intro_kw", "content_type"].includes(c.fixKey)),
+    aeo: pickPct((c) => ["tldr", "faqs", "lists", "verdict"].includes(c.fixKey)),
+    geo: pickPct((c) => ["tables", "stats", "citations", "ymyl", "dedupe", "humanize"].includes(c.fixKey)),
+    aao: pickPct((c) => ["schema", "aao", "intro_kw", "ymyl"].includes(c.fixKey)),
+    serpMatch: input.bundle.serpReport
+      ? pickPct((c) => ["serp_gap", "word_count", "tables", "faqs", "ymyl"].includes(c.fixKey))
+      : pct,
+  };
+
   return {
     totalScore,
     maxScore,
@@ -982,6 +1224,7 @@ export function auditContentAgainstChecklist(input: {
     topFixes,
     readyToPublish: pct >= 75 && blockers.length === 0,
     blockers,
+    engineScores,
   };
 }
 
@@ -1266,7 +1509,7 @@ export function autoFixContentBundle(params: {
         }
       }
     }
-    if ((mode === "all" || mode === "word_count") && countWordsClean(nextBody) < Math.min(850, Math.round(req.wordFloor * 0.85))) {
+    if ((mode === "all" || mode === "word_count" || mode === "serp_gap") && countWordsClean(nextBody) < Math.min(950, Math.round(req.wordFloor * 0.85))) {
       const existingLower = nextBody.toLowerCase();
       const draftSections = draftRef.bodyText
         .split(/(?=^##\s+)/gm)
@@ -1277,8 +1520,11 @@ export function autoFixContentBundle(params: {
         if (headingLine && !existingLower.includes(headingLine.slice(0, 22))) {
           nextBody = `${nextBody}\n\n${sec}`;
         }
-        if (countWordsClean(nextBody) >= Math.min(850, req.wordFloor)) break;
+        if (countWordsClean(nextBody) >= Math.min(950, req.wordFloor)) break;
       }
+    }
+    if ((mode === "all" || mode === "serp_gap" || mode === "aao") && !/\b(itemized|out-of-pocket|fee|pricing)\b/i.test(nextBody)) {
+      nextBody = `${nextBody}\n\n## Verified Fee Clarity & Direct Booking Info\n\nBefore starting, confirm written itemized out-of-pocket fees, accepted payment options${req.acceptedPayments ? ` (${req.acceptedPayments})` : ""}, exact hours${req.businessHours ? ` (${req.businessHours})` : ""}, and availability on [${params.projectName}](${primaryLink}).`;
     }
     if (mode === "all" || mode === "verdict") {
       if (!/(summary|verdict|next step|takeaway|choosing|checklist)/i.test(nextBody)) {
@@ -1294,13 +1540,18 @@ export function autoFixContentBundle(params: {
     if (nextBundle.tldrAnswer) nextBundle.tldrAnswer = humanizePlainText(nextBundle.tldrAnswer);
   }
 
-  if ((mode === "all" || mode === "schema") && req.includeSchema) {
+  if ((mode === "all" || mode === "schema" || mode === "aao") && req.includeSchema) {
     nextBundle.jsonLd = buildContentJsonLd({
       title: nextTitle,
       metaDesc: nextBundle.metaDesc,
       canonicalUrl: params.liveUrl || undefined,
       authorName: nextBundle.authorName,
       faqs: nextBundle.faqs,
+      citations: nextBundle.citations,
+      projectName: params.projectName,
+      projectDomain: params.projectDomain,
+      targetKeyword: kw,
+      requirements: req,
     });
   }
 
@@ -1317,6 +1568,7 @@ export function autoFixContentBundle(params: {
     projectDomain: params.projectDomain,
     projectNiche: params.projectNiche,
   });
+  nextBundle.engineScores = nextBundle.auditReport.engineScores;
 
   return {
     title: nextTitle,

@@ -14,6 +14,7 @@ import {
   type FreeAiProvider,
   runFullFreeContentPipeline,
 } from "@/lib/content-llm";
+import { analyzeLiveSerpCompetitors } from "@/lib/content-serp";
 import { decryptSecret } from "@/lib/crypto";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
@@ -55,6 +56,7 @@ async function executeGenerationWorker(params: {
   targetKeyword: string;
   stage: string;
   requirements: ReturnType<typeof normalizeContentRequirements>;
+  existingSeoBundle?: Record<string, unknown> | null;
   customChecklist: Record<string, boolean>;
   internalLinks: Array<{ url: string; label: string | null }>;
   authorName: string;
@@ -72,6 +74,44 @@ async function executeGenerationWorker(params: {
   globalGenState.bmsActiveContentWorkers =
     (globalGenState.bmsActiveContentWorkers ?? 0) + 1;
   try {
+    let serpReport =
+      params.existingSeoBundle?.serpReport &&
+      typeof params.existingSeoBundle.serpReport === "object"
+        ? (params.existingSeoBundle.serpReport as Parameters<typeof runFullFreeContentPipeline>[0]["serpReport"])
+        : null;
+
+    if (!serpReport || (serpReport.competitorCount === 0 && params.requirements.competitorUrls)) {
+      try {
+        await db
+          .update(contentItems)
+          .set({
+            generationStatus: "generating",
+            generationProgress: 14,
+            generationStep: "Scanning live SERP competitors & gaps",
+            updatedAt: new Date(),
+          })
+          .where(eq(contentItems.id, params.itemId))
+          .catch(() => {});
+
+        const manualUrls = (params.requirements.competitorUrls || "")
+          .split(/[\r\n,]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        serpReport = await Promise.race([
+          analyzeLiveSerpCompetitors({
+            keyword: params.targetKeyword,
+            requirements: params.requirements,
+            projectName: params.projectName,
+            projectDomain: params.projectDomain,
+            manualUrls,
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 6500)),
+        ]);
+      } catch {
+        // Non-fatal: continue drafting cleanly even if external SERP fetch times out
+      }
+    }
+
     const result = await runFullFreeContentPipeline({
       projectName: params.projectName,
       projectDomain: params.projectDomain,
@@ -85,6 +125,7 @@ async function executeGenerationWorker(params: {
       authorName: params.authorName,
       customChecklist: params.customChecklist,
       aiConfig: params.aiConfig,
+      serpReport,
       onProgress: async (pct, step) => {
         try {
           await db
@@ -278,6 +319,7 @@ export async function POST(request: Request) {
     targetKeyword: item.targetKeyword,
     stage: item.stage,
     requirements: normalizeContentRequirements(item.requirementsJson),
+    existingSeoBundle: item.seoBundleJson ?? null,
     customChecklist: item.customChecklist ?? {},
     internalLinks: links,
     authorName: auth.user.displayName,

@@ -9,6 +9,7 @@ import {
   type ContentKeyStat,
   type ContentRequirements,
   type ContentSeoBundle,
+  type SerpIntelligenceSummary,
 } from "./content-engine";
 import { analyzeTopicContext } from "./content-intent";
 
@@ -530,6 +531,7 @@ export interface FullGenerationInput {
   authorName: string;
   customChecklist?: Record<string, boolean>;
   aiConfig?: FreeAiRuntimeConfig;
+  serpReport?: SerpIntelligenceSummary | null;
   onProgress?: (pct: number, step: string) => Promise<void> | void;
 }
 
@@ -593,6 +595,14 @@ export async function runFullFreeContentPipeline(input: FullGenerationInput): Pr
     .filter(Boolean)
     .join(" ");
 
+  const serp = input.serpReport ?? null;
+  const serpSummaryPrompt = serp
+    ? `\nSERP Intelligence (${serp.competitorCount} live competitors): Median ${serp.medianWordCount}w | Target Grade ${serp.targetReadingGrade} | Tone "${serp.dominantTone}".
+Match table-stakes topics: ${serp.tableStakesTopics.slice(0, 6).join("; ")}.
+WIN Information-Gain gaps competitors missed: ${serp.uncontestedGaps.slice(0, 5).join(" | ")}.
+Real AEO Questions searched: ${serp.aeoQuestions.slice(0, 4).join(" | ")}.`
+    : "";
+
   const userMetaPrompt = `Target Keyword: "${input.targetKeyword}"
 Working Title: "${input.title}"
 Article Type: ${req.contentType} (${ctx.blueprint.label})
@@ -602,15 +612,21 @@ Display Location: ${ctx.geography.displayPlace} (${req.geoTarget}) | Tone: ${req
 Reader Use Case: ${ctx.useCaseSummary}
 Demography & Local Context: ${ctx.demographyNote}
 Verified Provider / Brief Facts: ${factsLines || "None provided - do NOT invent fake addresses, phones, or licenses."}
-YMYL Authority Benchmark: ${ctx.authorityReference.title} (${ctx.authorityReference.publisher})
+YMYL Authority Benchmark: ${ctx.authorityReference.title} (${ctx.authorityReference.publisher})${serpSummaryPrompt}
+
+MULTI-ENGINE OPTIMIZATION (SINGLE PAGE SERVING ALL):
+- SEO: exact keyword + local hierarchy naturally placed.
+- AEO (Answer Engine): concise 45-55w tldrAnswer + direct factual 2-sentence FAQs.
+- GEO (Generative AI Citation): structured verifiable facts, pricing factors, regulatory authority URL.
+- AAO (AI Agent Action): clear booking link, verified hours/payments/price range when given.
 
 Return valid JSON:
 {
   "metaTitle": "35-62 char title containing keyword",
   "metaDesc": "120-160 char compelling meta description for a real reader",
-  "tldrAnswer": "45-70 word direct practical answer for the reader",
+  "tldrAnswer": "45-55 word crisp AEO answer capsule for readers & AI Overviews",
   "outlineHeadings": ["6 to 9 H2 headings tailored strictly to ${req.contentType} format and ${ctx.geography.displayPlace}, without Deep Dive clones"],
-  "faqs": [{"question": "real customer/patient question mentioning ${ctx.geography.locality || ctx.geography.city || ctx.geography.displayPlace}", "answer": "concise factual 2-sentence answer"}] (6-10 items),
+  "faqs": [{"question": "real customer/patient question mentioning ${ctx.geography.locality || ctx.geography.city || ctx.geography.displayPlace}", "answer": "concise factual 2-sentence AEO answer"}] (6-10 items),
   "keyStats": [{"label": "practical metric/price/check", "value": "realistic fact or verify-with-clinic note", "source": "relevant public authority"}] (4-6 items),
   "citations": [{"title": "${ctx.authorityReference.title}", "publisher": "${ctx.authorityReference.publisher}", "url": "${ctx.authorityReference.url || ""}"}] (2-3 items)
 }`;
@@ -678,6 +694,7 @@ ${req.includeTables ? "- At least 2 structured Markdown comparison tables releva
 - Practical bullet lists and numbered preparation/decision steps.
 - At least 2 natural internal links chosen from:\n${linksSummary}
 - Exact keyword "${input.targetKeyword}" and local target "${ctx.geography.displayPlace}" naturally in the first 120 words.
+- MULTI-ENGINE RULE: Serve Google SEO + Maps (local NAP/corridor), AEO (concise direct Q&A blocks), GEO (structured Markdown tables + verifiable entities/authority sources for ChatGPT/Perplexity/Google AIO), and AAO (unambiguous hours/pricing/booking CTA).${serp ? `\n- COMPETITOR GAP TARGET: Beat SERP median ${serp.medianWordCount}w with tone matching "${serp.dominantTone}" (Grade ~${serp.targetReadingGrade}), and solve these uncontested gaps: ${serp.uncontestedGaps.slice(0, 4).join(" | ")}` : ""}
 ${input.projectCompetitors ? `Differentiate cleanly without praising competitors: ${input.projectCompetitors}` : ""}`;
 
     const bodyRes = await generateWithFreeBestModel({
@@ -754,6 +771,7 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
     citations,
     engineUsed: finalEngine,
     authorName: input.authorName,
+    ...(input.serpReport ? { serpReport: input.serpReport } : {}),
   };
 
   // Guarantee strict alignment with every brief requirement (wordFloor, tables, links, FAQs, schema, humanizer)
