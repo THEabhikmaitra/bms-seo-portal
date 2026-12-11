@@ -107,6 +107,8 @@ export function ContentWorkspace({
   initialUserNameMap?: Record<number, string>;
 }) {
   const [items, setItems] = useState<ContentItemRow[]>(initialItems);
+  const itemsRef = useRef<ContentItemRow[]>(initialItems);
+  itemsRef.current = items;
   const [userNameMap, setUserNameMap] = useState<Record<number, string>>(initialUserNameMap);
   const [stageFilter, setStageFilter] = useState<"all" | ContentStage>("all");
   const [projectFilter, setProjectFilter] = useState<number>(0);
@@ -169,7 +171,28 @@ export function ContentWorkspace({
     };
   }
 
-  // Lightweight delta polling: fetch tiny status array and only load full body when an item finishes
+  // Auto-clear header notice banner after 3.5s so stale messages never linger
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  async function syncSingleItemFromServer(id: number) {
+    dirtyIdsRef.current.delete(id);
+    const itemRes = await fetch(`/api/modules/content?id=${id}`);
+    if (itemRes.ok) {
+      const itemData = (await itemRes.json()) as { item?: Record<string, unknown> };
+      if (itemData.item) {
+        const norm = normalizeServerRow(itemData.item);
+        setItems((prev) => prev.map((it) => (it.id === norm.id ? norm : it)));
+        return norm;
+      }
+    }
+    return null;
+  }
+
+  // Lightweight delta polling: compute finished transitions synchronously via itemsRef before setItems
   useEffect(() => {
     if (activeGeneratingCount === 0) return;
     let cancelled = false;
@@ -178,7 +201,7 @@ export function ContentWorkspace({
     const pollOnce = async () => {
       if (cancelled) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        timeoutId = setTimeout(pollOnce, 3000);
+        timeoutId = setTimeout(pollOnce, 2500);
         return;
       }
       try {
@@ -197,18 +220,24 @@ export function ContentWorkspace({
         };
         if (!data.statusItems || cancelled) return;
         const statusMap = new Map(data.statusItems.map((s) => [s.id, s]));
+
+        // Compute finished transitions SYNCHRONOUSLY from itemsRef (React setState updaters are async!)
         const newlyFinishedIds: number[] = [];
+        for (const localRow of itemsRef.current) {
+          const st = statusMap.get(localRow.id);
+          if (
+            st &&
+            localRow.generationStatus === "generating" &&
+            st.generationStatus !== "generating"
+          ) {
+            newlyFinishedIds.push(localRow.id);
+          }
+        }
 
         setItems((prev) =>
           prev.map((localRow) => {
             const st = statusMap.get(localRow.id);
             if (!st) return localRow;
-            if (
-              localRow.generationStatus === "generating" &&
-              st.generationStatus !== "generating"
-            ) {
-              newlyFinishedIds.push(localRow.id);
-            }
             return {
               ...localRow,
               generationStatus: st.generationStatus,
@@ -219,28 +248,26 @@ export function ContentWorkspace({
           })
         );
 
+        let completedCount = 0;
         for (const finId of newlyFinishedIds) {
-          dirtyIdsRef.current.delete(finId);
-          const itemRes = await fetch(`/api/modules/content?id=${finId}`);
-          if (itemRes.ok) {
-            const itemData = (await itemRes.json()) as { item?: Record<string, unknown> };
-            if (itemData.item) {
-              const norm = normalizeServerRow(itemData.item);
-              setItems((prev) => prev.map((it) => (it.id === norm.id ? norm : it)));
-            }
-          }
+          const updated = await syncSingleItemFromServer(finId);
+          if (updated && updated.generationStatus === "done") completedCount += 1;
+        }
+        if (completedCount > 0) {
+          setNotice("Article Written ✓");
         }
       } catch {
         // Retry next cycle
       } finally {
         if (!cancelled) {
-          const jitter = Math.floor(Math.random() * 500);
-          timeoutId = setTimeout(pollOnce, 2000 + jitter);
+          const jitter = Math.floor(Math.random() * 450);
+          timeoutId = setTimeout(pollOnce, 1400 + jitter);
         }
       }
     };
 
-    timeoutId = setTimeout(pollOnce, 1800 + Math.floor(Math.random() * 400));
+    // Fast initial check at 450ms so instant blueprint / fast Groq drafts appear immediately
+    timeoutId = setTimeout(pollOnce, 450);
     return () => {
       cancelled = true;
       if (timeoutId) clearTimeout(timeoutId);
@@ -568,7 +595,7 @@ export function ContentWorkspace({
     URL.revokeObjectURL(url);
   }
 
-  const activeWordCount = active?.bodyText ? countWordsClean(active.bodyText) : active?.wordCount ?? 0;
+  const activeWordCount = countWordsClean(active?.bodyText || "");
 
   const hostedPreviewHtml = useMemo(() => {
     if (!active) return "";
@@ -702,7 +729,18 @@ export function ContentWorkspace({
         )}
 
         {showDiscover && (
-          <div className="grid grid-cols-1 gap-3 rounded-xl border border-violet-200 bg-white p-3 lg:grid-cols-2">
+          <div className="space-y-2 rounded-xl border border-violet-200 bg-white p-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+              <span className="text-xs font-bold text-slate-800">Find Topics or Paste Keyword List</span>
+              <button
+                type="button"
+                onClick={() => setShowDiscover(false)}
+                className="rounded px-2 py-0.5 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              >
+                Close ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <div className="space-y-2">
               <div className="text-xs font-bold text-slate-800">
                 1. Find Free Topic Ideas from Google
@@ -780,6 +818,7 @@ export function ContentWorkspace({
                 </button>
               </div>
             </form>
+            </div>
           </div>
         )}
 
@@ -888,7 +927,9 @@ export function ContentWorkspace({
                       : tl.color === "amber"
                       ? "bg-amber-500"
                       : "bg-rose-500";
-                  const grade = it.seoBundle?.auditReport?.grade;
+                  const writtenWords = countWordsClean(it.bodyText || "");
+                  const targetFloor = it.requirements?.wordFloor ?? 1500;
+                  const grade = writtenWords > 0 ? it.seoBundle?.auditReport?.grade : undefined;
                   const generating = it.generationStatus === "generating";
                   const authorLabel = it.authorUserId ? userNameMap[it.authorUserId] : null;
 
@@ -927,7 +968,9 @@ export function ContentWorkspace({
                           {proj?.name || "Client"}
                           {authorLabel ? ` · ${authorLabel}` : ""}
                         </span>
-                        <span className="tabular-nums">{it.wordCount}w</span>
+                        <span className="tabular-nums">
+                          {writtenWords > 0 ? `${writtenWords}/${targetFloor}w` : `Goal ${targetFloor}w`}
+                        </span>
                       </div>
                       {generating && (
                         <div className="mt-0.5 space-y-0.5">
@@ -969,7 +1012,7 @@ export function ContentWorkspace({
                     >
                       {STAGE_META[active.stage].label}
                     </span>
-                    {liveAudit && (
+                    {liveAudit && activeWordCount > 0 ? (
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                           liveAudit.readyToPublish
@@ -978,6 +1021,10 @@ export function ContentWorkspace({
                         }`}
                       >
                         Score {liveAudit.pct}% (Grade {liveAudit.grade})
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                        Not drafted yet
                       </span>
                     )}
                     <a
@@ -1296,6 +1343,21 @@ export function ContentWorkspace({
                         Change Brief
                       </button>
                     </div>
+
+                    {activeBundle.engineUsed === "bms-blueprint-v1" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-900">
+                        <span>
+                          Generated using offline template because no free AI key or Ollama is configured yet.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAiSettingsOpen(true)}
+                          className="shrink-0 rounded bg-amber-900 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-800"
+                        >
+                          Connect Free AI Key
+                        </button>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>

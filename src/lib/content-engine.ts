@@ -838,23 +838,165 @@ export function auditContentAgainstChecklist(input: {
   };
 }
 
+const GEO_DISPLAY_MAP: Record<ContentGeoTarget, { label: string; audience: string }> = {
+  GLOBAL: { label: "Global", audience: "readers and teams worldwide" },
+  US: { label: "United States", audience: "readers and businesses in the United States" },
+  UK: { label: "United Kingdom", audience: "readers across the United Kingdom" },
+  IN: { label: "India", audience: "buyers across India" },
+  AU: { label: "Australia", audience: "readers across Australia" },
+  EU: { label: "Europe", audience: "readers across Europe" },
+};
+
+function toTitlePhrase(raw: string): string {
+  return String(raw || "")
+    .trim()
+    .replace(/\b([a-z])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+function expandMarkdownToWordFloor(params: {
+  bodyText: string;
+  keyword: string;
+  projectName: string;
+  projectDomain: string;
+  niche: string;
+  geoAudience: string;
+  primaryLink: string;
+  secondaryLink: string;
+  requirements: ContentRequirements;
+}): string {
+  const {
+    keyword,
+    projectName,
+    projectDomain,
+    niche,
+    geoAudience,
+    primaryLink,
+    secondaryLink,
+    requirements,
+  } = params;
+  const kwCap = toTitlePhrase(keyword);
+  let cur = params.bodyText.trim();
+  const target = Math.min(8000, Math.max(400, requirements.wordFloor));
+  if (countWordsClean(cur) >= target) return cur;
+
+  const customDetail = requirements.customInstructions?.trim()
+    ? `Specifically regarding this brief (${humanizePlainText(requirements.customInstructions.trim())}), verify that every claim, credential, and call to action matches those exact details.`
+    : `Keep every recommendation specific to ${projectName} so readers see real value right away.`;
+
+  const chapterPool: Array<{ heading: string; paragraphs: string[] }> = [
+    {
+      heading: `Audience Scenarios & Real Use Cases for ${kwCap}`,
+      paragraphs: [
+        `Different ${geoAudience} approach ${keyword} from distinct starting points. First-time buyers typically want transparent expectations, reliable support, and straightforward scheduling, whereas experienced decision-makers look closely at track record, turnaround speed, and clear accountability.`,
+        `${customDetail} Directing visitors cleanly to [your primary resource on ${projectName}](${primaryLink}) keeps next steps simple regardless of which stage they start from.`,
+        `- First-time visitors: prioritize clear scope summaries, verified credentials, and upfront expectations.\n- Comparing providers: look for documented experience, turnaround reliability, and transparent pricing.\n- Urgent requests: highlight fast booking paths and clear contact availability upfront.`,
+      ],
+    },
+    {
+      heading: `Pricing Factors, Scope Variables & Value Breakdown`,
+      paragraphs: [
+        `Cost for ${keyword} depends heavily on complexity, urgency, materials or scope tier, and post-delivery support. Understanding what's included upfront prevents surprise add-on fees later for ${geoAudience}.`,
+        `Instead of picking the lowest sticker quote, weigh total reliability, included follow-ups, warranty or revision terms, and verified experience. Reviewing real scope examples on [${projectDomain}](${secondaryLink}) helps clarify fair budgets before committing.`,
+        ...(requirements.includeTables
+          ? [
+              `| Decision Factor | Standard Tier | Comprehensive Tier | Premium / Priority |\n| :--- | :--- | :--- | :--- |\n| Scope Depth | Single focused need | Full evaluation & follow-up | Priority end-to-end support |\n| Experience Level | Verified baseline | Seasoned specialist | Dedicated lead specialist |\n| Documentation | Summary notes | Full breakdown & Q&A | Custom tailored roadmap |`,
+            ]
+          : []),
+      ],
+    },
+    {
+      heading: `How to Compare Local Options and Credentials Confidently`,
+      paragraphs: [
+        `Trustworthiness matters more than flashy marketing when choosing ${keyword}. Look for real years of hands-on experience, consistent client reviews, transparent policies, and clear communication channels.`,
+        `Before finalizing your choice with ${projectName}, ask three practical questions: who handles the actual work, what milestones are tracked, and how follow-up concerns get resolved quickly.`,
+      ],
+    },
+    {
+      heading: `Pre-Visit & Preparation Checklist for Best Results`,
+      paragraphs: [
+        `Doing ten minutes of preparation improves outcomes dramatically for ${geoAudience} booking or planning ${keyword}. Write down your main goals, prior history, timeline constraints, and top three questions ahead of time.`,
+        `1. Clarify exact goals and budget range before your first conversation.\n2. Gather relevant past records, notes, or examples for accurate evaluation.\n3. Confirm response timelines and post-service follow-up policies in writing.\n4. Bookmark [the official ${projectName} page](${primaryLink}) for verified contact details.`,
+      ],
+    },
+    {
+      heading: `Timeline & What to Expect Week by Week`,
+      paragraphs: [
+        `Clear expectations reduce anxiety and help ${geoAudience} plan smoothly around ${keyword}. Most well-run engagements follow three predictable phases: initial consultation and assessment, active delivery or execution, and post-completion verification.`,
+        `At each milestone, strong providers in ${niche} explain both immediate progress and warning signs to watch for early. Don't hesitate to request concrete benchmarks rather than vague estimates.`,
+      ],
+    },
+    {
+      heading: `Common Mistakes & Red Flags to Watch Out For`,
+      paragraphs: [
+        `Across ${niche}, the most costly mistakes come from rushing decisions without checking credentials or comparing total included deliverables. Watch out for vague fee schedules, missing contact proof, high-pressure tactics, and copy-paste promises that ignore your specific situation.`,
+        `Equally important, avoid waiting until an urgent issue escalates. Early consultations cost less, deliver better options, and give ${geoAudience} calm room to make smart decisions.`,
+      ],
+    },
+    {
+      heading: `Long-Term Maintenance, Follow-Up & Ongoing Care`,
+      paragraphs: [
+        `Getting great initial results from ${keyword} stays sustainable when ongoing maintenance isn't treated as an afterthought. Schedule periodic check-ins, track satisfaction metrics honestly, and keep all documentation accessible on [${projectName}](${primaryLink}).`,
+        `- Set quarterly or semi-annual check-in reminders so small adjustments stay easy.\n- Update internal notes whenever your needs, budget, or locations evolve.\n- Share verified feedback to help future ${geoAudience} make confident choices.`,
+      ],
+    },
+    {
+      heading: `Regional Standards & Compliance Notes for ${GEO_DISPLAY_MAP[requirements.geoTarget].label}`,
+      paragraphs: [
+        `Regulations, service norms, and consumer expectations around ${keyword} vary noticeably across regions. Within ${GEO_DISPLAY_MAP[requirements.geoTarget].label}, trustworthy providers clearly explain licensing, safety protocols, privacy protections, and itemized billing upfront.`,
+        `Always double-check published credentials and verify contact channels directly through [${projectDomain}](${secondaryLink}) rather than relying on unverified third-party directories.`,
+      ],
+    },
+    {
+      heading: `Measuring Success & Real Outcome Indicators`,
+      paragraphs: [
+        `How do you know ${keyword} delivered genuine value? Focus on tangible indicators: problem resolution without repeat issues, clear communication speed, zero hidden charges, and confidence recommending ${projectName} to colleagues or family.`,
+        `When providers pair technical skill with attentive human care, outcomes remain consistently high over years rather than weeks.`,
+      ],
+    },
+    {
+      heading: `Extended Decision Framework for Complex Cases`,
+      paragraphs: [
+        `Some buyers face complex constraints around ${keyword}, such as tight deadlines, multi-location coordination, or specialized past history. Documenting edge cases upfront lets experienced specialists tailor a practical plan instead of forcing a rigid template.`,
+        `Ask specifically how similar complex cases were resolved recently and inspect real timelines before signing off on final plans.`,
+      ],
+    },
+  ];
+
+  // Expand cleanly through chapter pool, adding realistic scenario depth if extreme wordFloor (e.g. 4000w-6000w)
+  let pass = 0;
+  while (countWordsClean(cur) < target && pass < 75) {
+    const ch = chapterPool[pass % chapterPool.length];
+    const headingSuffix = pass >= chapterPool.length ? ` (Deep Dive ${Math.floor(pass / chapterPool.length) + 1})` : "";
+    const block = [
+      ``,
+      `## ${ch.heading}${headingSuffix}`,
+      ``,
+      ...ch.paragraphs.flatMap((p) => [p, ``]),
+    ].join("\n");
+    cur = `${cur}\n${block}`;
+    pass += 1;
+  }
+
+  return humanizeContentMarkdown(cur);
+}
+
 function ensureCleanMetaTitle(title: string, keyword: string, projectName: string): string {
   const kw = keyword.trim();
-  const base = title.trim() || kw;
+  const base = toTitlePhrase(title.trim() || kw);
   let candidate = base.toLowerCase().includes(kw.toLowerCase())
     ? base
-    : `${base}: ${kw}`;
+    : `${base}: ${toTitlePhrase(kw)}`;
   if (candidate.length < 38) {
     candidate = `${candidate} | ${projectName} Guide`;
   }
   if (candidate.length > 64) {
     candidate = candidate.slice(0, 62).replace(/\s+\S*$/, "");
   }
-  return candidate.length >= 35 ? candidate : `${kw} Complete Guide (${projectName})`.slice(0, 62);
+  return candidate.length >= 35 ? candidate : `${toTitlePhrase(kw)} Complete Guide (${projectName})`.slice(0, 62);
 }
 
-function ensureCleanMetaDesc(keyword: string, geoNote: string, projectName: string): string {
-  const base = `Explore ${keyword} with ${projectName}. Practical step-by-step workflow, clear comparisons, verified benchmarks, and expert advice for ${geoNote}.`;
+function ensureCleanMetaDesc(keyword: string, geoAudience: string, projectName: string): string {
+  const base = `Looking for ${keyword}? Complete guide from ${projectName} for ${geoAudience}: key factors, comparisons, checklist, FAQs, and next steps.`;
   return base.slice(0, 160);
 }
 
@@ -863,97 +1005,95 @@ function buildDepthSections(params: {
   projectDomain: string;
   niche: string;
   keyword: string;
-  geoNote: string;
+  geoAudience: string;
   requirements: ContentRequirements;
   primaryLink: string;
   secondaryLink: string;
 }): string[] {
-  const { projectName, projectDomain, niche, keyword, geoNote, requirements, primaryLink, secondaryLink } = params;
+  const { projectName, projectDomain, niche, keyword, geoAudience, requirements, primaryLink, secondaryLink } = params;
+  const kwCap = toTitlePhrase(keyword);
   const formatSpecificHeading =
     requirements.contentType === "comparison"
-      ? `Side-by-Side Comparison Matrix for ${keyword}`
+      ? `Side-by-Side Comparison Matrix for ${kwCap}`
       : requirements.contentType === "listicle"
-      ? `Top Options Ranked for ${geoNote}`
+      ? `Top Ranked Options for ${kwCap}`
       : requirements.contentType === "service"
-      ? `What Our ${projectName} Approach Delivers`
+      ? `What Our ${projectName} Service Covers`
       : requirements.contentType === "local"
-      ? `Local Service Standards in ${geoNote}`
-      : `How ${keyword} Works Step by Step`;
+      ? `What to Look for in ${kwCap}`
+      : `How ${kwCap} Works Step by Step`;
 
   const customLines = requirements.customInstructions
     ? requirements.customInstructions
         .split(/\r?\n|;/)
         .map((l) => l.trim())
         .filter((l) => l.length > 3)
-        .slice(0, 6)
+        .slice(0, 8)
     : [];
 
   return [
-    `## What Is ${keyword} and Why ${geoNote} Need It`,
+    `## Overview: Finding Reliable ${kwCap}`,
     ``,
-    `Teams in ${niche} rely on ${keyword} when predictable outcomes matter more than guesswork. We've found that organizations across ${geoNote} cut wasted effort when they align requirements, timelines, and quality checks from day one. You can explore core specifications on [the ${projectName} main solution page](${primaryLink}) before locking scope.`,
+    `Choosing the right ${keyword} matters for ${geoAudience} who want dependable outcomes, transparent communication, and fair pricing. Across ${niche}, taking a structured look at credentials, experience, and included deliverables saves time and avoids costly surprises. Explore full background details on [the official ${projectName} page](${primaryLink}) as you plan next steps.`,
     ``,
     ...(customLines.length > 0
       ? [
-          `## Key Requirements Covered in This Brief`,
+          `## Key Highlights & Experience Details`,
           ``,
-          ...customLines.map((cl) => `- ${cl}.`),
+          `Based on this brief's specific requirements, keep these core details front and center throughout evaluation:`,
+          ``,
+          ...customLines.map((cl) => `- ${humanizePlainText(cl)}.`),
           ``,
         ]
       : []),
-    `## Core Evaluation Criteria for ${projectName}`,
+    `## Essential Evaluation Criteria`,
     ``,
-    `Don't jump straight to implementation without measuring reliability, turnaround speed, and team ownership. Start small, benchmark existing pages on [${projectDomain}](${secondaryLink}), and validate every metric against clear monthly goals.`,
+    `Don't rely on guesswork when evaluating options for ${keyword}. Review verified track records, response clarity, and transparent timelines on [${projectDomain}](${secondaryLink}) before committing.`,
     ``,
-    `- Confirm business goals, audience persona, and conversion targets early.`,
-    `- Audit existing workflows on [${projectName}](${primaryLink}) to prevent duplicate effort.`,
-    `- Assign dedicated owners across drafting, technical verification, and final review.`,
-    `- Track weekly visibility metrics so declining assets get refreshed promptly.`,
+    `- Verify documented experience, qualifications, and real local track record.`,
+    `- Compare clear upfront scope against [trusted benchmarks on ${projectName}](${primaryLink}).`,
+    `- Check communication responsiveness and post-completion follow-up commitments.`,
+    `- Confirm location convenience, realistic scheduling, and emergency or revision policies.`,
     ``,
     `## ${formatSpecificHeading}`,
     ``,
     ...(requirements.includeTables
       ? [
-          `| Factor | Baseline Option | Recommended Growth Standard | Enterprise Scale |`,
+          `| Factor | Standard Option | Recommended Choice | Priority / Full Care |`,
           `| :--- | :--- | :--- | :--- |`,
-          `| Target Scope | Single core topic | Full cluster coverage | Multi-market rollout |`,
-          `| Review Gate | Basic proofread | SEO + human editor sign-off | Multi-stage compliance QA |`,
-          `| Link Support | Internal hub only | Contextual editorial links | Authority PR + outreach |`,
-          `| Reporting | Monthly summary | Bi-weekly rank snapshots | Weekly executive scorecards |`,
+          `| Clarity & Scope | Basic overview | Full assessment & breakdown | Tailored roadmap |`,
+          `| Experience Proof | Minimal bio | Verified multi-year track record | Lead specialist oversight |`,
+          `| Turnaround | Standard queue | Scheduled fast slot | Priority dedicated care |`,
+          `| Follow-Up | On request | Scheduled check-ins | Ongoing long-term plan |`,
           ``,
         ]
       : [
-          `Compare baseline setups against growth and enterprise tiers based on review depth, internal linking support, and reporting frequency.`,
+          `Compare baseline, recommended, and priority options carefully across clarity, verified experience, turnaround speed, and included follow-up care.`,
           ``,
         ]),
-    `## Step-by-Step Execution Playbook`,
+    `## Step-by-Step Action Checklist`,
     ``,
-    `1. Lock your target keyword "${keyword}" and map it to one focused URL without cannibalization.`,
-    `2. Structure clear H2 sections answering buyer questions, tradeoffs, and real implementation details.`,
-    `3. Verify reading clarity, natural contractions, clean formatting, and contextual internal links.`,
-    `4. Run technical meta, heading, and indexability checks on [the target destination](${primaryLink}) before publishing.`,
-    `5. Build relevant referring links and track weekly search position changes after launch.`,
+    `1. Write down your primary goals, questions, and budget around ${keyword}.`,
+    `2. Verify qualifications, years of hands-on practice, and real reviews upfront.`,
+    `3. Review full offerings directly on [the ${projectName} page](${primaryLink}) and confirm scheduling.`,
+    `4. Ask for itemized next steps, timelines, and maintenance expectations before proceeding.`,
+    `5. Keep follow-up visits or check-ins consistent so long-term outcomes stay strong.`,
     ``,
     ...(requirements.includeTables
       ? [
-          `## Quick Readiness & Budget Snapshot`,
+          `## Quick Decision & Readiness Table`,
           ``,
-          `| Stage | Primary Owner | Key Deliverable | Verification Check |`,
-          `| :--- | :--- | :--- | :--- |`,
-          `| Brief & Research | SEO Strategist | Intent outline & word floor | Brief fields complete |`,
-          `| Writing & Editing | Content Writer | Clear human-voiced draft | Readability & zero AI tells |`,
-          `| Technical QA | Team Lead | Meta, links & JSON-LD schema | Checklist grade >= 85% |`,
-          `| Post-Launch | Outreach Team | Authority backlinks to live URL | Indexed & ranking live |`,
+          `| Question to Ask | Why It Matters | Ideal Answer |`,
+          `| :--- | :--- | :--- |`,
+          `| How many years of experience? | Shows real pattern recognition | Proven multi-year track record |`,
+          `| What costs are included? | Prevents surprise billing | Itemized written breakdown |`,
+          `| Who handles follow-ups? | Protects continuity of care | Named specialist or dedicated team |`,
           ``,
         ]
       : []),
-    `## Common Pitfalls and How to Avoid Them`,
-    ``,
-    `Many teams rush thin pages live without aligning to customer questions or checking live meta tags. Frankly, one well-structured page backed by real benchmarks outperforms dozens of generic posts. Keep sentences short, avoid vague buzzwords, and verify every link before hitting publish.`,
-    ``,
     `## Next Steps and Final Summary`,
     ``,
-    `Review the manual checklist items alongside your brief requirements on [${projectName}](${secondaryLink}). Once an editor signs off on technical readiness and accuracy, publish to your live CMS URL, run the live tag verifier, and move straight into targeted link building.`,
+    `With clear evaluation criteria and verified background details on [${projectName}](${secondaryLink}), moving forward with ${keyword} becomes straightforward. Finalize your short list, confirm questions upfront, and take action through [our verified landing page](${primaryLink}).`,
   ];
 }
 
@@ -976,75 +1116,48 @@ export function buildDeterministicArticleDraft(params: {
   citations: ContentCitation[];
 } {
   const { projectName, projectDomain, title, keyword, requirements, internalLinks } = params;
-  const niche = params.projectNiche?.trim() || `${projectName} solutions`;
+  const niche = params.projectNiche?.trim() || `${projectName} services`;
   const primaryLink = requirements.targetUrl?.trim() && requirements.targetUrl !== "/"
     ? requirements.targetUrl.trim()
     : internalLinks[0]?.url || `https://${projectDomain}/`;
   const secondaryLink = internalLinks[1]?.url || `https://${projectDomain}/`;
-  const geoNote =
-    requirements.geoTarget === "GLOBAL" ? "global teams" : `${requirements.geoTarget} buyers`;
+  const geoAudience = (GEO_DISPLAY_MAP[requirements.geoTarget] ?? GEO_DISPLAY_MAP.GLOBAL).audience;
 
   const metaTitle = ensureCleanMetaTitle(title, keyword, projectName);
-  const metaDesc = ensureCleanMetaDesc(keyword, geoNote, projectName);
-  const tldrAnswer = `${keyword} equips ${geoNote} in ${niche} to evaluate options, standardize quality checks, and hit measurable growth targets. Define core requirements upfront, compare workflows side by side, verify technical readiness, and back published pages with relevant authority links for faster ranking stability.`;
+  const metaDesc = ensureCleanMetaDesc(keyword, geoAudience, projectName);
+  const customBriefLead = requirements.customInstructions?.trim()
+    ? ` Key highlight: ${humanizePlainText(requirements.customInstructions.trim())}.`
+    : "";
+  const tldrAnswer = `Finding trusted ${keyword} for ${geoAudience} starts with checking real experience, transparent pricing, and structured follow-up care.${customBriefLead} Compare core options side by side, verify credentials before booking, and confirm every question early for reliable long-term results.`.slice(0, 480);
 
   const blocks = buildDepthSections({
     projectName,
     projectDomain,
     niche,
     keyword,
-    geoNote,
+    geoAudience,
     requirements,
     primaryLink,
     secondaryLink,
   });
 
-  // Expand cleanly to honor high word floors without fluff
-  const extraTopics = [
-    `## Audience Alignment & Content Strategy for ${geoNote}`,
-    ``,
-    `Understanding how buyers in ${geoNote} search for ${keyword} shapes every section from headline to final call to action. Match search intent clearly: readers comparing vendors want concrete matrices, while practitioners want repeatable workflows they can execute today. Keep examples grounded in real agency delivery for ${projectName}.`,
-    ``,
-    `- Clarify who benefits most and when alternative options make more sense.`,
-    `- Highlight practical turnaround benchmarks and realistic resource expectations.`,
-    `- Link supporting educational clusters back to [your primary landing page](${primaryLink}).`,
-    ``,
-    `## Post-Publish Optimization & Measurement Loop`,
-    ``,
-    `Publishing is only half the workflow for ${keyword}. Monitor search impressions, click-through rate, and AI citation appearances weekly across target locations. When rankings plateau outside the top three positions, reinforce the page with fresh data points, updated FAQ answers, and relevant contextual backlinks from industry peers.`,
-    ``,
-    `1. Verify live HTTP status and indexability right after pushing updates.`,
-    `2. Track target position changes over 14-day windows.`,
-    `3. Refresh stale statistics every quarter to keep editorial trust high.`,
-  ];
-
-  let combined = [...blocks];
-  if (countWordsClean(combined.join("\n")) < requirements.wordFloor) {
-    combined = [...combined, "", ...extraTopics];
-  }
-
-  let bodyText = humanizeContentMarkdown(combined.join("\n"));
-
-  const paddingModules = [
-    `## Team Roles & Quality Governance for ${projectName}\n\nClear handoffs keep ${keyword} projects moving quickly without sacrificing editorial standards. Strategists define scope and target queries, writers draft clean copy tailored to ${requirements.tone} voice, and editors sign off on sources before publishing.`,
-    `## Cross-Channel Promotion & Link Distribution\n\nMaximize return on every ${requirements.contentType} asset by repurposing key benchmarks into email outreach pitches, resource roundups, and partner collaborations pointing cleanly to [${projectName}](${primaryLink}).`,
-    `## Buyer Questions & Objection Handling\n\nAddress budget constraints, rollout timelines, and migration concerns directly within prose so prospective ${geoNote} buyers find honest answers before booking a call with ${projectName}.`,
-  ];
-
-  let idx = 0;
-  while (
-    countWordsClean(bodyText) < requirements.wordFloor &&
-    idx < paddingModules.length
-  ) {
-    bodyText = humanizeContentMarkdown(`${bodyText}\n\n${paddingModules[idx]}`);
-    idx += 1;
-  }
+  const bodyText = expandMarkdownToWordFloor({
+    bodyText: humanizeContentMarkdown(blocks.join("\n")),
+    keyword,
+    projectName,
+    projectDomain,
+    niche,
+    geoAudience,
+    primaryLink,
+    secondaryLink,
+    requirements,
+  });
 
   const faqs: ContentFaqItem[] = requirements.includeFaqs
     ? [
         {
           question: `What is the best way to plan ${keyword}?`,
-          answer: `Start with audience goals in ${geoNote}, map one clear target URL, and define exact quality gates before drafting.`,
+          answer: `Start with audience goals for ${geoAudience}, map one clear target URL, and define exact quality gates before drafting.`,
         },
         {
           question: `How long should a ${keyword} page be?`,
@@ -1130,7 +1243,7 @@ export function autoFixContentBundle(params: {
   const mode = params.fixKey || "all";
   const req = params.requirements;
   const kw = params.targetKeyword.trim() || params.title.trim();
-  const geoNote = req.geoTarget === "GLOBAL" ? "global teams" : `${req.geoTarget} buyers`;
+  const geoNote = (GEO_DISPLAY_MAP[req.geoTarget] ?? GEO_DISPLAY_MAP.GLOBAL).audience;
   const primaryLink =
     req.targetUrl?.trim() && req.targetUrl !== "/"
       ? req.targetUrl.trim()
@@ -1260,16 +1373,18 @@ export function autoFixContentBundle(params: {
       }
     }
     if (mode === "all" || mode === "word_count") {
-      const targetFullFloor = req.wordFloor;
-      if (countWordsClean(nextBody) < targetFullFloor) {
-        const extraSections = [
-          `\n\n## Deep-Dive Implementation Guide for ${kw}\n\nWhen executing ${kw} at scale for ${geoNote}, teams consistently see stronger retention by documenting repeatable checklists upfront. Don't overlook stakeholder alignment between content writers, technical reviewers, and outreach coordinators. Pair every published guide with internal navigation links to [${params.projectName}](${primaryLink}) and clear calls to action tailored for decision-makers.`,
-          `\n\n## Editorial Governance & Continuous Refresh Cadence\n\nSustaining search visibility for ${kw} requires ongoing measurement after launch. Track ranking momentum across target locations, inspect click-through performance on Google Search Console, and update outdated benchmarks before competitors overtake key positions. We've found that bi-monthly audits catch thin spots early.`,
-        ];
-        for (const sec of extraSections) {
-          if (countWordsClean(nextBody) >= targetFullFloor) break;
-          nextBody = `${nextBody}${sec}`;
-        }
+      if (countWordsClean(nextBody) < req.wordFloor) {
+        nextBody = expandMarkdownToWordFloor({
+          bodyText: nextBody,
+          keyword: kw,
+          projectName: params.projectName,
+          projectDomain: params.projectDomain,
+          niche: params.projectNiche?.trim() || `${params.projectName} services`,
+          geoAudience: geoNote,
+          primaryLink,
+          secondaryLink,
+          requirements: req,
+        });
       }
     }
   }

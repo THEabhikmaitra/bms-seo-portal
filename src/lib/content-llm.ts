@@ -1,8 +1,7 @@
 import {
-  auditContentAgainstChecklist,
   autoFixContentBundle,
-  buildContentJsonLd,
   buildDeterministicArticleDraft,
+  countWordsClean,
   humanizeContentMarkdown,
   humanizePlainText,
   type ContentCitation,
@@ -649,6 +648,21 @@ ${req.customInstructions ? `Extra instructions: ${req.customInstructions}` : ""}
     if (bodyRes.ok && bodyRes.text.trim().length > 400) {
       bodyRaw = bodyRes.text.trim();
       finalEngine = bodyRes.engineUsed;
+
+      // Multi-turn LLM expansion when target wordFloor > initial draft (e.g. 2500w-4000w briefs)
+      let passCount = 0;
+      while (countWordsClean(bodyRaw) < Math.round(req.wordFloor * 0.85) && passCount < 2) {
+        const remaining = req.wordFloor - countWordsClean(bodyRaw);
+        const expandRes = await generateWithFreeBestModel({
+          system: bodySystem,
+          user: `Continue expanding this "${input.title}" article (${input.targetKeyword}) for ${input.projectName}. Write ${Math.min(1800, Math.max(600, remaining))} additional words using NEW non-repeating ## H2 chapters (scenarios, cost breakdown, common pitfalls, regional criteria, Q&A guidance). Do NOT repeat earlier headings or add conclusion filler.`,
+          cfg: input.aiConfig,
+          jsonMode: false,
+        });
+        if (!expandRes.ok || expandRes.text.trim().length < 200) break;
+        bodyRaw = `${bodyRaw}\n\n${expandRes.text.trim()}`;
+        passCount += 1;
+      }
     }
   }
 
@@ -780,9 +794,9 @@ export async function discoverFreeKeywordTopics(params: {
         ? "comparison"
         : /\b(best|top\s+\d+|tools)\b/.test(l)
         ? "listicle"
-        : /\b(near me|city|local|service|agency|company)\b/.test(l)
+        : /\b(near me|in\s+[a-z]{3,}|city|texas|florida|california|new york|london|delhi|mumbai|sydney|agency|company|clinic|dentist|lawyer|plumber)\b/.test(l)
         ? "local"
-        : /\b(pricing|cost|quote|buy|hire)\b/.test(l)
+        : /\b(pricing|cost|quote|buy|hire|service)\b/.test(l)
         ? "service"
         : "guide";
       return { keyword: kw, suggestedType };

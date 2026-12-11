@@ -139,3 +139,27 @@ test("autoFixContentBundle repairs short meta, word count, tables, links and imp
   assert.ok((fixed.seoBundle.metaDesc?.length ?? 0) >= 110);
   assert.ok((fixed.seoBundle.auditReport?.pct ?? 0) >= 80);
 });
+
+test("buildDeterministicArticleDraft hits 4000w wordFloor and respects local brief & customInstructions", () => {
+  const req = {
+    ...DEFAULT_CONTENT_REQUIREMENTS,
+    contentType: "local" as const,
+    geoTarget: "US" as const,
+    wordFloor: 4000,
+    targetUrl: "https://zelmu.com",
+    customInstructions: "dr.name is jhon, 11+ years of exp.",
+  };
+  const draft = buildDeterministicArticleDraft({
+    projectName: "Dental Studio",
+    projectDomain: "zelmu.com",
+    title: "Dentist In Texas City Tx",
+    keyword: "dentist in texas city tx",
+    requirements: req,
+    internalLinks: [{ url: "https://zelmu.com", label: "Home" }],
+    authorName: "Admin",
+  });
+  const wc = draft.bodyText.split(/\s+/).filter(Boolean).length;
+  assert.ok(wc >= 3800, `Expected >= 3800 words for 4000w target, got ${wc}`);
+  assert.ok(draft.bodyText.toLowerCase().includes("dr.name is jhon"));
+  assert.ok(!draft.bodyText.includes("US buyers Need It"));
+});

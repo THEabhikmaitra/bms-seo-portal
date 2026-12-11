@@ -8,6 +8,7 @@ import {
   autoFixContentBundle,
   buildContentJsonLd,
   type ContentFixKey,
+  countWordsClean,
   humanizeContentMarkdown,
   humanizePlainText,
   normalizeContentRequirements,
@@ -286,7 +287,7 @@ export async function POST(request: Request) {
         title,
         targetKeyword: kw,
         stage: "brief",
-        wordCount: reqObj.wordFloor,
+        wordCount: 0,
         requirementsJson: reqObj as unknown as Record<string, unknown>,
         seoBundleJson: bundle as unknown as Record<string, unknown>,
       };
@@ -332,7 +333,7 @@ export async function POST(request: Request) {
       title: d.title,
       targetKeyword: d.targetKeyword,
       stage: "brief",
-      wordCount: d.wordCount || reqObj.wordFloor,
+      wordCount: d.bodyText?.trim() ? countWordsClean(d.bodyText) : 0,
       docUrl: d.docUrl?.trim() || null,
       bodyText: d.bodyText ?? null,
       requirementsJson: reqObj as unknown as Record<string, unknown>,
@@ -535,8 +536,8 @@ export async function PATCH(request: Request) {
 
   const computedWc =
     nextBody && nextBody.trim().length > 0
-      ? Math.max(100, nextBody.trim().split(/\s+/).length)
-      : d.wordCount ?? existing.wordCount;
+      ? countWordsClean(nextBody)
+      : 0;
 
   const [updated] = await db
     .update(contentItems)
