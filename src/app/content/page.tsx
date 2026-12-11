@@ -1,6 +1,10 @@
 import { and, asc, desc, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { contentItems, projects } from "@/db/schema";
+import { contentItems, projects, users } from "@/db/schema";
+import {
+  normalizeContentRequirements,
+  normalizeSeoBundle,
+} from "@/lib/content-engine";
 import { requireModuleSession } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { getAssignedProjectIdsForUser } from "@/lib/rbac-server";
@@ -21,7 +25,7 @@ export default async function ContentPage() {
     allowedIds = await getAssignedProjectIdsForUser(user.id);
   }
 
-  const [projectRows, rows] = await Promise.all([
+  const [projectRows, rows, userRows] = await Promise.all([
     allowedIds && allowedIds.length === 0
       ? Promise.resolve([])
       : allowedIds
@@ -41,11 +45,16 @@ export default async function ContentPage() {
           .from(contentItems)
           .where(allowedIds ? and(inArray(contentItems.projectId, allowedIds)) : undefined)
           .orderBy(desc(contentItems.updatedAt)),
+    db.select({ id: users.id, displayName: users.displayName }).from(users),
   ]);
+
+  const userNameMap = Object.fromEntries(userRows.map((u) => [u.id, u.displayName]));
 
   const initialItems: ContentItemRow[] = rows.map((r) => ({
     id: r.id,
     projectId: r.projectId,
+    authorUserId: r.authorUserId ?? null,
+    reviewerUserId: r.reviewerUserId ?? null,
     title: r.title,
     targetKeyword: r.targetKeyword,
     stage: (r.stage as ContentStage) || "brief",
@@ -54,6 +63,13 @@ export default async function ContentPage() {
     bodyText: r.bodyText,
     liveUrl: r.liveUrl,
     seoCheck: r.seoCheck ?? null,
+    requirements: normalizeContentRequirements(r.requirementsJson),
+    seoBundle: normalizeSeoBundle(r.seoBundleJson),
+    customChecklist: r.customChecklist ?? {},
+    generationStatus: r.generationStatus || "idle",
+    generationProgress: r.generationProgress ?? 0,
+    generationStep: r.generationStep ?? null,
+    generationError: r.generationError ?? null,
     reviewNote: r.reviewNote,
   }));
 
@@ -62,6 +78,7 @@ export default async function ContentPage() {
       user={user}
       initialItems={initialItems}
       projects={projectRows}
+      initialUserNameMap={userNameMap}
     />
   );
 }

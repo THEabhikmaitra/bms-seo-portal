@@ -62,6 +62,7 @@ export const permissionGroups = pgTable("permission_groups", {
   allowedCidrs: text("allowed_cidrs"),
   autoRevokeOnScrape: boolean("auto_revoke_on_scrape").notNull().default(false),
   canViewManage: boolean("can_view_manage").notNull().default(true),
+  canViewBacklinks: boolean("can_view_backlinks").notNull().default(true),
   canViewContent: boolean("can_view_content").notNull().default(true),
   canViewProjectSecrets: boolean("can_view_project_secrets").notNull().default(false),
   canViewOutreach: boolean("can_view_outreach").notNull().default(false),
@@ -176,6 +177,7 @@ export const projects = pgTable(
     reportToken: varchar("report_token", { length: 64 }).unique(),
     groupName: varchar("group_name", { length: 80 }),
     tags: jsonb("tags").$type<string[]>().notNull().default([]),
+    status: varchar("status", { length: 16 }).notNull().default("active"),
     isActive: boolean("is_active").notNull().default(true),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -575,6 +577,8 @@ export const projectProfiles = pgTable("project_profiles", {
     .notNull()
     .default({ gsc: false, ga4: false, sitemap: false, meta: false, schema: false }),
   monthlySummary: text("monthly_summary"),
+  monthlyLinksQuota: integer("monthly_links_quota").notNull().default(20),
+  monthlyArticlesQuota: integer("monthly_articles_quota").notNull().default(4),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -593,6 +597,7 @@ export const projectKeywords = pgTable(
     bestPos: integer("best_pos"),
     gscClicks: integer("gsc_clicks").notNull().default(0),
     gscImpressions: integer("gsc_impressions").notNull().default(0),
+    channels: jsonb("channels").$type<string[]>().notNull().default(["seo"]),
     priority: varchar("priority", { length: 16 }).notNull().default("Normal"),
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -628,12 +633,47 @@ export const contentItems = pgTable(
       metaOk?: boolean;
       noindex?: boolean;
     }>(),
+    requirementsJson: jsonb("requirements_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    seoBundleJson: jsonb("seo_bundle_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    customChecklist: jsonb("custom_checklist")
+      .$type<Record<string, boolean>>()
+      .notNull()
+      .default({}),
+    generationStatus: varchar("generation_status", { length: 24 })
+      .notNull()
+      .default("idle"),
+    generationProgress: integer("generation_progress").notNull().default(0),
+    generationStep: varchar("generation_step", { length: 120 }),
+    generationError: text("generation_error"),
     reviewNote: varchar("review_note", { length: 400 }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("idx_content_items_proj_stage").on(table.projectId, table.stage)]
 );
+
+export const userAiConfigs = pgTable("user_ai_configs", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  preferredProvider: varchar("preferred_provider", { length: 24 })
+    .notNull()
+    .default("auto"),
+  modelName: varchar("model_name", { length: 120 }),
+  geminiKeyEnc: text("gemini_key_enc"),
+  groqKeyEnc: text("groq_key_enc"),
+  openrouterKeyEnc: text("openrouter_key_enc"),
+  nvidiaKeyEnc: text("nvidia_key_enc"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const projectLocations = pgTable(
   "project_locations",
@@ -678,5 +718,44 @@ export const keywordRankings = pgTable(
   (table) => [
     index("idx_kw_rankings_kw_ch").on(table.keywordId, table.channel, table.engine),
     index("idx_kw_rankings_proj_ch").on(table.projectId, table.channel),
+  ]
+);
+
+export const keywordRankDates = pgTable(
+  "keyword_rank_dates",
+  {
+    id: serial("id").primaryKey(),
+    projectId: integer("project_id").references(() => projects.id, {
+      onDelete: "cascade",
+    }),
+    checkDate: varchar("check_date", { length: 10 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("idx_kw_rank_dates_proj").on(table.projectId, table.checkDate)]
+);
+
+export const keywordRankHistory = pgTable(
+  "keyword_rank_history",
+  {
+    id: serial("id").primaryKey(),
+    keywordId: integer("keyword_id")
+      .notNull()
+      .references(() => projectKeywords.id, { onDelete: "cascade" }),
+    projectId: integer("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    locationId: integer("location_id").references(() => projectLocations.id, {
+      onDelete: "cascade",
+    }),
+    channel: varchar("channel", { length: 16 }).notNull().default("seo"),
+    engine: varchar("engine", { length: 32 }).notNull().default("google"),
+    checkDate: varchar("check_date", { length: 10 }).notNull(),
+    pos: integer("pos"),
+    cited: boolean("cited").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_kw_rank_hist_kw_date").on(table.keywordId, table.checkDate),
+    index("idx_kw_rank_hist_proj_date").on(table.projectId, table.checkDate),
   ]
 );

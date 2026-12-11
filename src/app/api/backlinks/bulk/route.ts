@@ -9,7 +9,7 @@ import {
   projects,
   targetLinks,
 } from "@/db/schema";
-import { requireAuth } from "@/lib/auth";
+import { requireModuleApi } from "@/lib/module-guard";
 import { getTodayDateString, isTodayOrFuture, parseDateParts } from "@/lib/dates";
 import {
   normalizeAndHashUrl,
@@ -53,7 +53,7 @@ interface LineError {
 const CHUNK_SIZE = 1000;
 
 export async function POST(request: Request) {
-  const auth = await requireAuth();
+  const auth = await requireModuleApi("canViewBacklinks");
   if (auth.error) return auth.error;
 
   if (auth.user.role === "employee" && auth.user.permissions && !auth.user.permissions.canBulkImport) {

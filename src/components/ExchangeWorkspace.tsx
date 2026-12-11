@@ -2,11 +2,13 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeftRight,
   BadgeCheck,
   CheckCircle2,
   Filter,
   Globe,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
@@ -111,6 +113,30 @@ export function ExchangeWorkspace({
       if (res.ok && data.swap) {
         setSwaps((prev) => prev.map((s) => (s.id === data.swap!.id ? data.swap! : s)));
         setNotice(data.swap.status === "Verified Live" ? "Live ✓" : "Not Found");
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function syncSwapToBacklinks(s: ExchangeSwapRow) {
+    setBusyId(s.id);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/exchange", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: s.id,
+          action: "log_backlink",
+          partnerPageUrl: verifyUrlMap[s.id]?.trim() || s.partnerPageUrl || undefined,
+        }),
+      });
+      const data = (await res.json()) as { duplicate?: boolean; error?: string };
+      if (res.ok) {
+        setNotice(data.duplicate ? "Already in Backlinks" : "Synced to Backlinks");
       } else if (data.error) {
         setNotice(data.error);
       }
@@ -276,6 +302,19 @@ export function ExchangeWorkspace({
                       <span>{partner.niche}</span>
                       <span>·</span>
                       <span>{partner.mode}</span>
+                      {partner.mode === "2-Way Direct" ? (
+                        <span
+                          title="Direct A<->B link exchange carries footprint risk — prefer 3-Way ABC"
+                          className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-800"
+                        >
+                          <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+                          Risk
+                        </span>
+                      ) : (
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                          Safe ABC
+                        </span>
+                      )}
                     </div>
                   </div>
                   <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-bold tabular-nums text-indigo-700">
@@ -369,9 +408,21 @@ export function ExchangeWorkspace({
                         Verify
                       </button>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                        <CheckCircle2 className="h-3 w-3" /> Verified
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                          <CheckCircle2 className="h-3 w-3" /> Verified
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busyId === s.id}
+                          onClick={() => void syncSwapToBacklinks(s)}
+                          title="Sync partner backlink URL to Backlinks portal"
+                          className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                        >
+                          <Link2 className="h-2.5 w-2.5" aria-hidden="true" />
+                          Sync Backlink
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

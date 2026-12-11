@@ -31,6 +31,7 @@ const updateGroupSchema = z.object({
   allowedCidrs: z.string().trim().max(500).nullable().optional(),
   autoRevokeOnScrape: z.boolean().optional(),
   canViewManage: z.boolean().optional(),
+  canViewBacklinks: z.boolean().optional(),
   canViewContent: z.boolean().optional(),
   canViewProjectSecrets: z.boolean().optional(),
   canViewOutreach: z.boolean().optional(),
@@ -92,6 +93,7 @@ export async function PATCH(
   if (d.allowedCidrs !== undefined) updates.allowedCidrs = d.allowedCidrs?.trim() || null;
   if (d.autoRevokeOnScrape !== undefined) updates.autoRevokeOnScrape = d.autoRevokeOnScrape;
   if (d.canViewManage !== undefined) updates.canViewManage = d.canViewManage;
+  if (d.canViewBacklinks !== undefined) updates.canViewBacklinks = d.canViewBacklinks;
   if (d.canViewContent !== undefined) updates.canViewContent = d.canViewContent;
   if (d.canViewProjectSecrets !== undefined) updates.canViewProjectSecrets = d.canViewProjectSecrets;
   if (d.canViewOutreach !== undefined) updates.canViewOutreach = d.canViewOutreach;

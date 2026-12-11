@@ -12,6 +12,7 @@ import { normalizeProjectGroup, parseProjectTags } from "@/lib/project-tags";
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(160).optional(),
   domain: z.string().trim().min(3).max(255).optional(),
+  status: z.enum(["active", "paused", "archived"]).optional(),
   isActive: z.boolean().optional(),
   groupName: z.string().trim().max(80).nullable().optional(),
   tags: z.union([z.array(z.string().max(32)), z.string().max(500)]).optional(),
@@ -45,7 +46,13 @@ export async function PATCH(
 
   const updates: Record<string, unknown> = {};
   if (parsed.data.name !== undefined) updates.name = parsed.data.name;
-  if (parsed.data.isActive !== undefined) updates.isActive = parsed.data.isActive;
+  if (parsed.data.status !== undefined) {
+    updates.status = parsed.data.status;
+    updates.isActive = parsed.data.status === "active";
+  } else if (parsed.data.isActive !== undefined) {
+    updates.isActive = parsed.data.isActive;
+    updates.status = parsed.data.isActive ? "active" : "archived";
+  }
   if (parsed.data.groupName !== undefined) {
     updates.groupName = normalizeProjectGroup(parsed.data.groupName);
   }

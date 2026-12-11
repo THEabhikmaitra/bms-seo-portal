@@ -2,7 +2,16 @@ import { NextResponse } from "next/server";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { contentItems, projects, targetLinks } from "@/db/schema";
+import { contentItems, projects, targetLinks, users } from "@/db/schema";
+import {
+  auditContentAgainstChecklist,
+  buildContentJsonLd,
+  humanizeContentMarkdown,
+  humanizePlainText,
+  normalizeContentRequirements,
+  normalizeSeoBundle,
+} from "@/lib/content-engine";
+import { discoverFreeKeywordTopics } from "@/lib/content-llm";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
@@ -11,13 +20,46 @@ import { resolveTargetUrlForProject, safeFetchPublicUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
+const requirementsSchema = z
+  .object({
+    contentType: z
+      .enum(["guide", "comparison", "service", "listicle", "local", "custom"])
+      .optional(),
+    geoTarget: z.enum(["GLOBAL", "US", "UK", "IN", "AU", "EU"]).optional(),
+    tone: z
+      .enum(["authoritative", "conversational", "technical", "executive"])
+      .optional(),
+    wordFloor: z.coerce.number().int().min(400).max(8000).optional(),
+    targetUrl: z.string().trim().max(500).optional(),
+    includeTables: z.boolean().optional(),
+    includeFaqs: z.boolean().optional(),
+    includeSchema: z.boolean().optional(),
+    requireReviewerSignoff: z.boolean().optional(),
+    customInstructions: z.string().max(2000).optional(),
+  })
+  .optional();
+
 const createContentSchema = z.object({
   projectId: z.coerce.number().int().positive(),
   title: z.string().trim().min(2).max(240),
   targetKeyword: z.string().trim().min(1).max(200),
-  wordCount: z.coerce.number().int().min(100).max(20000).default(1200),
+  wordCount: z.coerce.number().int().min(100).max(20000).default(1500),
   docUrl: z.string().trim().max(500).nullable().optional(),
-  bodyText: z.string().max(40000).nullable().optional(),
+  bodyText: z.string().max(80000).nullable().optional(),
+  requirements: requirementsSchema,
+});
+
+const discoverSchema = z.object({
+  action: z.literal("discover_topics"),
+  seedQuery: z.string().trim().min(2).max(160),
+  geoTarget: z.enum(["GLOBAL", "US", "UK", "IN", "AU", "EU"]).default("GLOBAL"),
+});
+
+const bulkCreateSchema = z.object({
+  action: z.literal("bulk_briefs"),
+  projectId: z.coerce.number().int().positive(),
+  rawLines: z.string().trim().min(2).max(12000),
+  requirements: requirementsSchema,
 });
 
 const patchContentSchema = z.object({
@@ -27,10 +69,15 @@ const patchContentSchema = z.object({
   stage: z.enum(["brief", "writing", "review", "qa", "published"]).optional(),
   wordCount: z.coerce.number().int().min(100).max(20000).optional(),
   docUrl: z.string().trim().max(500).nullable().optional(),
-  bodyText: z.string().max(40000).nullable().optional(),
+  bodyText: z.string().max(80000).nullable().optional(),
   liveUrl: z.string().trim().max(500).nullable().optional(),
   reviewNote: z.string().trim().max(400).nullable().optional(),
+  requirements: requirementsSchema,
+  seoBundle: z.record(z.string(), z.unknown()).optional(),
+  customChecklist: z.record(z.string(), z.boolean()).optional(),
   checkLive: z.boolean().optional(),
+  humanize: z.boolean().optional(),
+  signOffReview: z.boolean().optional(),
 });
 
 function inspectOnPageHtml(html: string, status: number) {
@@ -62,13 +109,20 @@ export async function GET(request: Request) {
   if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
     allowedIds = await getAssignedProjectIdsForUser(auth.user.id);
     if (allowedIds.length === 0) {
-      return NextResponse.json({ items: [], projects: [] });
+      return NextResponse.json({ items: [], projects: [], usersMap: {} });
     }
   }
 
   const projectRows = await (allowedIds
-    ? db.select({ id: projects.id, name: projects.name, domain: projects.domain }).from(projects).where(inArray(projects.id, allowedIds)).orderBy(asc(projects.name))
-    : db.select({ id: projects.id, name: projects.name, domain: projects.domain }).from(projects).orderBy(asc(projects.name)));
+    ? db
+        .select({ id: projects.id, name: projects.name, domain: projects.domain })
+        .from(projects)
+        .where(inArray(projects.id, allowedIds))
+        .orderBy(asc(projects.name))
+    : db
+        .select({ id: projects.id, name: projects.name, domain: projects.domain })
+        .from(projects)
+        .orderBy(asc(projects.name)));
 
   const conds = [];
   if (allowedIds) conds.push(inArray(contentItems.projectId, allowedIds));
@@ -76,20 +130,25 @@ export async function GET(request: Request) {
     conds.push(eq(contentItems.projectId, projectIdParam));
   }
 
-  const items = await db
-    .select()
-    .from(contentItems)
-    .where(conds.length > 0 ? and(...conds) : undefined)
-    .orderBy(desc(contentItems.updatedAt));
+  const [items, userRows] = await Promise.all([
+    db
+      .select()
+      .from(contentItems)
+      .where(conds.length > 0 ? and(...conds) : undefined)
+      .orderBy(desc(contentItems.updatedAt)),
+    db.select({ id: users.id, displayName: users.displayName }).from(users),
+  ]);
 
-  return NextResponse.json({ items, projects: projectRows });
+  const userNameMap = Object.fromEntries(userRows.map((u) => [u.id, u.displayName]));
+
+  return NextResponse.json({ items, projects: projectRows, userNameMap });
 }
 
 export async function POST(request: Request) {
   const auth = await requireModuleApi("canViewContent");
   if (auth.error) return auth.error;
 
-  const rl = consumeRateLimit(`content-post:${auth.user.id}`, 30, 60_000);
+  const rl = consumeRateLimit(`content-post:${auth.user.id}`, 40, 60_000);
   if (!rl.allowed) return rateLimitResponse(rl);
 
   await ensureModulesReady();
@@ -99,6 +158,76 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  }
+
+  const rawAction =
+    typeof body === "object" && body !== null
+      ? (body as { action?: string }).action
+      : undefined;
+
+  if (rawAction === "discover_topics") {
+    const dp = discoverSchema.safeParse(body);
+    if (!dp.success) {
+      return NextResponse.json({ error: "Enter valid seed keyword" }, { status: 400 });
+    }
+    const topics = await discoverFreeKeywordTopics({
+      seedQuery: dp.data.seedQuery,
+      geoTarget: dp.data.geoTarget,
+      maxResults: 20,
+    });
+    return NextResponse.json({ topics });
+  }
+
+  if (rawAction === "bulk_briefs") {
+    const bp = bulkCreateSchema.safeParse(body);
+    if (!bp.success) {
+      return NextResponse.json({ error: "Invalid bulk keywords" }, { status: 400 });
+    }
+    if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
+      const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+      if (!assigned.includes(bp.data.projectId)) {
+        return NextResponse.json({ error: "Forbidden project" }, { status: 403 });
+      }
+    }
+    const reqObj = normalizeContentRequirements(
+      (bp.data.requirements as Record<string, unknown>) ?? {}
+    );
+    const lines = bp.data.rawLines
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+
+    const rowsToInsert = lines.map((line) => {
+      const parts = line.split(/[,\t|]/).map((s) => s.trim());
+      const kw = (parts[0] || "").slice(0, 200);
+      const title =
+        (parts[1] || kw.replace(/\b\w/g, (c) => c.toUpperCase())).slice(0, 240);
+      const bundle = {
+        authorName: auth.user.displayName,
+        auditReport: auditContentAgainstChecklist({
+          title,
+          targetKeyword: kw,
+          bodyText: "",
+          requirements: reqObj,
+          bundle: { authorName: auth.user.displayName },
+          customChecklist: {},
+        }),
+      };
+      return {
+        projectId: bp.data.projectId,
+        authorUserId: auth.user.id,
+        title,
+        targetKeyword: kw,
+        stage: "brief",
+        wordCount: reqObj.wordFloor,
+        requirementsJson: reqObj as unknown as Record<string, unknown>,
+        seoBundleJson: bundle as unknown as Record<string, unknown>,
+      };
+    });
+
+    const created = await db.insert(contentItems).values(rowsToInsert).returning();
+    return NextResponse.json({ items: created }, { status: 201 });
   }
 
   const parsed = createContentSchema.safeParse(body);
@@ -114,6 +243,21 @@ export async function POST(request: Request) {
     }
   }
 
+  const reqObj = normalizeContentRequirements(
+    (d.requirements as Record<string, unknown>) ?? { wordFloor: d.wordCount }
+  );
+  const initialBundle = {
+    authorName: auth.user.displayName,
+    auditReport: auditContentAgainstChecklist({
+      title: d.title,
+      targetKeyword: d.targetKeyword,
+      bodyText: d.bodyText ?? "",
+      requirements: reqObj,
+      bundle: { authorName: auth.user.displayName },
+      customChecklist: {},
+    }),
+  };
+
   const [created] = await db
     .insert(contentItems)
     .values({
@@ -122,9 +266,11 @@ export async function POST(request: Request) {
       title: d.title,
       targetKeyword: d.targetKeyword,
       stage: "brief",
-      wordCount: d.wordCount,
+      wordCount: d.wordCount || reqObj.wordFloor,
       docUrl: d.docUrl?.trim() || null,
       bodyText: d.bodyText ?? null,
+      requirementsJson: reqObj as unknown as Record<string, unknown>,
+      seoBundleJson: initialBundle as unknown as Record<string, unknown>,
     })
     .returning();
 
@@ -135,7 +281,7 @@ export async function PATCH(request: Request) {
   const auth = await requireModuleApi("canViewContent");
   if (auth.error) return auth.error;
 
-  const rl = consumeRateLimit(`content-patch:${auth.user.id}`, 40, 60_000);
+  const rl = consumeRateLimit(`content-patch:${auth.user.id}`, 60, 60_000);
   if (!rl.allowed) return rateLimitResponse(rl);
 
   await ensureModulesReady();
@@ -183,6 +329,70 @@ export async function PATCH(request: Request) {
     }
   }
 
+  const nextTitle = d.title ?? existing.title;
+  const nextKeyword = d.targetKeyword ?? existing.targetKeyword;
+  const nextReqs = d.requirements
+    ? normalizeContentRequirements({
+        ...(existing.requirementsJson ?? {}),
+        ...d.requirements,
+      })
+    : normalizeContentRequirements(existing.requirementsJson);
+
+  let nextBody = d.bodyText !== undefined ? d.bodyText : existing.bodyText;
+  let nextBundle = normalizeSeoBundle(
+    d.seoBundle
+      ? { ...(existing.seoBundleJson ?? {}), ...d.seoBundle }
+      : existing.seoBundleJson
+  );
+  if (!nextBundle.authorName) {
+    nextBundle.authorName = auth.user.displayName;
+  }
+
+  if (d.humanize) {
+    if (nextBody) nextBody = humanizeContentMarkdown(nextBody);
+    if (nextBundle.metaTitle) nextBundle.metaTitle = humanizePlainText(nextBundle.metaTitle);
+    if (nextBundle.metaDesc) nextBundle.metaDesc = humanizePlainText(nextBundle.metaDesc);
+    if (nextBundle.tldrAnswer) nextBundle.tldrAnswer = humanizePlainText(nextBundle.tldrAnswer);
+    if (nextBundle.faqs?.length) {
+      nextBundle.faqs = nextBundle.faqs.map((f) => ({
+        question: humanizePlainText(f.question),
+        answer: humanizePlainText(f.answer),
+      }));
+    }
+  }
+
+  let nextReviewerId = existing.reviewerUserId;
+  if (d.signOffReview) {
+    nextReviewerId = auth.user.id;
+    nextBundle.reviewerName = auth.user.displayName;
+    nextBundle.reviewedAt = new Date().toISOString();
+  }
+
+  if (nextReqs.includeSchema) {
+    nextBundle.jsonLd = buildContentJsonLd({
+      title: nextTitle,
+      metaDesc: nextBundle.metaDesc,
+      canonicalUrl: nextLiveUrl || undefined,
+      authorName: nextBundle.authorName,
+      faqs: nextBundle.faqs,
+    });
+  }
+
+  const nextCustomChecklist = d.customChecklist ?? existing.customChecklist ?? {};
+  nextBundle = {
+    ...nextBundle,
+    auditReport: auditContentAgainstChecklist({
+      title: nextTitle,
+      targetKeyword: nextKeyword,
+      bodyText: nextBody,
+      liveUrl: nextLiveUrl,
+      seoCheck: nextSeoCheck,
+      requirements: nextReqs,
+      bundle: nextBundle,
+      customChecklist: nextCustomChecklist,
+    }),
+  };
+
   const nextStage = d.stage ?? existing.stage;
   if (nextStage === "published" && nextLiveUrl) {
     const [proj] = await db
@@ -200,7 +410,7 @@ export async function PATCH(request: Request) {
             url: nextLiveUrl,
             normalizedUrl: resolved.normalizedUrl,
             urlHash: resolved.hash,
-            label: (d.title ?? existing.title).slice(0, 160),
+            label: nextTitle.slice(0, 160),
             createdBy: auth.user.id,
           })
           .onConflictDoNothing();
@@ -210,23 +420,31 @@ export async function PATCH(request: Request) {
     }
   }
 
+  const computedWc =
+    nextBody && nextBody.trim().length > 0
+      ? Math.max(100, nextBody.trim().split(/\s+/).length)
+      : d.wordCount ?? existing.wordCount;
+
   const [updated] = await db
     .update(contentItems)
     .set({
-      title: d.title ?? existing.title,
-      targetKeyword: d.targetKeyword ?? existing.targetKeyword,
+      title: nextTitle,
+      targetKeyword: nextKeyword,
       stage: nextStage,
-      wordCount: d.wordCount ?? existing.wordCount,
+      wordCount: computedWc,
       docUrl: d.docUrl !== undefined ? d.docUrl?.trim() || null : existing.docUrl,
-      bodyText: d.bodyText !== undefined ? d.bodyText : existing.bodyText,
+      bodyText: nextBody,
       liveUrl: nextLiveUrl,
       seoCheck: nextSeoCheck,
+      requirementsJson: nextReqs as unknown as Record<string, unknown>,
+      seoBundleJson: nextBundle as unknown as Record<string, unknown>,
+      customChecklist: nextCustomChecklist,
       reviewNote:
         d.reviewNote !== undefined ? d.reviewNote?.trim() || null : existing.reviewNote,
       reviewerUserId:
         d.stage === "published" || d.stage === "qa"
           ? auth.user.id
-          : existing.reviewerUserId,
+          : nextReviewerId,
       updatedAt: new Date(),
     })
     .where(eq(contentItems.id, d.id))
@@ -245,13 +463,22 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
   }
 
-  const [deleted] = await db
-    .delete(contentItems)
+  const [existing] = await db
+    .select({ id: contentItems.id, projectId: contentItems.projectId })
+    .from(contentItems)
     .where(eq(contentItems.id, id))
-    .returning({ id: contentItems.id });
-
-  if (!deleted) {
+    .limit(1);
+  if (!existing) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  return NextResponse.json({ deletedId: deleted.id });
+
+  if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
+    const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+    if (!assigned.includes(existing.projectId)) {
+      return NextResponse.json({ error: "Forbidden project" }, { status: 403 });
+    }
+  }
+
+  await db.delete(contentItems).where(eq(contentItems.id, id));
+  return NextResponse.json({ deletedId: id });
 }

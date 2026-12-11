@@ -10,7 +10,8 @@ import {
   projects,
   targetLinks,
 } from "@/db/schema";
-import { requireAdmin, requireAuth } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
+import { requireModuleApi } from "@/lib/module-guard";
 import { getTodayDateString, isTodayOrFuture, parseDateParts } from "@/lib/dates";
 import { enrichDomainMetadata } from "@/lib/site-meta";
 import { normalizeAndHashUrl } from "@/lib/url";
@@ -32,7 +33,7 @@ export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAuth();
+  const auth = await requireModuleApi("canViewBacklinks");
   if (auth.error) return auth.error;
 
   const { id: rawId } = await context.params;

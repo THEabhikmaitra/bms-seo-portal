@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  compareRankAgainstNext,
   computeChannelRollups,
   computeNextRankTransition,
+  escapeCsvCell,
   isValidChannelEngine,
+  isValidCheckDate,
+  normalizeRankingChannels,
+  sortCheckDatesDesc,
 } from "./ranking-channels";
 
 test("isValidChannelEngine validates engines per channel", () => {
@@ -47,4 +52,24 @@ test("computeNextRankTransition preserves previousPos and updates bestPos", () =
     bestPos: 4,
     cited: true,
   });
+});
+
+test("compareRankAgainstNext compares date rank against next older column", () => {
+  assert.deepEqual(compareRankAgainstNext(3, 7), { status: "improved", delta: 4 });
+  assert.deepEqual(compareRankAgainstNext(9, 4), { status: "declined", delta: 5 });
+  assert.deepEqual(compareRankAgainstNext(5, 5), { status: "same", delta: 0 });
+  assert.deepEqual(compareRankAgainstNext(5, null), { status: "na", delta: null });
+  assert.deepEqual(compareRankAgainstNext(null, 5), { status: "na", delta: null });
+});
+
+test("normalizeRankingChannels, sortCheckDatesDesc, and escapeCsvCell work cleanly", () => {
+  assert.deepEqual(normalizeRankingChannels(["geo", "map", "invalid", "map"]), ["map", "geo"]);
+  assert.deepEqual(normalizeRankingChannels([]), ["seo"]);
+  assert.equal(isValidCheckDate("2026-12-10"), true);
+  assert.equal(isValidCheckDate("2026-02-30"), false);
+  assert.deepEqual(sortCheckDatesDesc(["2026-12-01", "2026-12-10", "bad", "2026-12-01"]), [
+    "2026-12-10",
+    "2026-12-01",
+  ]);
+  assert.equal(escapeCsvCell("=CMD()"), "\"'=CMD()\"");
 });

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { backlinks, projects, targetLinks } from "@/db/schema";
-import { requireAuth } from "@/lib/auth";
+import { requireModuleApi } from "@/lib/module-guard";
 import { BacklinkFilterParams, buildBacklinkConditions } from "@/lib/backlinks-query";
 import {
   addDays,
@@ -19,7 +19,7 @@ function parseIntOrNull(val: string | null): number | null {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireAuth();
+  const auth = await requireModuleApi("canViewBacklinks");
   if (auth.error) return auth.error;
 
   const { searchParams } = new URL(request.url);

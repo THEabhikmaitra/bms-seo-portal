@@ -894,6 +894,19 @@ export function BacklinksTable({
                         <Edit3 className="h-3 w-3" aria-hidden="true" />
                       </button>
 
+                      {(r.qaStatus === "lost" ||
+                        r.qaStatus === "broken" ||
+                        r.qaStatus === "link_missing" ||
+                        (r.httpStatus !== null && r.httpStatus >= 400)) && (
+                        <a
+                          href={`/outreach?domain=${encodeURIComponent(r.backlinkDomain)}`}
+                          title="Open Outreach to recover or replace dead link"
+                          className="inline-flex h-6 items-center rounded border border-rose-200 bg-rose-50 px-1.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                        >
+                          Fix
+                        </a>
+                      )}
+
                       {user.role === "admin" && (
                         <button
                           type="button"

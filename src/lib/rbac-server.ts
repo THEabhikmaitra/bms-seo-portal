@@ -9,7 +9,7 @@ import {
 } from "./rbac";
 
 const globalRbac = globalThis as unknown as {
-  bmsRbacSchemaReady?: boolean;
+  bmsRbacSchemaV2Ready?: boolean;
 };
 
 const RBAC_MIGRATION_SQL = `
@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS permission_groups (
   allowed_cidrs TEXT,
   auto_revoke_on_scrape BOOLEAN NOT NULL DEFAULT FALSE,
   can_view_manage BOOLEAN NOT NULL DEFAULT TRUE,
+  can_view_backlinks BOOLEAN NOT NULL DEFAULT TRUE,
   can_view_content BOOLEAN NOT NULL DEFAULT TRUE,
   can_view_project_secrets BOOLEAN NOT NULL DEFAULT FALSE,
   can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE,
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS permission_groups (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_manage BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_backlinks BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_content BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_project_secrets BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE permission_groups ADD COLUMN IF NOT EXISTS can_view_outreach BOOLEAN NOT NULL DEFAULT FALSE;
@@ -70,10 +72,10 @@ CREATE INDEX IF NOT EXISTS idx_data_audit_logs_user_time ON data_audit_logs (use
 `;
 
 export async function ensureRbacReady(): Promise<void> {
-  if (globalRbac.bmsRbacSchemaReady) return;
+  if (globalRbac.bmsRbacSchemaV2Ready) return;
   await pool.query(RBAC_MIGRATION_SQL);
   await ensureSeeded();
-  globalRbac.bmsRbacSchemaReady = true;
+  globalRbac.bmsRbacSchemaV2Ready = true;
 }
 
 export interface UserSecurityContext {
@@ -151,6 +153,7 @@ export async function getUserSecurityContext(
         allowedCidrs: groupRow.allowedCidrs,
         autoRevokeOnScrape: groupRow.autoRevokeOnScrape,
         canViewManage: groupRow.canViewManage,
+        canViewBacklinks: groupRow.canViewBacklinks,
         canViewContent: groupRow.canViewContent,
         canViewProjectSecrets: groupRow.canViewProjectSecrets,
         canViewOutreach: groupRow.canViewOutreach,

@@ -13,6 +13,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import { computeQuotaMeter } from "@/lib/agency-workflows";
 import { ModuleHeader } from "./ModuleHeader";
 
 export interface OverviewSiteRow {
@@ -24,6 +25,9 @@ export interface OverviewSiteRow {
   tier: string;
   country: string;
   niche: string;
+  monthlyLinksQuota?: number;
+  monthlyArticlesQuota?: number;
+  status?: "active" | "paused" | "archived";
   leadName: string;
   reportToken: string | null;
   linksToday: number;
@@ -80,6 +84,8 @@ export function OverviewWorkspace({
     let kwDrops = 0;
     let contentPending = 0;
     let needsActionCount = 0;
+    let behindQuota = 0;
+    let pausedCount = 0;
     for (const s of sites) {
       linksToday += s.linksToday;
       linksMonth += s.linksMonth;
@@ -87,6 +93,9 @@ export function OverviewWorkspace({
       kwDrops += s.kwDrops;
       contentPending += s.contentPending;
       if (s.needsAction) needsActionCount += 1;
+      const qm = computeQuotaMeter(s.linksMonth, s.monthlyLinksQuota ?? 20);
+      if (qm.tone === "red" && s.status !== "archived") behindQuota += 1;
+      if (s.status === "paused") pausedCount += 1;
     }
     return {
       totalSites: sites.length,
@@ -96,6 +105,8 @@ export function OverviewWorkspace({
       kwDrops,
       contentPending,
       needsActionCount,
+      behindQuota,
+      pausedCount,
     };
   }, [sites]);
 
@@ -180,6 +191,43 @@ export function OverviewWorkspace({
             </div>
           </div>
         </section>
+
+        {/* Action Queue Strip */}
+        {(totals.brokenLinks > 0 || totals.kwDrops > 0 || totals.behindQuota > 0 || totals.pausedCount > 0) && (
+          <section className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs">
+            <span className="font-bold text-amber-900">Today&apos;s Queue:</span>
+            {totals.brokenLinks > 0 && (
+              <Link
+                href="/backlinks?qaStatus=alerts"
+                className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50"
+              >
+                {totals.brokenLinks} Broken Links → Fix
+              </Link>
+            )}
+            {totals.kwDrops > 0 && (
+              <Link
+                href="/rankings"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-50"
+              >
+                {totals.kwDrops} Rank Drops → Boost
+              </Link>
+            )}
+            {totals.behindQuota > 0 && (
+              <button
+                type="button"
+                onClick={() => setFilter("idle")}
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {totals.behindQuota} Sites Below Quota
+              </button>
+            )}
+            {totals.pausedCount > 0 && (
+              <span className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                {totals.pausedCount} Paused
+              </span>
+            )}
+          </section>
+        )}
 
         {/* Controls */}
         <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
@@ -357,15 +405,39 @@ export function OverviewWorkspace({
                     </td>
                     <td className="px-3 py-2 text-slate-700">{s.leadName}</td>
                     <td className="px-3 py-2 tabular-nums">
-                      <span className="font-semibold text-slate-900">
-                        {s.linksMonth}
-                      </span>
-                      <span className="text-slate-400"> / {s.linksTotal}</span>
-                      {s.brokenLinks > 0 && (
-                        <span className="ml-1.5 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
-                          {s.brokenLinks} broken
-                        </span>
-                      )}
+                      {(() => {
+                        const qm = computeQuotaMeter(s.linksMonth, s.monthlyLinksQuota ?? 20);
+                        return (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1">
+                              <span className="font-semibold text-slate-900">
+                                {s.linksMonth}/{s.monthlyLinksQuota ?? 20}
+                              </span>
+                              <span className="text-[10px] text-slate-400">({s.linksTotal} tot)</span>
+                              {s.brokenLinks > 0 && (
+                                <Link
+                                  href={`/backlinks?projectId=${s.id}&qaStatus=alerts`}
+                                  className="ml-1 rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
+                                >
+                                  {s.brokenLinks} broken
+                                </Link>
+                              )}
+                            </div>
+                            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full rounded-full ${
+                                  qm.tone === "green"
+                                    ? "bg-emerald-500"
+                                    : qm.tone === "amber"
+                                    ? "bg-amber-500"
+                                    : "bg-rose-500"
+                                }`}
+                                style={{ width: `${qm.pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-3 py-2 tabular-nums">
                       <span className="font-semibold text-slate-900">
@@ -418,8 +490,8 @@ export function OverviewWorkspace({
                           <FileText className="h-3 w-3" aria-hidden="true" />
                         </Link>
                         <Link
-                          href="/backlinks"
-                          title="Backlinks"
+                          href={`/backlinks?projectId=${s.id}`}
+                          title="Backlinks for this site"
                           className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                         >
                           <Link2 className="h-3 w-3" aria-hidden="true" />

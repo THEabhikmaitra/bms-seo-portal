@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   ClipboardPaste,
   FileUp,
@@ -10,6 +11,7 @@ import {
   Loader2,
   Plus,
   Target,
+  Zap,
 } from "lucide-react";
 import { inferBacklinkTypeIds } from "@/lib/backlink-type-infer";
 import { readClipboardText, shouldAutoFocusInput } from "@/lib/clipboard";
@@ -348,6 +350,23 @@ export function QuickAddBar({
     return () => window.removeEventListener(VOICE_ACTION_EVENT, onVoiceAction);
   }, []);
 
+  const typedDomainCooldown = useMemo(() => {
+    const raw = publishedUrl.trim();
+    if (!raw || !projectId || !meta.domainCooldowns?.length) return null;
+    try {
+      const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+      const host = new URL(normalized).hostname.toLowerCase().replace(/^www\./, "");
+      if (!host) return null;
+      return meta.domainCooldowns.some(
+        (c) => c.projectId === projectId && c.domain === host
+      )
+        ? host
+        : null;
+    } catch {
+      return null;
+    }
+  }, [publishedUrl, projectId, meta.domainCooldowns]);
+
   const formEl = (
     <form
       onSubmit={handleSubmit}
@@ -382,6 +401,22 @@ export function QuickAddBar({
           }}
         />
       </div>
+
+      {meta.nextQuotaProjectId && meta.nextQuotaProjectId !== projectId && (
+        <button
+          type="button"
+          onClick={() => {
+            const next = meta.nextQuotaProjectId!;
+            setProjectId(next);
+            writeCookie(COOKIE_PROJECT, String(next));
+          }}
+          title="Jump to project most behind monthly link quota"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 text-[10px] font-bold text-amber-800 hover:bg-amber-100"
+        >
+          <Zap className="h-3 w-3" aria-hidden="true" />
+          Need
+        </button>
+      )}
 
       <div className="w-[130px] shrink-0" title="Backlink Types (type to search, Enter toggle, saved in cookie)">
         <MultiTypePicker
@@ -442,8 +477,21 @@ export function QuickAddBar({
           value={publishedUrl}
           onChange={(e) => handleUrlChange(e.target.value)}
           placeholder="https://site.com/post"
-          className="h-7 w-full rounded-md border border-slate-300 bg-white pl-7 pr-7 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+          className={`h-7 w-full rounded-md border bg-white pl-7 text-xs text-slate-900 focus:outline-none ${
+            typedDomainCooldown
+              ? "border-amber-400 pr-20 focus:border-amber-600"
+              : "border-slate-300 pr-7 focus:border-blue-600"
+          }`}
         />
+        {typedDomainCooldown && (
+          <span
+            title={`${typedDomainCooldown} already built link for this project in last 90 days`}
+            className="pointer-events-none absolute right-7 top-1 inline-flex items-center gap-0.5 rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold text-amber-800"
+          >
+            <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
+            90d
+          </span>
+        )}
         <button
           type="button"
           title="Paste URL from clipboard"

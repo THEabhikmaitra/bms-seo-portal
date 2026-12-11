@@ -39,6 +39,7 @@ interface FooterModuleItem {
   permKey?: keyof Pick<
     EmployeePermissions,
     | "canViewManage"
+    | "canViewBacklinks"
     | "canViewContent"
     | "canViewOutreach"
     | "canViewAgent"
@@ -94,6 +95,7 @@ const FOOTER_MODULES: FooterModuleItem[] = [
     href: "/backlinks",
     icon: Link2,
     matchPaths: ["/backlinks", "/ranking", "/admin"],
+    permKey: "canViewBacklinks",
   },
   {
     key: "outreach",
@@ -202,6 +204,7 @@ export function PortalFooter({
           mod.key === "teams" ||
           mod.key === "rankings" ||
           mod.key === "content" ||
+          mod.key === "backlinks" ||
           mod.key === "account"
         );
       }

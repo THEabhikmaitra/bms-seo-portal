@@ -36,6 +36,7 @@ test("resolveEffectivePermissions grants full access to admin and merges group +
   assert.equal(empPerms.historyDaysLimit, 7);
   assert.equal(empPerms.canViewOutreach, true);
   assert.equal(empPerms.canViewManage, true);
+  assert.equal(empPerms.canViewBacklinks, true);
   assert.equal(empPerms.canViewContent, true);
   assert.equal(empPerms.canViewProjectSecrets, false);
   assert.equal(empPerms.canViewAgent, false);

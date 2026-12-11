@@ -62,6 +62,8 @@ export function AgentWorkspace({
   const [activeTask, setActiveTask] = useState("citation");
   const [riskThreshold, setRiskThreshold] = useState(initialWorkers[0]?.riskThreshold ?? 92);
   const [running, setRunning] = useState(false);
+  const [quickUrl, setQuickUrl] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function toggleNode(node: AgentWorkerRow) {
     const res = await fetch("/api/modules/agent", {
@@ -116,6 +118,52 @@ export function AgentWorkspace({
     }
   }
 
+  async function pauseOrResumeAll(enable: boolean) {
+    const res = await fetch("/api/modules/agent", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: enable }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { workers: AgentWorkerRow[] };
+      setNodes(data.workers);
+      setNotice(enable ? "Resumed all" : "Paused all");
+    }
+  }
+
+  async function logCreatedBacklink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!quickUrl.trim() || running) return;
+    setRunning(true);
+    setNotice(null);
+    try {
+      const pb = TASKS.find((p) => p.id === activeTask)?.title ?? "Agent Sync";
+      const res = await fetch("/api/modules/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "log_backlink",
+          publishedUrl: quickUrl.trim(),
+          playbook: pb,
+        }),
+      });
+      const data = (await res.json()) as {
+        logs?: AgentLogRow[];
+        duplicate?: boolean;
+        error?: string;
+      };
+      if (res.ok && data.logs) {
+        setLogs(data.logs);
+        setQuickUrl("");
+        setNotice(data.duplicate ? "Already in Backlinks" : "Synced to Backlinks");
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setRunning(false);
+    }
+  }
+
   return (
     <div className="flex min-h-full flex-col bg-slate-50">
       <ModuleHeader
@@ -123,18 +171,46 @@ export function AgentWorkspace({
         moduleName="Agent"
         badgeClassName="border-emerald-200 bg-emerald-50 text-emerald-800"
         rightSlot={
-          <button
-            type="button"
-            onClick={() => void toggleZeroHitl()}
-            className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors ${
-              zeroHitl
-                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                : "border-amber-200 bg-amber-50 text-amber-800"
-            }`}
-          >
-            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{zeroHitl ? "Auto Mode" : "Review Mode"}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            {notice && (
+              <span className="rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+                {notice}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void pauseOrResumeAll(!nodes.some((n) => n.enabled))}
+              className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] font-semibold ${
+                nodes.some((n) => n.enabled)
+                  ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+              }`}
+            >
+              {nodes.some((n) => n.enabled) ? (
+                <>
+                  <Pause className="h-3 w-3" aria-hidden="true" />
+                  <span>Pause All</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3 w-3" aria-hidden="true" />
+                  <span>Resume All</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleZeroHitl()}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-semibold transition-colors ${
+                zeroHitl
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  : "border-amber-200 bg-amber-50 text-amber-800"
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{zeroHitl ? "Auto Mode" : "Review Mode"}</span>
+            </button>
+          </div>
         }
       />
 
@@ -277,6 +353,22 @@ export function AgentWorkspace({
                 )}
                 {running ? "Running..." : "Run Now"}
               </button>
+
+              <form onSubmit={logCreatedBacklink} className="mt-2.5 flex items-center gap-1.5 border-t border-slate-100 pt-2.5">
+                <input
+                  value={quickUrl}
+                  onChange={(e) => setQuickUrl(e.target.value)}
+                  placeholder="Sync created backlink URL..."
+                  className="h-7.5 min-w-0 flex-1 rounded-md border border-slate-200 px-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={running || !quickUrl.trim()}
+                  className="h-7.5 shrink-0 rounded-md bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                >
+                  Sync Link
+                </button>
+              </form>
             </section>
           </div>
 

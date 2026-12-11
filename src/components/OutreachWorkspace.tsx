@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   Clock,
   Inbox,
+  Link2,
   Loader2,
   Mail,
   MailCheck,
@@ -18,6 +19,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import { fillOutreachTemplate, OUTREACH_TEMPLATES } from "@/lib/agency-workflows";
 import { ModuleHeader } from "./ModuleHeader";
 import {
   OutreachMailboxesModal,
@@ -93,9 +95,20 @@ export function OutreachWorkspace({
   const [replyText, setReplyText] = useState("");
   const [newDomain, setNewDomain] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [livePostUrl, setLivePostUrl] = useState("");
   const [showAdd, setShowAdd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const dom = sp.get("domain");
+    if (dom) {
+      setSearch(dom);
+      setNewDomain(dom);
+      setStageFilter("all");
+    }
+  }, []);
 
   const canSendLive = mailboxes.some((m) => m.status === "connected") || smtpConfigured;
 
@@ -244,6 +257,69 @@ export function OutreachWorkspace({
     });
   }
 
+  async function batchApproveHighConfidence() {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/outreach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "batch_approve", minConfidence: 90 }),
+      });
+      const data = (await res.json()) as {
+        approvedCount?: number;
+        updatedIds?: number[];
+        error?: string;
+      };
+      if (res.ok && data.updatedIds) {
+        const idSet = new Set(data.updatedIds);
+        setProspects((prev) =>
+          prev.map((p) => (idSet.has(p.id) ? { ...p, stage: "queued" } : p))
+        );
+        setNotice(`Approved ${data.approvedCount ?? 0}`);
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function logLiveBacklink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!active || !livePostUrl.trim() || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/outreach", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "log_backlink",
+          prospectId: active.id,
+          publishedUrl: livePostUrl.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        prospect?: OutreachProspectRow;
+        duplicate?: boolean;
+        error?: string;
+      };
+      if (res.ok && data.prospect) {
+        setProspects((prev) =>
+          prev.map((p) => (p.id === data.prospect!.id ? data.prospect! : p))
+        );
+        setLivePostUrl("");
+        setNotice(data.duplicate ? "Already in Backlinks" : "Logged to Backlinks");
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleAddProspect(e: React.FormEvent) {
     e.preventDefault();
     if (!newDomain.trim() || !newEmail.trim() || busy) return;
@@ -329,6 +405,18 @@ export function OutreachWorkspace({
               >
                 <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{activeAuto ? "Auto +3d" : "HITL"}</span>
+              </button>
+            )}
+            {prospects.some((p) => p.stage === "hitl_review" && p.aiConfidence >= 90) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void batchApproveHighConfidence()}
+                title="Approve all drafts with >=90% confidence"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Approve &gt;=90%</span>
               </button>
             )}
             <button
@@ -581,6 +669,29 @@ export function OutreachWorkspace({
                 </div>
 
                 <div className="flex flex-1 flex-col gap-2.5 p-3">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {OUTREACH_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          const filled = fillOutreachTemplate(tpl.id, {
+                            domain: active.domain,
+                            contactName: active.contactName,
+                            targetUrl: active.targetUrl,
+                            anchorText: active.anchorText,
+                          });
+                          updateLocalDraft({
+                            subject: filled.subject,
+                            draftBody: filled.body,
+                          });
+                        }}
+                        className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:border-amber-300 hover:bg-amber-50"
+                      >
+                        {tpl.label}
+                      </button>
+                    ))}
+                  </div>
                   <input
                     aria-label="Subject"
                     value={active.subject}
@@ -635,6 +746,26 @@ export function OutreachWorkspace({
                       <span>Save</span>
                     </button>
                   </div>
+
+                  <form
+                    onSubmit={logLiveBacklink}
+                    className="mt-1 flex items-center gap-1.5 border-t border-slate-100 pt-2"
+                  >
+                    <Link2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden="true" />
+                    <input
+                      value={livePostUrl}
+                      onChange={(e) => setLivePostUrl(e.target.value)}
+                      placeholder={`https://${active.domain}/post-url`}
+                      className="h-7 min-w-0 flex-1 rounded-md border border-slate-200 px-2 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy || !livePostUrl.trim()}
+                      className="h-7 shrink-0 rounded-md bg-emerald-600 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                    >
+                      Log Backlink
+                    </button>
+                  </form>
                 </div>
               </>
             )}

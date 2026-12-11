@@ -58,6 +58,8 @@ export function MarketWorkspace({
   const [newDomain, setNewDomain] = useState("");
   const [newCategory, setNewCategory] = useState("SaaS");
   const [newPrice, setNewPrice] = useState("220");
+  const [orderUrlMap, setOrderUrlMap] = useState<Record<number, string>>({});
+  const [verifyingId, setVerifyingId] = useState<number | null>(null);
 
   const listings = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -128,6 +130,39 @@ export function MarketWorkspace({
       setOrders((prev) =>
         prev.map((o) => (o.id === data.order.id ? data.order : o))
       );
+    }
+  }
+
+  async function verifyAndLogOrder(ord: MarketOrderRow) {
+    const pubUrl = orderUrlMap[ord.id]?.trim();
+    if (!pubUrl || verifyingId !== null) return;
+    setVerifyingId(ord.id);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/market", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: ord.id,
+          action: "verify_and_log",
+          publishedUrl: pubUrl,
+        }),
+      });
+      const data = (await res.json()) as {
+        order?: MarketOrderRow;
+        duplicate?: boolean;
+        error?: string;
+      };
+      if (res.ok && data.order) {
+        setOrders((prev) =>
+          prev.map((o) => (o.id === data.order!.id ? data.order! : o))
+        );
+        setNotice(data.duplicate ? "QA Verified (in Backlinks)" : "QA Verified & Logged!");
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setVerifyingId(null);
     }
   }
 
@@ -408,14 +443,20 @@ export function MarketWorkspace({
                     <span className="font-bold text-slate-900">{ord.domain}</span>
                     <span className="text-[11px] text-slate-500">{ord.targetUrl}</span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold tabular-nums text-slate-800">
                       ${ord.priceUsd}
                     </span>
-                    <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                        ord.status === "QA Verified"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : "border-blue-200 bg-blue-50 text-blue-700"
+                      }`}
+                    >
                       {ord.status}
                     </span>
-                    {ord.status !== "Published" && (
+                    {ord.status !== "Published" && ord.status !== "QA Verified" && (
                       <button
                         type="button"
                         onClick={() => void advanceOrderStatus(ord)}
@@ -423,6 +464,29 @@ export function MarketWorkspace({
                       >
                         Next
                       </button>
+                    )}
+                    {ord.status === "Published" && (
+                      <div className="flex items-center gap-1">
+                        <input
+                          value={orderUrlMap[ord.id] ?? ""}
+                          onChange={(e) =>
+                            setOrderUrlMap((prev) => ({
+                              ...prev,
+                              [ord.id]: e.target.value,
+                            }))
+                          }
+                          placeholder={`https://${ord.domain}/post`}
+                          className="h-6 w-44 rounded border border-slate-200 px-2 text-[10px]"
+                        />
+                        <button
+                          type="button"
+                          disabled={verifyingId === ord.id || !(orderUrlMap[ord.id]?.trim())}
+                          onClick={() => void verifyAndLogOrder(ord)}
+                          className="rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-40"
+                        >
+                          {verifyingId === ord.id ? "Checking..." : "QA & Log"}
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

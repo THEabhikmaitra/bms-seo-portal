@@ -11,6 +11,7 @@ import {
   User,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import { computeTeamStandupStatus } from "@/lib/agency-workflows";
 import { ModuleHeader } from "./ModuleHeader";
 
 export interface TeamMemberRow {
@@ -51,13 +52,18 @@ export function TeamsWorkspace({
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<TeamFilter>("all");
   const [period, setPeriod] = useState<TeamPeriod>("today");
+  const [membersState, setMembersState] = useState<TeamMemberRow[]>(members);
   const [selectedId, setSelectedId] = useState<number>(members[0]?.id ?? 0);
+  const [targetEdit, setTargetEdit] = useState<string>(String(members[0]?.dailyTarget ?? 20));
+  const [reassignToId, setReassignToId] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const periodDays = workingDays[period];
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return members.filter((m) => {
+    return membersState.filter((m) => {
       const actual =
         period === "today"
           ? m.linksToday
@@ -85,34 +91,120 @@ export function TeamsWorkspace({
         )
       );
     });
-  }, [members, search, filter, period, periodDays]);
+  }, [membersState, search, filter, period, periodDays]);
 
   const selected = useMemo(
     () =>
       filtered.find((m) => m.id === selectedId) ??
-      members.find((m) => m.id === selectedId) ??
+      membersState.find((m) => m.id === selectedId) ??
       filtered[0] ??
       null,
-    [filtered, members, selectedId]
+    [filtered, membersState, selectedId]
   );
 
   const summary = useMemo(() => {
     let totalActual = 0;
     let totalTarget = 0;
     let leads = 0;
-    for (const m of members) {
-      totalActual +=
+    let green = 0;
+    let amber = 0;
+    let red = 0;
+    for (const m of membersState) {
+      const actual =
         period === "today"
           ? m.linksToday
           : period === "week"
           ? m.linksWeek
           : m.linksMonth;
-      totalTarget += m.dailyTarget * periodDays;
+      const target = m.dailyTarget * periodDays;
+      totalActual += actual;
+      totalTarget += target;
+      const tone = computeTeamStandupStatus(actual, target);
+      if (tone === "green") green += 1;
+      else if (tone === "amber") amber += 1;
+      else red += 1;
       if (m.leadingSitesCount > 0 || m.role === "admin") leads += 1;
     }
     const pct = totalTarget > 0 ? Math.round((totalActual / totalTarget) * 100) : 0;
-    return { count: members.length, leads, totalActual, totalTarget, pct };
-  }, [members, period, periodDays]);
+    return { count: membersState.length, leads, totalActual, totalTarget, pct, green, amber, red };
+  }, [membersState, period, periodDays]);
+
+  async function saveDailyTarget(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selected || !isAdmin || busy) return;
+    const val = Number(targetEdit);
+    if (!Number.isInteger(val) || val < 1 || val > 500) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/teams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_daily_target", userId: selected.id, dailyTarget: val }),
+      });
+      if (res.ok) {
+        setMembersState((prev) =>
+          prev.map((m) => (m.id === selected.id ? { ...m, dailyTarget: val } : m))
+        );
+        setNotice("Quota updated");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reassignAllProjects(projectId?: number) {
+    if (!selected || !isAdmin || !reassignToId || busy) return;
+    const toId = Number(reassignToId);
+    if (!Number.isInteger(toId) || toId === selected.id) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/teams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reassign_project",
+          fromUserId: selected.id,
+          toUserId: toId,
+          ...(projectId ? { projectId } : {}),
+        }),
+      });
+      if (res.ok) {
+        const dest = membersState.find((m) => m.id === toId);
+        const moved = projectId
+          ? selected.projects.filter((p) => p.id === projectId)
+          : selected.projects;
+        setMembersState((prev) =>
+          prev.map((m) => {
+            if (m.id === selected.id) {
+              const rem = projectId ? m.projects.filter((p) => p.id !== projectId) : [];
+              return {
+                ...m,
+                projects: rem,
+                assignedSitesCount: rem.length,
+                leadingSitesCount: rem.filter((p) => p.isLead).length,
+              };
+            }
+            if (m.id === toId) {
+              const existingIds = new Set(m.projects.map((p) => p.id));
+              const merged = [...m.projects, ...moved.filter((p) => !existingIds.has(p.id))];
+              return {
+                ...m,
+                projects: merged,
+                assignedSitesCount: merged.length,
+                leadingSitesCount: merged.filter((p) => p.isLead).length,
+              };
+            }
+            return m;
+          })
+        );
+        setNotice(`Transferred to ${dest?.displayName || "teammate"}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="flex min-h-full flex-col bg-slate-50">
@@ -121,7 +213,21 @@ export function TeamsWorkspace({
         moduleName="Teams"
         badgeClassName="border-sky-200 bg-sky-50 text-sky-700"
         rightSlot={
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {notice && (
+              <span className="rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+                {notice}
+              </span>
+            )}
+            <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold tabular-nums text-emerald-700">
+              ● {summary.green}
+            </span>
+            <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold tabular-nums text-amber-800">
+              ● {summary.amber}
+            </span>
+            <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold tabular-nums text-rose-700">
+              ● {summary.red}
+            </span>
             <span className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold tabular-nums text-slate-700">
               {summary.count} People · {summary.leads} Leads
             </span>
@@ -380,10 +486,30 @@ export function TeamsWorkspace({
                   <div className="text-[10px] font-semibold text-slate-500">
                     Daily Quota
                   </div>
-                  <div className="mt-0.5 flex items-center gap-1 text-sm font-bold tabular-nums text-slate-900">
-                    <Target className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                    {selected.dailyTarget}/d
-                  </div>
+                  {isAdmin ? (
+                    <form onSubmit={saveDailyTarget} className="mt-1 flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        value={targetEdit}
+                        onChange={(e) => setTargetEdit(e.target.value)}
+                        className="h-6 w-14 rounded border border-slate-200 bg-white px-1.5 text-xs font-bold tabular-nums"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="h-6 rounded bg-slate-900 px-2 text-[10px] font-semibold text-white"
+                      >
+                        Set
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="mt-0.5 flex items-center gap-1 text-sm font-bold tabular-nums text-slate-900">
+                      <Target className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      {selected.dailyTarget}/d
+                    </div>
+                  )}
                 </div>
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
                   <div className="text-[10px] font-semibold text-slate-500">
@@ -408,6 +534,33 @@ export function TeamsWorkspace({
                   <span>Assigned / Leading Sites</span>
                   <span className="tabular-nums">{selected.projects.length}</span>
                 </div>
+                {isAdmin && selected.projects.length > 0 && membersState.length > 1 && (
+                  <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-1.5">
+                    <select
+                      aria-label="Reassign work to"
+                      value={reassignToId}
+                      onChange={(e) => setReassignToId(e.target.value)}
+                      className="h-6.5 flex-1 rounded border border-slate-200 bg-white px-1.5 text-[11px]"
+                    >
+                      <option value="">Transfer to teammate...</option>
+                      {membersState
+                        .filter((m) => m.id !== selected.id)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.displayName} ({m.assignedSitesCount} sites)
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={busy || !reassignToId}
+                      onClick={() => void reassignAllProjects()}
+                      className="h-6.5 rounded bg-indigo-600 px-2 text-[10px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      Move All
+                    </button>
+                  </div>
+                )}
 
                 {selected.projects.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">

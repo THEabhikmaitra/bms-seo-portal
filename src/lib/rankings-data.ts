@@ -1,6 +1,8 @@
 import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  keywordRankDates,
+  keywordRankHistory,
   keywordRankings,
   projectKeywords,
   projectLocations,
@@ -10,6 +12,10 @@ import {
 import type { SessionUser } from "@/lib/auth";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { parseProjectTags } from "@/lib/project-tags";
+import {
+  normalizeRankingChannels,
+  type RankingChannelId,
+} from "@/lib/ranking-channels";
 import { getAssignedProjectIdsForUser } from "@/lib/rbac-server";
 
 export interface RankingProjectRow {
@@ -45,6 +51,7 @@ export interface RankingKeywordRow {
   bestPos: number | null;
   gscClicks: number;
   gscImpressions: number;
+  channels: RankingChannelId[];
   priority: string;
 }
 
@@ -62,6 +69,24 @@ export interface RankingSlotRow {
   citedUrl: string | null;
 }
 
+export interface RankingDateRow {
+  id: number;
+  projectId: number | null;
+  checkDate: string;
+}
+
+export interface RankingHistoryRow {
+  id: number;
+  keywordId: number;
+  projectId: number;
+  locationId: number | null;
+  channel: string;
+  engine: string;
+  checkDate: string;
+  pos: number | null;
+  cited: boolean;
+}
+
 export async function loadRankingsWorkspaceData(
   user: SessionUser,
   filterProjectId?: number | null
@@ -70,6 +95,8 @@ export async function loadRankingsWorkspaceData(
   locations: RankingLocationRow[];
   keywords: RankingKeywordRow[];
   rankings: RankingSlotRow[];
+  rankDates: RankingDateRow[];
+  history: RankingHistoryRow[];
 }> {
   await ensureModulesReady();
 
@@ -80,7 +107,14 @@ export async function loadRankingsWorkspaceData(
   ) {
     allowedIds = await getAssignedProjectIdsForUser(user.id);
     if (allowedIds.length === 0) {
-      return { projects: [], locations: [], keywords: [], rankings: [] };
+      return {
+        projects: [],
+        locations: [],
+        keywords: [],
+        rankings: [],
+        rankDates: [],
+        history: [],
+      };
     }
   }
 
@@ -89,7 +123,7 @@ export async function loadRankingsWorkspaceData(
       ? filterProjectId
       : null;
 
-  const [projectRows, profileRows, kwAgg, locRows, kwRows, rankRows] =
+  const [projectRows, profileRows, kwAgg, locRows, kwRows, rankRows, dateRows, histRows] =
     await Promise.all([
       allowedIds
         ? db
@@ -157,6 +191,7 @@ export async function loadRankingsWorkspaceData(
           bestPos: projectKeywords.bestPos,
           gscClicks: projectKeywords.gscClicks,
           gscImpressions: projectKeywords.gscImpressions,
+          channels: projectKeywords.channels,
           priority: projectKeywords.priority,
         })
         .from(projectKeywords)
@@ -195,6 +230,44 @@ export async function loadRankingsWorkspaceData(
             : undefined
         )
         .limit(10_000),
+      db
+        .select({
+          id: keywordRankDates.id,
+          projectId: keywordRankDates.projectId,
+          checkDate: keywordRankDates.checkDate,
+        })
+        .from(keywordRankDates)
+        .where(
+          filterPid
+            ? eq(keywordRankDates.projectId, filterPid)
+            : allowedIds
+            ? sql`(${keywordRankDates.projectId} IS NULL OR ${keywordRankDates.projectId} = ANY(${allowedIds}))`
+            : undefined
+        )
+        .orderBy(desc(keywordRankDates.checkDate))
+        .limit(200),
+      db
+        .select({
+          id: keywordRankHistory.id,
+          keywordId: keywordRankHistory.keywordId,
+          projectId: keywordRankHistory.projectId,
+          locationId: keywordRankHistory.locationId,
+          channel: keywordRankHistory.channel,
+          engine: keywordRankHistory.engine,
+          checkDate: keywordRankHistory.checkDate,
+          pos: keywordRankHistory.pos,
+          cited: keywordRankHistory.cited,
+        })
+        .from(keywordRankHistory)
+        .where(
+          filterPid
+            ? eq(keywordRankHistory.projectId, filterPid)
+            : allowedIds
+            ? inArray(keywordRankHistory.projectId, allowedIds)
+            : undefined
+        )
+        .orderBy(desc(keywordRankHistory.checkDate))
+        .limit(25_000),
     ]);
 
   const countryMap = new Map(profileRows.map((p) => [p.projectId, p.country]));
@@ -221,10 +294,13 @@ export async function loadRankingsWorkspaceData(
       const p = projMap.get(k.projectId);
       return {
         ...k,
+        channels: normalizeRankingChannels(k.channels),
         projectName: p?.name ?? `#${k.projectId}`,
         projectDomain: p?.domain ?? "",
       };
     }),
     rankings: rankRows,
+    rankDates: dateRows,
+    history: histRows,
   };
 }

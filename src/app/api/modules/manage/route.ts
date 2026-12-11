@@ -8,19 +8,25 @@ import {
   projectKeywords,
   projectProfiles,
   projects,
+  targetLinks,
   users,
 } from "@/db/schema";
+import { discoverProjectTargetUrls } from "@/lib/backlink-sync";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { normalizeProjectGroup, parseProjectTags } from "@/lib/project-tags";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getAssignedProjectIdsForUser } from "@/lib/rbac-server";
+import { normalizeAndHashUrl, normalizeProjectDomain } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
 const updateProfileSchema = z.object({
   projectId: z.coerce.number().int().positive(),
+  name: z.string().trim().min(1).max(160).optional(),
+  domain: z.string().trim().min(3).max(255).optional(),
+  status: z.enum(["active", "paused", "archived"]).optional(),
   leadUserId: z.coerce.number().int().positive().nullable().optional(),
   tier: z.enum(["A", "B", "C"]).optional(),
   country: z.string().trim().min(1).max(32).optional(),
@@ -33,6 +39,8 @@ const updateProfileSchema = z.object({
   guidelines: z.string().max(4000).nullable().optional(),
   checklist: z.record(z.string(), z.boolean()).optional(),
   monthlySummary: z.string().max(4000).nullable().optional(),
+  monthlyLinksQuota: z.coerce.number().int().min(1).max(2000).optional(),
+  monthlyArticlesQuota: z.coerce.number().int().min(0).max(500).optional(),
   groupName: z.string().trim().max(80).nullable().optional(),
   tags: z.union([z.array(z.string().max(32)), z.string().max(500)]).optional(),
 });
@@ -65,6 +73,10 @@ const keywordActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("delete_keyword"),
     id: z.coerce.number().int().positive(),
+    projectId: z.coerce.number().int().positive(),
+  }),
+  z.object({
+    action: z.literal("import_sitemap_targets"),
     projectId: z.coerce.number().int().positive(),
   }),
 ]);
@@ -166,6 +178,8 @@ export async function GET(request: Request) {
             schema: false,
           },
           monthlySummary: profile?.monthlySummary ?? "",
+          monthlyLinksQuota: profile?.monthlyLinksQuota ?? 20,
+          monthlyArticlesQuota: profile?.monthlyArticlesQuota ?? 4,
         },
         canViewSecrets: canSecrets,
         keywords,
@@ -330,6 +344,8 @@ export async function PATCH(request: Request) {
       d.monthlySummary !== undefined
         ? d.monthlySummary?.trim() || null
         : existing?.monthlySummary ?? null,
+    monthlyLinksQuota: d.monthlyLinksQuota ?? existing?.monthlyLinksQuota ?? 20,
+    monthlyArticlesQuota: d.monthlyArticlesQuota ?? existing?.monthlyArticlesQuota ?? 4,
     updatedAt: new Date(),
   };
 
@@ -342,18 +358,53 @@ export async function PATCH(request: Request) {
     await db.insert(projectProfiles).values(values);
   }
 
-  if (d.groupName !== undefined || d.tags !== undefined) {
-    const projUpdates: { groupName?: string | null; tags?: string[] } = {};
+  if (
+    d.name !== undefined ||
+    d.domain !== undefined ||
+    d.status !== undefined ||
+    d.groupName !== undefined ||
+    d.tags !== undefined
+  ) {
+    const projUpdates: {
+      name?: string;
+      domain?: string;
+      status?: string;
+      isActive?: boolean;
+      groupName?: string | null;
+      tags?: string[];
+    } = {};
+    if (d.name !== undefined) projUpdates.name = d.name;
+    if (d.domain !== undefined) {
+      try {
+        projUpdates.domain = normalizeProjectDomain(d.domain);
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Invalid domain" },
+          { status: 400 }
+        );
+      }
+    }
+    if (d.status !== undefined && auth.user.role === "admin") {
+      projUpdates.status = d.status;
+      projUpdates.isActive = d.status === "active";
+    }
     if (d.groupName !== undefined) {
       projUpdates.groupName = normalizeProjectGroup(d.groupName);
     }
     if (d.tags !== undefined) {
       projUpdates.tags = parseProjectTags(d.tags);
     }
-    await db
-      .update(projects)
-      .set(projUpdates)
-      .where(eq(projects.id, d.projectId));
+    try {
+      await db
+        .update(projects)
+        .set(projUpdates)
+        .where(eq(projects.id, d.projectId));
+    } catch (err: unknown) {
+      if ((err as { code?: string })?.code === "23505") {
+        return NextResponse.json({ error: "Domain already exists" }, { status: 409 });
+      }
+      throw err;
+    }
   }
 
   return NextResponse.json({ ok: true });
@@ -389,6 +440,44 @@ export async function POST(request: Request) {
   );
   if (!allowed) {
     return NextResponse.json({ error: "Forbidden project access" }, { status: 403 });
+  }
+
+  if (d.action === "import_sitemap_targets") {
+    const [proj] = await db
+      .select({ id: projects.id, domain: projects.domain })
+      .from(projects)
+      .where(eq(projects.id, d.projectId))
+      .limit(1);
+    if (!proj) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+
+    const found = await discoverProjectTargetUrls(proj.domain, 25);
+    const existingLinks = await db
+      .select({ urlHash: targetLinks.urlHash })
+      .from(targetLinks)
+      .where(eq(targetLinks.projectId, proj.id));
+    const existingSet = new Set(existingLinks.map((e) => e.urlHash));
+    const rowsToInsert = found
+      .map((item) => {
+        try {
+          const norm = normalizeAndHashUrl(item.url);
+          return {
+            projectId: proj.id,
+            url: norm.normalizedUrl,
+            normalizedUrl: norm.normalizedUrl,
+            urlHash: norm.hash,
+            label: item.label,
+            isActive: true,
+          };
+        } catch {
+          return null;
+        }
+      })
+      .filter((r): r is NonNullable<typeof r> => r !== null && !existingSet.has(r.urlHash));
+
+    if (rowsToInsert.length > 0) {
+      await db.insert(targetLinks).values(rowsToInsert).onConflictDoNothing();
+    }
+    return NextResponse.json({ addedCount: rowsToInsert.length, totalFound: found.length });
   }
 
   if (d.action === "delete_keyword") {

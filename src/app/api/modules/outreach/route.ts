@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { outreachMailboxes, outreachProspects } from "@/db/schema";
+import { logBacklinkFromModule } from "@/lib/backlink-sync";
 import { decryptSecret } from "@/lib/crypto";
 import { getTodayDateString } from "@/lib/dates";
 import { verifyRecipientEmailDomain } from "@/lib/email-dns";
@@ -13,7 +14,16 @@ import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getSystemSettings } from "@/lib/setup-state";
 import { sendGenericEmail } from "@/lib/two-factor";
 
-export const dynamic = "force-dynamic";
+const batchApproveSchema = z.object({
+  action: z.literal("batch_approve"),
+  minConfidence: z.coerce.number().int().min(50).max(100).default(90),
+});
+
+const logBacklinkSchema = z.object({
+  action: z.literal("log_backlink"),
+  prospectId: z.coerce.number().int().positive(),
+  publishedUrl: z.string().trim().min(5).max(1000),
+});
 
 const createProspectSchema = z.object({
   domain: z.string().trim().min(3).max(255),
@@ -91,6 +101,81 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const rawObj = body as { action?: string } | null;
+  if (rawObj?.action === "batch_approve") {
+    const ba = batchApproveSchema.safeParse(body);
+    if (!ba.success) {
+      return NextResponse.json({ error: "Invalid batch approve payload" }, { status: 400 });
+    }
+    const candidates = await db
+      .select()
+      .from(outreachProspects)
+      .where(
+        and(
+          eq(outreachProspects.stage, "hitl_review"),
+          gte(outreachProspects.aiConfidence, ba.data.minConfidence)
+        )
+      );
+    const updatedIds: number[] = [];
+    for (const p of candidates) {
+      const nextThread = Array.isArray(p.thread) ? [...p.thread] : [];
+      nextThread.push({
+        sender: "human",
+        at: new Date().toLocaleTimeString(),
+        text: `Batch-approved (>=${ba.data.minConfidence}% confidence)`,
+      });
+      await db
+        .update(outreachProspects)
+        .set({ stage: "queued", thread: nextThread, updatedAt: new Date() })
+        .where(eq(outreachProspects.id, p.id));
+      updatedIds.push(p.id);
+    }
+    return NextResponse.json({ approvedCount: updatedIds.length, updatedIds });
+  }
+
+  if (rawObj?.action === "log_backlink") {
+    const lb = logBacklinkSchema.safeParse(body);
+    if (!lb.success) {
+      return NextResponse.json({ error: "Enter valid live URL" }, { status: 400 });
+    }
+    const [prospect] = await db
+      .select()
+      .from(outreachProspects)
+      .where(eq(outreachProspects.id, lb.data.prospectId))
+      .limit(1);
+    if (!prospect) {
+      return NextResponse.json({ error: "Prospect not found" }, { status: 404 });
+    }
+    const synced = await logBacklinkFromModule({
+      employeeId: auth.user.id,
+      publishedUrl: lb.data.publishedUrl,
+      targetUrlHint: prospect.targetUrl,
+      preferredTypeName: "Guest Post",
+      anchorText: prospect.anchorText,
+    });
+    if (!synced.ok) {
+      return NextResponse.json({ error: synced.error }, { status: 400 });
+    }
+    const nextThread = Array.isArray(prospect.thread) ? [...prospect.thread] : [];
+    nextThread.push({
+      sender: "human",
+      at: new Date().toLocaleTimeString(),
+      text: synced.duplicate
+        ? `Already in Backlinks (#${synced.backlinkId}): ${lb.data.publishedUrl}`
+        : `Logged to Backlinks (#${synced.backlinkId}): ${lb.data.publishedUrl}`,
+    });
+    const [updated] = await db
+      .update(outreachProspects)
+      .set({ stage: "placed", thread: nextThread, updatedAt: new Date() })
+      .where(eq(outreachProspects.id, prospect.id))
+      .returning();
+    return NextResponse.json({
+      prospect: updated,
+      backlinkId: synced.backlinkId,
+      duplicate: synced.duplicate,
+    });
   }
 
   const parsed = createProspectSchema.safeParse(body);

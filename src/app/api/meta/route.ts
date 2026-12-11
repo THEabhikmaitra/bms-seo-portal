@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   backlinkLinkTypes,
@@ -9,11 +9,13 @@ import {
   domainBacklinkTypes,
   domainMetadata,
   projectAssignments,
+  projectProfiles,
   projects,
   targetLinks,
   users,
 } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
+import { getRecentDomainCooldownsForProjects } from "@/lib/backlink-sync";
 import { getTodayDateString } from "@/lib/dates";
 import { ensureHttpWorkerStarted } from "@/lib/http-checker";
 import { toDomainIconSrc, toProjectIconSrc } from "@/lib/icon-url";
@@ -34,7 +36,7 @@ export async function GET(request: Request) {
   const strictProjectsOnly = auth.user.role === "employee" && perms.strictProjectIsolation;
 
   const [
-    allActiveProjects,
+    allProjectsRows,
     assignedCounts,
     myAssignments,
     typeRows,
@@ -55,10 +57,10 @@ export async function GET(request: Request) {
         metaFetchedAt: projects.metaFetchedAt,
         groupName: projects.groupName,
         tags: projects.tags,
+        status: projects.status,
         isActive: projects.isActive,
       })
       .from(projects)
-      .where(eq(projects.isActive, true))
       .orderBy(asc(projects.name)),
     db
       .select({
@@ -164,6 +166,7 @@ export async function GET(request: Request) {
   for (const r of assignedCounts) {
     if (r.cnt > 0) hasAssignmentsSet.add(r.projectId);
   }
+  const allActiveProjects = allProjectsRows.filter((p) => p.isActive);
   const myAssignedSet = new Set<number>(myAssignments.map((a) => a.projectId));
 
   const visibleProjects =
@@ -176,24 +179,74 @@ export async function GET(request: Request) {
         );
 
   const visibleProjectIds = visibleProjects.map((p) => p.id);
-  const targetRows =
+  const todayStr = getTodayDateString();
+  const monthStartYmd = `${todayStr.slice(0, 7)}-01`;
+  const cooldownDate = new Date();
+  cooldownDate.setUTCDate(cooldownDate.getUTCDate() - 90);
+  const minCooldownYmd = cooldownDate.toISOString().slice(0, 10);
+
+  const [targetRows, profileQuotaRows, monthLinkCountRows, domainCooldowns] =
     visibleProjectIds.length > 0
-      ? await db
-          .select({
-            id: targetLinks.id,
-            projectId: targetLinks.projectId,
-            url: targetLinks.url,
-            label: targetLinks.label,
-          })
-          .from(targetLinks)
-          .where(
-            and(
-              eq(targetLinks.isActive, true),
-              inArray(targetLinks.projectId, visibleProjectIds)
+      ? await Promise.all([
+          db
+            .select({
+              id: targetLinks.id,
+              projectId: targetLinks.projectId,
+              url: targetLinks.url,
+              label: targetLinks.label,
+            })
+            .from(targetLinks)
+            .where(
+              and(
+                eq(targetLinks.isActive, true),
+                inArray(targetLinks.projectId, visibleProjectIds)
+              )
             )
-          )
-          .orderBy(asc(targetLinks.url))
-      : [];
+            .orderBy(asc(targetLinks.url)),
+          db
+            .select({
+              projectId: projectProfiles.projectId,
+              monthlyLinksQuota: projectProfiles.monthlyLinksQuota,
+            })
+            .from(projectProfiles)
+            .where(inArray(projectProfiles.projectId, visibleProjectIds)),
+          db
+            .select({
+              projectId: backlinks.projectId,
+              cnt: sql<number>`COUNT(*)::int`,
+            })
+            .from(backlinks)
+            .where(
+              and(
+                inArray(backlinks.projectId, visibleProjectIds),
+                gte(backlinks.publishDate, monthStartYmd)
+              )
+            )
+            .groupBy(backlinks.projectId),
+          getRecentDomainCooldownsForProjects(visibleProjectIds, minCooldownYmd),
+        ])
+      : [[], [], [], []];
+
+  const quotaByProj = new Map<number, number>();
+  for (const qp of profileQuotaRows) {
+    quotaByProj.set(qp.projectId, Math.max(1, qp.monthlyLinksQuota || 20));
+  }
+  const monthDoneByProj = new Map<number, number>();
+  for (const mc of monthLinkCountRows) {
+    monthDoneByProj.set(mc.projectId, mc.cnt);
+  }
+  let nextQuotaProjectId: number | null = null;
+  let lowestRatio = Infinity;
+  for (const p of visibleProjects) {
+    const qVal = quotaByProj.get(p.id) ?? 20;
+    const doneVal = monthDoneByProj.get(p.id) ?? 0;
+    if (doneVal >= qVal) continue;
+    const ratio = doneVal / qVal;
+    if (ratio < lowestRatio) {
+      lowestRatio = ratio;
+      nextQuotaProjectId = p.id;
+    }
+  }
 
   const domainTypeMap = new Map<
     string,
@@ -263,7 +316,7 @@ export async function GET(request: Request) {
         ])
       ).sort();
 
-  const projectsPayload = visibleProjects.map((p) => ({
+  const mapProj = (p: (typeof allProjectsRows)[number]) => ({
     id: p.id,
     name: p.name,
     domain: p.domain,
@@ -271,17 +324,25 @@ export async function GET(request: Request) {
     faviconData: toProjectIconSrc(p.id, p.faviconData, p.metaFetchedAt),
     groupName: p.groupName ?? null,
     tags: parseProjectTags(p.tags),
+    status: (p.status as "active" | "paused" | "archived") || (p.isActive ? "active" : "archived"),
     isActive: p.isActive,
-  }));
+  });
+
+  const projectsPayload = visibleProjects.map(mapProj);
+  const managedProjectsPayload =
+    auth.user.role === "admin" ? allProjectsRows.map(mapProj) : undefined;
 
   const payloadJson = JSON.stringify({
     today: getTodayDateString(),
     projects: projectsPayload,
+    ...(managedProjectsPayload ? { managedProjects: managedProjectsPayload } : {}),
     backlinkTypes: typeRows,
     targetLinks: targetRows,
     employees: employeeRows,
     domains: allDomains,
     domainMappings: Array.from(domainTypeMap.values()),
+    nextQuotaProjectId,
+    domainCooldowns,
     alertsCount: alertsCountRows[0]?.cnt ?? 0,
     permissions: perms,
     maintenanceMessage: getMaintenanceMessage(),

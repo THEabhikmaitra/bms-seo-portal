@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { exchangeListings, exchangeSwaps } from "@/db/schema";
+import { logBacklinkFromModule } from "@/lib/backlink-sync";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
@@ -31,6 +32,7 @@ const createSchema = z.discriminatedUnion("action", [
 
 const verifySwapSchema = z.object({
   id: z.coerce.number().int().positive(),
+  action: z.enum(["verify", "log_backlink"]).default("verify"),
   partnerPageUrl: z.string().trim().max(500).optional(),
 });
 
@@ -154,6 +156,24 @@ export async function PATCH(request: Request) {
     parsed.data.partnerPageUrl?.trim() ||
     swap.partnerPageUrl ||
     `https://${swap.partnerDomain}`;
+
+  if (parsed.data.action === "log_backlink") {
+    const synced = await logBacklinkFromModule({
+      employeeId: auth.user.id,
+      publishedUrl: probeUrl,
+      targetUrlHint: swap.myDomain,
+      preferredTypeName: "Link Exchange",
+      anchorText: swap.anchor,
+    });
+    if (!synced.ok) {
+      return NextResponse.json({ error: synced.error }, { status: 400 });
+    }
+    return NextResponse.json({
+      swap,
+      backlinkId: synced.backlinkId,
+      duplicate: synced.duplicate,
+    });
+  }
 
   let inboundDetected = false;
   let verifyDetail = "";

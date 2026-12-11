@@ -27,6 +27,7 @@ const overridesSchema = z
     allowedCidrs: z.string().max(500).nullable().optional(),
     autoRevokeOnScrape: z.boolean().nullable().optional(),
     canViewManage: z.boolean().nullable().optional(),
+    canViewBacklinks: z.boolean().nullable().optional(),
     canViewContent: z.boolean().nullable().optional(),
     canViewProjectSecrets: z.boolean().nullable().optional(),
     canViewOutreach: z.boolean().nullable().optional(),

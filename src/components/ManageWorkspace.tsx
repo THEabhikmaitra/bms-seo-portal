@@ -4,26 +4,37 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Archive,
   CheckCircle2,
+  Copy,
   ExternalLink,
   FileBarChart,
   FolderKanban,
+  Globe,
   KeyRound,
   ListChecks,
   Loader2,
+  PauseCircle,
+  Play,
   Plus,
+  RotateCcw,
   Search,
   Tag,
+  Trash2,
   X,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import { TIER_QUOTA_PRESETS } from "@/lib/agency-workflows";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { normalizeProjectGroup, parseProjectTags } from "@/lib/project-tags";
+import { getProjectLifecycleStatus, PROJECT_STATUS_BADGE, type ProjectLifecycleStatus } from "./ProjectManageModal";
 import { ModuleHeader } from "./ModuleHeader";
 
 export interface ManageProjectSummary {
   id: number;
   name: string;
   domain: string;
+  status?: ProjectLifecycleStatus;
   isActive: boolean;
   reportToken: string | null;
   groupName: string | null;
@@ -65,6 +76,8 @@ interface ProjectDetailPayload {
     id: number;
     name: string;
     domain: string;
+    status?: ProjectLifecycleStatus;
+    isActive?: boolean;
     reportToken: string | null;
     groupName: string | null;
     tags: string[];
@@ -83,6 +96,8 @@ interface ProjectDetailPayload {
     guidelines: string;
     checklist: Record<string, boolean>;
     monthlySummary: string;
+    monthlyLinksQuota?: number;
+    monthlyArticlesQuota?: number;
   };
   canViewSecrets: boolean;
   keywords: KeywordRow[];
@@ -204,6 +219,11 @@ export function ManageWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...merged,
+          name: detail.project.name.trim(),
+          domain: detail.project.domain.trim(),
+          ...(user.role === "admin" && detail.project.status
+            ? { status: detail.project.status }
+            : {}),
           groupName: cleanGroup,
           tags: cleanTags,
         }),
@@ -214,6 +234,13 @@ export function ManageWorkspace({
             p.id === detail.project.id
               ? {
                   ...p,
+                  name: detail.project.name.trim(),
+                  domain: detail.project.domain.trim(),
+                  status: detail.project.status ?? p.status,
+                  isActive:
+                    detail.project.status !== undefined
+                      ? detail.project.status === "active"
+                      : p.isActive,
                   groupName: cleanGroup,
                   tags: cleanTags,
                   tier: merged.tier,
@@ -226,7 +253,8 @@ export function ManageWorkspace({
         );
         setNotice("Saved");
       } else {
-        setNotice("Failed");
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setNotice(err.error || "Failed");
       }
     } finally {
       setSaving(false);
@@ -408,11 +436,129 @@ export function ManageWorkspace({
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    {detail.project.name}
-                  </h2>
-                  <p className="text-[11px] text-slate-500">{detail.project.domain}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <h2 className="text-sm font-bold text-slate-900">
+                        {detail.project.name}
+                      </h2>
+                      {(() => {
+                        const st = getProjectLifecycleStatus({
+                          status: detail.project.status,
+                          isActive: detail.project.isActive ?? true,
+                        });
+                        if (st === "active") return null;
+                        return (
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${PROJECT_STATUS_BADGE[st].cls}`}>
+                            {PROJECT_STATUS_BADGE[st].label}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    <p className="text-[11px] text-slate-500">{detail.project.domain}</p>
+                  </div>
+
+                  {user.role === "admin" && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const curSt = getProjectLifecycleStatus({
+                            status: detail.project.status,
+                            isActive: detail.project.isActive ?? true,
+                          });
+                          const nextSt = curSt === "paused" ? "active" : "paused";
+                          const r = await fetch(`/api/admin/projects/${detail.project.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ status: nextSt }),
+                          });
+                          if (r.ok) {
+                            setDetail({
+                              ...detail,
+                              project: { ...detail.project, status: nextSt, isActive: nextSt === "active" },
+                            });
+                            setProjectsList((prev) =>
+                              prev.map((p) =>
+                                p.id === detail.project.id
+                                  ? { ...p, status: nextSt, isActive: nextSt === "active" }
+                                  : p
+                              )
+                            );
+                            setNotice(nextSt === "paused" ? "Paused" : "Resumed");
+                          }
+                        }}
+                        className="inline-flex h-6.5 items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 text-[10px] font-semibold text-amber-800 hover:bg-amber-100"
+                      >
+                        {getProjectLifecycleStatus({
+                          status: detail.project.status,
+                          isActive: detail.project.isActive ?? true,
+                        }) === "paused" ? (
+                          <><Play className="h-3 w-3" /> Resume</>
+                        ) : (
+                          <><PauseCircle className="h-3 w-3" /> Pause</>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const curSt = getProjectLifecycleStatus({
+                            status: detail.project.status,
+                            isActive: detail.project.isActive ?? true,
+                          });
+                          const nextSt = curSt === "archived" ? "active" : "archived";
+                          const r = await fetch(`/api/admin/projects/${detail.project.id}`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ status: nextSt }),
+                          });
+                          if (r.ok) {
+                            setDetail({
+                              ...detail,
+                              project: { ...detail.project, status: nextSt, isActive: nextSt === "active" },
+                            });
+                            setProjectsList((prev) =>
+                              prev.map((p) =>
+                                p.id === detail.project.id
+                                  ? { ...p, status: nextSt, isActive: nextSt === "active" }
+                                  : p
+                              )
+                            );
+                            setNotice(nextSt === "archived" ? "Archived" : "Restored");
+                          }
+                        }}
+                        className="inline-flex h-6.5 items-center gap-1 rounded border border-slate-200 bg-slate-100 px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-200"
+                      >
+                        {getProjectLifecycleStatus({
+                          status: detail.project.status,
+                          isActive: detail.project.isActive ?? true,
+                        }) === "archived" ? (
+                          <><RotateCcw className="h-3 w-3" /> Restore</>
+                        ) : (
+                          <><Archive className="h-3 w-3" /> Archive</>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!window.confirm(`Delete project "${detail.project.name}"?`)) return;
+                          const r = await fetch(`/api/admin/projects/${detail.project.id}`, {
+                            method: "DELETE",
+                          });
+                          if (r.ok) {
+                            const rem = projectsList.filter((p) => p.id !== detail.project.id);
+                            setProjectsList(rem);
+                            setSelectedId(rem[0]?.id ?? 0);
+                            if (rem.length === 0) setDetail(null);
+                            setNotice("Deleted");
+                          }
+                        }}
+                        className="inline-flex h-6.5 items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 text-[10px] font-semibold text-rose-700 hover:bg-rose-100"
+                      >
+                        <Trash2 className="h-3 w-3" /> Delete
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-1">
@@ -485,22 +631,107 @@ export function ManageWorkspace({
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Tier
+                          Project Name
                         </label>
-                        <select
-                          value={detail.profile.tier}
+                        <input
+                          value={detail.project.name}
                           onChange={(e) =>
                             setDetail({
                               ...detail,
-                              profile: { ...detail.profile, tier: e.target.value },
+                              project: { ...detail.project, name: e.target.value },
                             })
                           }
+                          className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Project Link / Domain
+                        </label>
+                        <input
+                          value={detail.project.domain}
+                          onChange={(e) =>
+                            setDetail({
+                              ...detail,
+                              project: { ...detail.project, domain: e.target.value },
+                            })
+                          }
+                          placeholder="domain.com"
+                          className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Tier (auto-sets quota)
+                        </label>
+                        <select
+                          value={detail.profile.tier}
+                          onChange={(e) => {
+                            const nextTier = e.target.value as "A" | "B" | "C";
+                            const preset = TIER_QUOTA_PRESETS[nextTier];
+                            setDetail({
+                              ...detail,
+                              profile: {
+                                ...detail.profile,
+                                tier: nextTier,
+                                monthlyLinksQuota: preset.monthlyLinksQuota,
+                                monthlyArticlesQuota: preset.monthlyArticlesQuota,
+                              },
+                            });
+                          }}
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         >
-                          <option value="A">Tier A (Priority)</option>
-                          <option value="B">Tier B (Standard)</option>
-                          <option value="C">Tier C (Starter)</option>
+                          <option value="A">Tier A (Priority · 40 links/mo)</option>
+                          <option value="B">Tier B (Standard · 20 links/mo)</option>
+                          <option value="C">Tier C (Starter · 10 links/mo)</option>
                         </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                            Links Quota / Mo
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={2000}
+                            value={detail.profile.monthlyLinksQuota ?? 20}
+                            onChange={(e) =>
+                              setDetail({
+                                ...detail,
+                                profile: {
+                                  ...detail.profile,
+                                  monthlyLinksQuota: Number(e.target.value) || 20,
+                                },
+                              })
+                            }
+                            className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                            Articles Quota / Mo
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={500}
+                            value={detail.profile.monthlyArticlesQuota ?? 4}
+                            onChange={(e) =>
+                              setDetail({
+                                ...detail,
+                                profile: {
+                                  ...detail.profile,
+                                  monthlyArticlesQuota: Number(e.target.value) || 0,
+                                },
+                              })
+                            }
+                            className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs tabular-nums"
+                          />
+                        </div>
                       </div>
 
                       <div>
@@ -696,7 +927,37 @@ export function ManageWorkspace({
                       />
                     </div>
 
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          setSaving(true);
+                          setNotice(null);
+                          try {
+                            const r = await fetch("/api/modules/manage", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "import_sitemap_targets",
+                                projectId: detail.project.id,
+                              }),
+                            });
+                            const d = (await r.json()) as { addedCount?: number; totalFound?: number };
+                            setNotice(
+                              r.ok
+                                ? `Imported ${d.addedCount ?? 0} target URLs (${d.totalFound ?? 0} scanned)`
+                                : "Scan failed"
+                            );
+                          } finally {
+                            setSaving(false);
+                          }
+                        }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                      >
+                        <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                        Auto-Import Site URLs → Targets
+                      </button>
                       <button
                         type="button"
                         disabled={saving}
@@ -840,14 +1101,31 @@ export function ManageWorkspace({
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       {detail.project.reportToken ? (
-                        <Link
-                          href={`/report/${detail.project.reportToken}`}
-                          target="_blank"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                        >
-                          <span>Open Client Report</span>
-                          <ExternalLink className="h-3.5 w-3.5" />
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            href={`/report/${detail.project.reportToken}`}
+                            target="_blank"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                          >
+                            <span>Open Client Report</span>
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const origin =
+                                typeof window !== "undefined" ? window.location.origin : "";
+                              const ok = await copyTextToClipboard(
+                                `${origin}/report/${detail.project.reportToken}`
+                              );
+                              setNotice(ok ? "Report link copied" : "Copy failed");
+                            }}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            Copy Link
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-xs text-slate-500">
                           Generate report link in Admin → Projects

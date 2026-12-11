@@ -110,6 +110,9 @@ export async function loadOverviewSites(user: SessionUser): Promise<{
       tier: prof?.tier ?? "B",
       country: prof?.country ?? "US",
       niche: prof?.niche ?? "",
+      monthlyLinksQuota: prof?.monthlyLinksQuota ?? 20,
+      monthlyArticlesQuota: prof?.monthlyArticlesQuota ?? 4,
+      status: (p.status as "active" | "paused" | "archived") || (p.isActive ? "active" : "archived"),
       leadName: prof?.leadUserId
         ? staffMap.get(prof.leadUserId) ?? "Unassigned"
         : "Unassigned",

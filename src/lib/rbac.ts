@@ -19,6 +19,7 @@ export interface EmployeePermissions {
   allowedCidrs: string | null;
   autoRevokeOnScrape: boolean;
   canViewManage: boolean;
+  canViewBacklinks: boolean;
   canViewContent: boolean;
   canViewProjectSecrets: boolean;
   canViewOutreach: boolean;
@@ -47,6 +48,7 @@ export const ADMIN_FULL_PERMISSIONS: EmployeePermissions = {
   allowedCidrs: null,
   autoRevokeOnScrape: false,
   canViewManage: true,
+  canViewBacklinks: true,
   canViewContent: true,
   canViewProjectSecrets: true,
   canViewOutreach: true,
@@ -75,6 +77,7 @@ export const DEFAULT_EMPLOYEE_PERMISSIONS: EmployeePermissions = {
   allowedCidrs: null,
   autoRevokeOnScrape: false,
   canViewManage: true,
+  canViewBacklinks: true,
   canViewContent: true,
   canViewProjectSecrets: false,
   canViewOutreach: false,
@@ -103,6 +106,7 @@ export const PERMISSION_OVERRIDE_KEYS: (keyof EmployeePermissions)[] = [
   "allowedCidrs",
   "autoRevokeOnScrape",
   "canViewManage",
+  "canViewBacklinks",
   "canViewContent",
   "canViewProjectSecrets",
   "canViewOutreach",

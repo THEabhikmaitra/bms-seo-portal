@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
+  keywordRankDates,
+  keywordRankHistory,
   keywordRankings,
   projectKeywords,
   projectLocations,
@@ -12,7 +14,11 @@ import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import {
   computeNextRankTransition,
+  getDefaultEngineForChannel,
   isValidChannelEngine,
+  isValidCheckDate,
+  normalizeRankingChannels,
+  type RankingChannelId,
 } from "@/lib/ranking-channels";
 import { loadRankingsWorkspaceData } from "@/lib/rankings-data";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
@@ -36,6 +42,27 @@ const rankingsActionSchema = z.discriminatedUnion("action", [
     projectId: z.coerce.number().int().positive(),
   }),
   z.object({
+    action: z.literal("add_check_date"),
+    projectId: z.coerce.number().int().positive().nullable().default(null),
+    checkDate: z.string().trim().refine(isValidCheckDate, "Invalid YYYY-MM-DD date"),
+  }),
+  z.object({
+    action: z.literal("delete_check_date"),
+    projectId: z.coerce.number().int().positive().nullable().default(null),
+    checkDate: z.string().trim().refine(isValidCheckDate, "Invalid YYYY-MM-DD date"),
+  }),
+  z.object({
+    action: z.literal("upsert_history_rank"),
+    keywordId: z.coerce.number().int().positive(),
+    projectId: z.coerce.number().int().positive(),
+    locationId: z.coerce.number().int().positive().nullable().default(null),
+    channel: channelEnum,
+    engine: z.string().trim().min(1).max(32),
+    checkDate: z.string().trim().refine(isValidCheckDate, "Invalid YYYY-MM-DD date"),
+    pos: z.coerce.number().int().min(1).max(200).nullable().optional(),
+    cited: z.boolean().optional(),
+  }),
+  z.object({
     action: z.literal("upsert_rank"),
     keywordId: z.coerce.number().int().positive(),
     projectId: z.coerce.number().int().positive(),
@@ -53,9 +80,11 @@ const rankingsActionSchema = z.discriminatedUnion("action", [
     targetUrl: z.string().trim().min(1).max(500).default("/"),
     country: z.string().trim().min(1).max(24).default("US"),
     currentPos: z.coerce.number().int().min(1).max(200).nullable().optional(),
+    channels: z.array(channelEnum).min(1).max(5).optional(),
     channel: channelEnum.default("seo"),
     engine: z.string().trim().min(1).max(32).default("google"),
     locationId: z.coerce.number().int().positive().nullable().default(null),
+    checkDate: z.string().trim().refine(isValidCheckDate, "Invalid date").optional(),
     priority: z.enum(["High", "Normal"]).default("Normal"),
   }),
   z.object({
@@ -63,16 +92,23 @@ const rankingsActionSchema = z.discriminatedUnion("action", [
     projectId: z.coerce.number().int().positive(),
     rawLines: z.string().min(1).max(20000),
     country: z.string().trim().min(1).max(24).default("US"),
+    channels: z.array(channelEnum).min(1).max(5).optional(),
+    channel: channelEnum.default("seo"),
+    engine: z.string().trim().min(1).max(32).default("google"),
+    locationId: z.coerce.number().int().positive().nullable().default(null),
+    checkDate: z.string().trim().refine(isValidCheckDate, "Invalid date").optional(),
   }),
   z.object({
     action: z.literal("update_keyword"),
     id: z.coerce.number().int().positive(),
     projectId: z.coerce.number().int().positive(),
+    keyword: z.string().trim().min(1).max(200).optional(),
+    targetUrl: z.string().trim().min(1).max(500).optional(),
+    channels: z.array(channelEnum).min(1).max(5).optional(),
     currentPos: z.coerce.number().int().min(1).max(200).nullable().optional(),
     gscClicks: z.coerce.number().int().min(0).optional(),
     gscImpressions: z.coerce.number().int().min(0).optional(),
     priority: z.enum(["High", "Normal"]).optional(),
-    targetUrl: z.string().trim().min(1).max(500).optional(),
     country: z.string().trim().min(1).max(24).optional(),
   }),
   z.object({
@@ -80,17 +116,287 @@ const rankingsActionSchema = z.discriminatedUnion("action", [
     id: z.coerce.number().int().positive(),
     projectId: z.coerce.number().int().positive(),
   }),
+  z.object({
+    action: z.literal("bulk_update_channels"),
+    keywordIds: z.array(z.coerce.number().int().positive()).min(1).max(500),
+    channels: z.array(channelEnum).min(1).max(5),
+    mode: z.enum(["replace", "add", "remove"]).default("replace"),
+  }),
+  z.object({
+    action: z.literal("bulk_delete_keywords"),
+    keywordIds: z.array(z.coerce.number().int().positive()).min(1).max(500),
+  }),
+  z.object({
+    action: z.literal("bulk_set_date_rank"),
+    items: z
+      .array(
+        z.object({
+          keywordId: z.coerce.number().int().positive(),
+          projectId: z.coerce.number().int().positive(),
+          locationId: z.coerce.number().int().positive().nullable().default(null),
+          channel: channelEnum,
+          engine: z.string().trim().min(1).max(32),
+        })
+      )
+      .min(1)
+      .max(500),
+    checkDate: z.string().trim().refine(isValidCheckDate, "Invalid YYYY-MM-DD date"),
+    pos: z.coerce.number().int().min(1).max(200).nullable().optional(),
+    cited: z.boolean().optional(),
+  }),
+  z.object({
+    action: z.literal("bulk_paste_grid"),
+    projectId: z.coerce.number().int().positive(),
+    rows: z
+      .array(
+        z.object({
+          keywordId: z.coerce.number().int().positive(),
+          locationId: z.coerce.number().int().positive().nullable().default(null),
+          channel: channelEnum,
+          engine: z.string().trim().min(1).max(32),
+          cells: z
+            .array(
+              z.object({
+                checkDate: z.string().trim().refine(isValidCheckDate, "Invalid YYYY-MM-DD date"),
+                pos: z.coerce.number().int().min(1).max(200).nullable(),
+              })
+            )
+            .min(1)
+            .max(31),
+        })
+      )
+      .min(1)
+      .max(500),
+  }),
 ]);
 
-async function checkProjectAllowed(
+async function checkProjectsAllowed(
   userId: number,
   role: "admin" | "employee",
   strictIsolation: boolean | undefined,
-  projectId: number
+  projectIds: number[]
 ): Promise<boolean> {
   if (role === "admin" || !strictIsolation) return true;
-  const assigned = await getAssignedProjectIdsForUser(userId);
-  return assigned.includes(projectId);
+  const assigned = new Set(await getAssignedProjectIdsForUser(userId));
+  return projectIds.every((id) => assigned.has(id));
+}
+
+async function ensureCheckDateRow(
+  projectId: number | null,
+  checkDate: string
+): Promise<{ id: number; projectId: number | null; checkDate: string }> {
+  const [existing] = await db
+    .select({
+      id: keywordRankDates.id,
+      projectId: keywordRankDates.projectId,
+      checkDate: keywordRankDates.checkDate,
+    })
+    .from(keywordRankDates)
+    .where(
+      and(
+        projectId === null
+          ? isNull(keywordRankDates.projectId)
+          : eq(keywordRankDates.projectId, projectId),
+        eq(keywordRankDates.checkDate, checkDate)
+      )
+    )
+    .limit(1);
+  if (existing) return existing;
+
+  const [created] = await db
+    .insert(keywordRankDates)
+    .values({ projectId, checkDate })
+    .onConflictDoNothing()
+    .returning({
+      id: keywordRankDates.id,
+      projectId: keywordRankDates.projectId,
+      checkDate: keywordRankDates.checkDate,
+    });
+  if (created) return created;
+
+  const [refetched] = await db
+    .select({
+      id: keywordRankDates.id,
+      projectId: keywordRankDates.projectId,
+      checkDate: keywordRankDates.checkDate,
+    })
+    .from(keywordRankDates)
+    .where(
+      and(
+        projectId === null
+          ? isNull(keywordRankDates.projectId)
+          : eq(keywordRankDates.projectId, projectId),
+        eq(keywordRankDates.checkDate, checkDate)
+      )
+    )
+    .limit(1);
+  return refetched;
+}
+
+async function upsertHistoryCell(params: {
+  keywordId: number;
+  projectId: number;
+  locationId: number | null;
+  channel: RankingChannelId;
+  engine: string;
+  checkDate: string;
+  pos?: number | null;
+  cited?: boolean;
+}) {
+  const { keywordId, projectId, locationId, channel, engine, checkDate } = params;
+  await ensureCheckDateRow(projectId, checkDate);
+
+  const [existing] = await db
+    .select()
+    .from(keywordRankHistory)
+    .where(
+      and(
+        eq(keywordRankHistory.keywordId, keywordId),
+        locationId === null
+          ? isNull(keywordRankHistory.locationId)
+          : eq(keywordRankHistory.locationId, locationId),
+        eq(keywordRankHistory.channel, channel),
+        eq(keywordRankHistory.engine, engine),
+        eq(keywordRankHistory.checkDate, checkDate)
+      )
+    )
+    .limit(1);
+
+  const nextPos = params.pos !== undefined ? params.pos : existing?.pos ?? null;
+  const nextCited =
+    params.cited !== undefined ? params.cited : existing?.cited ?? false;
+
+  if (existing) {
+    const [upd] = await db
+      .update(keywordRankHistory)
+      .set({ pos: nextPos, cited: nextCited, updatedAt: new Date() })
+      .where(eq(keywordRankHistory.id, existing.id))
+      .returning();
+    return upd;
+  }
+
+  const [ins] = await db
+    .insert(keywordRankHistory)
+    .values({
+      keywordId,
+      projectId,
+      locationId,
+      channel,
+      engine,
+      checkDate,
+      pos: nextPos,
+      cited: nextCited,
+      updatedAt: new Date(),
+    })
+    .returning();
+  return ins;
+}
+
+async function syncSlotSummaryFromHistory(params: {
+  keywordId: number;
+  projectId: number;
+  locationId: number | null;
+  channel: RankingChannelId;
+  engine: string;
+  citedUrl?: string | null;
+}) {
+  const { keywordId, projectId, locationId, channel, engine } = params;
+  const hist = await db
+    .select()
+    .from(keywordRankHistory)
+    .where(
+      and(
+        eq(keywordRankHistory.keywordId, keywordId),
+        locationId === null
+          ? isNull(keywordRankHistory.locationId)
+          : eq(keywordRankHistory.locationId, locationId),
+        eq(keywordRankHistory.channel, channel),
+        eq(keywordRankHistory.engine, engine)
+      )
+    )
+    .orderBy(desc(keywordRankHistory.checkDate));
+
+  const rankedEntries = hist.filter((h) => h.pos !== null);
+  const currentPos = hist[0]?.pos ?? rankedEntries[0]?.pos ?? null;
+  const previousPos =
+    hist.length > 1 && hist[1]?.pos !== null
+      ? hist[1].pos
+      : rankedEntries[1]?.pos ?? null;
+  const bestPos =
+    rankedEntries.length > 0
+      ? Math.min(...rankedEntries.map((r) => r.pos!))
+      : null;
+  const cited = hist[0]?.cited ?? hist.some((h) => h.cited);
+
+  const [existing] = await db
+    .select()
+    .from(keywordRankings)
+    .where(
+      and(
+        eq(keywordRankings.keywordId, keywordId),
+        locationId === null
+          ? isNull(keywordRankings.locationId)
+          : eq(keywordRankings.locationId, locationId),
+        eq(keywordRankings.channel, channel),
+        eq(keywordRankings.engine, engine)
+      )
+    )
+    .limit(1);
+
+  let rankingRow;
+  if (existing) {
+    const [upd] = await db
+      .update(keywordRankings)
+      .set({
+        currentPos,
+        previousPos,
+        bestPos,
+        cited,
+        citedUrl:
+          params.citedUrl !== undefined
+            ? params.citedUrl?.trim() || null
+            : existing.citedUrl,
+        checkedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(keywordRankings.id, existing.id))
+      .returning();
+    rankingRow = upd;
+  } else {
+    const [ins] = await db
+      .insert(keywordRankings)
+      .values({
+        keywordId,
+        projectId,
+        locationId,
+        channel,
+        engine,
+        currentPos,
+        previousPos,
+        bestPos,
+        cited,
+        citedUrl: params.citedUrl?.trim() || null,
+        checkedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .returning();
+    rankingRow = ins;
+  }
+
+  if (locationId === null && channel === "seo" && engine === "google") {
+    await db
+      .update(projectKeywords)
+      .set({
+        currentPos,
+        previousPos,
+        bestPos,
+        lastCheckedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(projectKeywords.id, keywordId));
+  }
+
+  return rankingRow;
 }
 
 export async function GET(request: Request) {
@@ -106,11 +412,11 @@ export async function GET(request: Request) {
     auth.user.role === "employee" &&
     auth.user.permissions?.strictProjectIsolation
   ) {
-    const allowed = await checkProjectAllowed(
+    const allowed = await checkProjectsAllowed(
       auth.user.id,
       auth.user.role,
       true,
-      requestedPid
+      [requestedPid]
     );
     if (!allowed) {
       return NextResponse.json(
@@ -131,7 +437,7 @@ export async function POST(request: Request) {
   const auth = await requireModuleApi("canViewManage");
   if (auth.error) return auth.error;
 
-  const rl = consumeRateLimit(`rankings-kw:${auth.user.id}`, 80, 60_000);
+  const rl = consumeRateLimit(`rankings-kw:${auth.user.id}`, 120, 60_000);
   if (!rl.allowed) return rateLimitResponse(rl);
 
   await ensureModulesReady();
@@ -152,11 +458,242 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
-  const allowed = await checkProjectAllowed(
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  if (d.action === "add_check_date") {
+    if (d.projectId !== null) {
+      const allowed = await checkProjectsAllowed(
+        auth.user.id,
+        auth.user.role,
+        auth.user.permissions?.strictProjectIsolation,
+        [d.projectId]
+      );
+      if (!allowed) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
+    const row = await ensureCheckDateRow(d.projectId, d.checkDate);
+    return NextResponse.json({ rankDate: row }, { status: 201 });
+  }
+
+  if (d.action === "delete_check_date") {
+    if (d.projectId !== null) {
+      const allowed = await checkProjectsAllowed(
+        auth.user.id,
+        auth.user.role,
+        auth.user.permissions?.strictProjectIsolation,
+        [d.projectId]
+      );
+      if (!allowed) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      await db
+        .delete(keywordRankDates)
+        .where(
+          and(
+            eq(keywordRankDates.projectId, d.projectId),
+            eq(keywordRankDates.checkDate, d.checkDate)
+          )
+        );
+      await db
+        .delete(keywordRankHistory)
+        .where(
+          and(
+            eq(keywordRankHistory.projectId, d.projectId),
+            eq(keywordRankHistory.checkDate, d.checkDate)
+          )
+        );
+    } else {
+      if (
+        auth.user.role === "employee" &&
+        auth.user.permissions?.strictProjectIsolation
+      ) {
+        const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+        if (assigned.length > 0) {
+          await db
+            .delete(keywordRankDates)
+            .where(
+              and(
+                inArray(keywordRankDates.projectId, assigned),
+                eq(keywordRankDates.checkDate, d.checkDate)
+              )
+            );
+          await db
+            .delete(keywordRankHistory)
+            .where(
+              and(
+                inArray(keywordRankHistory.projectId, assigned),
+                eq(keywordRankHistory.checkDate, d.checkDate)
+              )
+            );
+        }
+      } else {
+        await db
+          .delete(keywordRankDates)
+          .where(eq(keywordRankDates.checkDate, d.checkDate));
+        await db
+          .delete(keywordRankHistory)
+          .where(eq(keywordRankHistory.checkDate, d.checkDate));
+      }
+    }
+    return NextResponse.json({ deletedDate: d.checkDate });
+  }
+
+  if (d.action === "bulk_update_channels") {
+    const kws = await db
+      .select({
+        id: projectKeywords.id,
+        projectId: projectKeywords.projectId,
+        channels: projectKeywords.channels,
+      })
+      .from(projectKeywords)
+      .where(inArray(projectKeywords.id, d.keywordIds));
+    if (kws.length === 0) {
+      return NextResponse.json({ error: "No keywords found" }, { status: 404 });
+    }
+    const allowed = await checkProjectsAllowed(
+      auth.user.id,
+      auth.user.role,
+      auth.user.permissions?.strictProjectIsolation,
+      Array.from(new Set(kws.map((k) => k.projectId)))
+    );
+    if (!allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const updatedKeywords: Array<{ id: number; channels: RankingChannelId[] }> = [];
+    for (const kw of kws) {
+      const cur = normalizeRankingChannels(kw.channels);
+      let nextSet: RankingChannelId[];
+      if (d.mode === "replace") {
+        nextSet = normalizeRankingChannels(d.channels);
+      } else if (d.mode === "add") {
+        nextSet = normalizeRankingChannels([...cur, ...d.channels]);
+      } else {
+        const drop = new Set(d.channels);
+        const filtered = cur.filter((c) => !drop.has(c));
+        nextSet = filtered.length > 0 ? filtered : cur;
+      }
+      await db
+        .update(projectKeywords)
+        .set({ channels: nextSet, updatedAt: new Date() })
+        .where(eq(projectKeywords.id, kw.id));
+      updatedKeywords.push({ id: kw.id, channels: nextSet });
+    }
+    return NextResponse.json({ updatedKeywords });
+  }
+
+  if (d.action === "bulk_delete_keywords") {
+    const kws = await db
+      .select({ id: projectKeywords.id, projectId: projectKeywords.projectId })
+      .from(projectKeywords)
+      .where(inArray(projectKeywords.id, d.keywordIds));
+    const allowed = await checkProjectsAllowed(
+      auth.user.id,
+      auth.user.role,
+      auth.user.permissions?.strictProjectIsolation,
+      Array.from(new Set(kws.map((k) => k.projectId)))
+    );
+    if (!allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    await db
+      .delete(projectKeywords)
+      .where(inArray(projectKeywords.id, d.keywordIds));
+    return NextResponse.json({ deletedIds: d.keywordIds });
+  }
+
+  if (d.action === "bulk_set_date_rank") {
+    const pids = Array.from(new Set(d.items.map((it) => it.projectId)));
+    const allowed = await checkProjectsAllowed(
+      auth.user.id,
+      auth.user.role,
+      auth.user.permissions?.strictProjectIsolation,
+      pids
+    );
+    if (!allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    const historyRows = [];
+    const rankingRows = [];
+    for (const it of d.items) {
+      if (!isValidChannelEngine(it.channel, it.engine)) continue;
+      const h = await upsertHistoryCell({
+        keywordId: it.keywordId,
+        projectId: it.projectId,
+        locationId: it.locationId,
+        channel: it.channel,
+        engine: it.engine,
+        checkDate: d.checkDate,
+        pos: d.pos,
+        cited: d.cited,
+      });
+      const r = await syncSlotSummaryFromHistory({
+        keywordId: it.keywordId,
+        projectId: it.projectId,
+        locationId: it.locationId,
+        channel: it.channel,
+        engine: it.engine,
+      });
+      historyRows.push(h);
+      rankingRows.push(r);
+    }
+    return NextResponse.json({ historyRows, rankingRows });
+  }
+
+  if (d.action === "bulk_paste_grid") {
+    const allowed = await checkProjectsAllowed(
+      auth.user.id,
+      auth.user.role,
+      auth.user.permissions?.strictProjectIsolation,
+      [d.projectId]
+    );
+    if (!allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    const kwIds = Array.from(new Set(d.rows.map((r) => r.keywordId)));
+    const validKws = await db
+      .select({ id: projectKeywords.id })
+      .from(projectKeywords)
+      .where(
+        and(eq(projectKeywords.projectId, d.projectId), inArray(projectKeywords.id, kwIds))
+      );
+    const validKwSet = new Set(validKws.map((k) => k.id));
+
+    const historyRows = [];
+    const rankingRows = [];
+    for (const r of d.rows) {
+      if (!validKwSet.has(r.keywordId) || !isValidChannelEngine(r.channel, r.engine)) continue;
+      for (const cell of r.cells) {
+        const h = await upsertHistoryCell({
+          keywordId: r.keywordId,
+          projectId: d.projectId,
+          locationId: r.locationId,
+          channel: r.channel,
+          engine: r.engine,
+          checkDate: cell.checkDate,
+          pos: cell.pos,
+        });
+        historyRows.push(h);
+      }
+      const summary = await syncSlotSummaryFromHistory({
+        keywordId: r.keywordId,
+        projectId: d.projectId,
+        locationId: r.locationId,
+        channel: r.channel,
+        engine: r.engine,
+      });
+      rankingRows.push(summary);
+    }
+    return NextResponse.json({ historyRows, rankingRows });
+  }
+
+  // Remaining actions all operate on single d.projectId
+  const allowed = await checkProjectsAllowed(
     auth.user.id,
     auth.user.role,
     auth.user.permissions?.strictProjectIsolation,
-    d.projectId
+    [d.projectId]
   );
   if (!allowed) {
     return NextResponse.json(
@@ -212,6 +749,62 @@ export async function POST(request: Request) {
     return NextResponse.json({ deletedLocationId: d.id });
   }
 
+  if (d.action === "upsert_history_rank") {
+    if (!isValidChannelEngine(d.channel, d.engine)) {
+      return NextResponse.json(
+        { error: "Invalid channel or engine" },
+        { status: 400 }
+      );
+    }
+    const [kwRow] = await db
+      .select({ id: projectKeywords.id, channels: projectKeywords.channels })
+      .from(projectKeywords)
+      .where(
+        and(
+          eq(projectKeywords.id, d.keywordId),
+          eq(projectKeywords.projectId, d.projectId)
+        )
+      )
+      .limit(1);
+    if (!kwRow) {
+      return NextResponse.json({ error: "Keyword not found" }, { status: 404 });
+    }
+    if (d.locationId !== null) {
+      const [locRow] = await db
+        .select({ id: projectLocations.id })
+        .from(projectLocations)
+        .where(
+          and(
+            eq(projectLocations.id, d.locationId),
+            eq(projectLocations.projectId, d.projectId)
+          )
+        )
+        .limit(1);
+      if (!locRow) {
+        return NextResponse.json({ error: "Location not found" }, { status: 404 });
+      }
+    }
+
+    const historyRow = await upsertHistoryCell({
+      keywordId: d.keywordId,
+      projectId: d.projectId,
+      locationId: d.locationId,
+      channel: d.channel,
+      engine: d.engine,
+      checkDate: d.checkDate,
+      pos: d.pos,
+      cited: d.cited,
+    });
+    const rankingRow = await syncSlotSummaryFromHistory({
+      keywordId: d.keywordId,
+      projectId: d.projectId,
+      locationId: d.locationId,
+      channel: d.channel,
+      engine: d.engine,
+    });
+    return NextResponse.json({ historyRow, ranking: rankingRow });
+  }
+
   if (d.action === "upsert_rank") {
     if (!isValidChannelEngine(d.channel, d.engine)) {
       return NextResponse.json(
@@ -219,7 +812,6 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-
     const [kwRow] = await db
       .select()
       .from(projectKeywords)
@@ -233,7 +825,6 @@ export async function POST(request: Request) {
     if (!kwRow) {
       return NextResponse.json({ error: "Keyword not found" }, { status: 404 });
     }
-
     if (d.locationId !== null) {
       const [locRow] = await db
         .select({ id: projectLocations.id })
@@ -246,12 +837,20 @@ export async function POST(request: Request) {
         )
         .limit(1);
       if (!locRow) {
-        return NextResponse.json(
-          { error: "Location not found" },
-          { status: 404 }
-        );
+        return NextResponse.json({ error: "Location not found" }, { status: 404 });
       }
     }
+
+    const historyRow = await upsertHistoryCell({
+      keywordId: d.keywordId,
+      projectId: d.projectId,
+      locationId: d.locationId,
+      channel: d.channel,
+      engine: d.engine,
+      checkDate: todayStr,
+      pos: d.currentPos,
+      cited: d.cited,
+    });
 
     const [existing] = await db
       .select()
@@ -280,63 +879,19 @@ export async function POST(request: Request) {
       { currentPos: d.currentPos, cited: d.cited }
     );
 
-    const nextCitedUrl =
-      d.citedUrl !== undefined
-        ? d.citedUrl?.trim() || null
-        : existing?.citedUrl ?? null;
+    const rankingRow = await syncSlotSummaryFromHistory({
+      keywordId: d.keywordId,
+      projectId: d.projectId,
+      locationId: d.locationId,
+      channel: d.channel,
+      engine: d.engine,
+      citedUrl: d.citedUrl,
+    });
 
-    let rankingRow;
-    if (existing) {
-      const [upd] = await db
-        .update(keywordRankings)
-        .set({
-          currentPos: nextState.currentPos,
-          previousPos: nextState.previousPos,
-          bestPos: nextState.bestPos,
-          cited: nextState.cited,
-          citedUrl: nextCitedUrl,
-          checkedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(keywordRankings.id, existing.id))
-        .returning();
-      rankingRow = upd;
-    } else {
-      const [ins] = await db
-        .insert(keywordRankings)
-        .values({
-          keywordId: d.keywordId,
-          projectId: d.projectId,
-          locationId: d.locationId,
-          channel: d.channel,
-          engine: d.engine,
-          currentPos: nextState.currentPos,
-          previousPos: nextState.previousPos,
-          bestPos: nextState.bestPos,
-          cited: nextState.cited,
-          citedUrl: nextCitedUrl,
-          checkedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .returning();
-      rankingRow = ins;
-    }
-
-    // Sync primary Global Google SEO position to project_keywords for Manage/Overview alerts
-    if (d.locationId === null && d.channel === "seo" && d.engine === "google") {
-      await db
-        .update(projectKeywords)
-        .set({
-          currentPos: nextState.currentPos,
-          previousPos: nextState.previousPos,
-          bestPos: nextState.bestPos,
-          lastCheckedAt: new Date(),
-          updatedAt: new Date(),
-        })
-        .where(eq(projectKeywords.id, d.keywordId));
-    }
-
-    return NextResponse.json({ ranking: rankingRow });
+    return NextResponse.json({
+      ranking: { ...rankingRow, currentPos: nextState.currentPos },
+      historyRow,
+    });
   }
 
   if (d.action === "delete_keyword") {
@@ -379,17 +934,22 @@ export async function POST(request: Request) {
           ? Math.min(cur.bestPos, nextPos)
           : nextPos
         : cur.bestPos;
+    const nextChannels = d.channels
+      ? normalizeRankingChannels(d.channels)
+      : normalizeRankingChannels(cur.channels);
 
     const [updated] = await db
       .update(projectKeywords)
       .set({
+        keyword: d.keyword ?? cur.keyword,
+        targetUrl: d.targetUrl ?? cur.targetUrl,
+        channels: nextChannels,
         currentPos: nextPos,
         previousPos: prevPos,
         bestPos: nextBest,
         gscClicks: d.gscClicks ?? cur.gscClicks,
         gscImpressions: d.gscImpressions ?? cur.gscImpressions,
         priority: d.priority ?? cur.priority,
-        targetUrl: d.targetUrl ?? cur.targetUrl,
         country: d.country ?? cur.country,
         lastCheckedAt: new Date(),
         updatedAt: new Date(),
@@ -400,6 +960,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       keyword: {
         ...updated,
+        channels: nextChannels,
         projectName: proj.name,
         projectDomain: proj.domain,
       },
@@ -408,6 +969,13 @@ export async function POST(request: Request) {
 
   if (d.action === "bulk_keywords") {
     const defaultUrl = `https://${proj.domain}/`;
+    const channels = normalizeRankingChannels(d.channels, [d.channel]);
+    const checkDate = d.checkDate ?? todayStr;
+    const primaryCh = channels.includes(d.channel) ? d.channel : channels[0];
+    const targetEngine = isValidChannelEngine(primaryCh, d.engine)
+      ? d.engine
+      : getDefaultEngineForChannel(primaryCh);
+
     const lines = d.rawLines
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -429,6 +997,7 @@ export async function POST(request: Request) {
           keyword: kw,
           targetUrl: url,
           country: d.country,
+          channels,
           currentPos: pos,
           bestPos: pos,
           lastCheckedAt: pos !== null ? new Date() : null,
@@ -448,39 +1017,56 @@ export async function POST(request: Request) {
       .values(rowsToInsert)
       .returning();
 
-    const seedRanks = inserted
-      .filter((k) => k.currentPos !== null)
-      .map((k) => ({
-        keywordId: k.id,
-        projectId: d.projectId,
-        locationId: null,
-        channel: "seo",
-        engine: "google",
-        currentPos: k.currentPos,
-        bestPos: k.bestPos,
-        cited: false,
-        checkedAt: new Date(),
-      }));
-
-    const insertedRanks =
-      seedRanks.length > 0
-        ? await db.insert(keywordRankings).values(seedRanks).returning()
-        : [];
+    const insertedRanks = [];
+    const historyRows = [];
+    if (targetEngine) {
+      for (const k of inserted) {
+        if (k.currentPos !== null) {
+          const h = await upsertHistoryCell({
+            keywordId: k.id,
+            projectId: d.projectId,
+            locationId: d.locationId,
+            channel: primaryCh,
+            engine: targetEngine,
+            checkDate,
+            pos: k.currentPos,
+          });
+          const r = await syncSlotSummaryFromHistory({
+            keywordId: k.id,
+            projectId: d.projectId,
+            locationId: d.locationId,
+            channel: primaryCh,
+            engine: targetEngine,
+          });
+          historyRows.push(h);
+          insertedRanks.push(r);
+        }
+      }
+    }
 
     return NextResponse.json(
       {
         keywords: inserted.map((k) => ({
           ...k,
+          channels,
           projectName: proj.name,
           projectDomain: proj.domain,
         })),
         rankings: insertedRanks,
+        historyRows,
+        checkDate,
       },
       { status: 201 }
     );
   }
 
   // add_keyword
+  const channels = normalizeRankingChannels(d.channels, [d.channel]);
+  const primaryCh = channels.includes(d.channel) ? d.channel : channels[0];
+  const seedEngine = isValidChannelEngine(primaryCh, d.engine)
+    ? d.engine
+    : getDefaultEngineForChannel(primaryCh);
+  const checkDate = d.checkDate ?? todayStr;
   const [created] = await db
     .insert(projectKeywords)
     .values({
@@ -488,6 +1074,7 @@ export async function POST(request: Request) {
       keyword: d.keyword,
       targetUrl: d.targetUrl,
       country: d.country,
+      channels,
       currentPos: d.currentPos ?? null,
       bestPos: d.currentPos ?? null,
       priority: d.priority,
@@ -496,36 +1083,37 @@ export async function POST(request: Request) {
     .returning();
 
   let createdRank = null;
-  if (
-    d.currentPos !== null &&
-    d.currentPos !== undefined &&
-    isValidChannelEngine(d.channel, d.engine)
-  ) {
-    const [r] = await db
-      .insert(keywordRankings)
-      .values({
-        keywordId: created.id,
-        projectId: d.projectId,
-        locationId: d.locationId,
-        channel: d.channel,
-        engine: d.engine,
-        currentPos: d.currentPos,
-        bestPos: d.currentPos,
-        cited: false,
-        checkedAt: new Date(),
-      })
-      .returning();
-    createdRank = r;
+  let createdHistory = null;
+  if (d.currentPos !== null && d.currentPos !== undefined) {
+    createdHistory = await upsertHistoryCell({
+      keywordId: created.id,
+      projectId: d.projectId,
+      locationId: d.locationId,
+      channel: primaryCh,
+      engine: seedEngine,
+      checkDate,
+      pos: d.currentPos,
+    });
+    createdRank = await syncSlotSummaryFromHistory({
+      keywordId: created.id,
+      projectId: d.projectId,
+      locationId: d.locationId,
+      channel: primaryCh,
+      engine: seedEngine,
+    });
   }
 
   return NextResponse.json(
     {
       keyword: {
         ...created,
+        channels,
         projectName: proj.name,
         projectDomain: proj.domain,
       },
       ranking: createdRank,
+      historyRow: createdHistory,
+      checkDate: createdHistory ? checkDate : null,
     },
     { status: 201 }
   );

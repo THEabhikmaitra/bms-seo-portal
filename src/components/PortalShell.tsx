@@ -8,6 +8,7 @@ import {
   Download,
   FilterX,
   GitCompareArrows,
+  Pencil,
   Search,
   Table2,
   TrendingDown,
@@ -29,6 +30,7 @@ import { CalendarDayCell, CalendarView } from "./CalendarView";
 import { DiffHistoryModal } from "./DiffHistoryModal";
 import { EditBacklinkModal } from "./EditBacklinkModal";
 import { ProfileMenu } from "./ProfileMenu";
+import { ProjectManageModal } from "./ProjectManageModal";
 import { QuickAddBar } from "./QuickAddBar";
 import { SearchSelect } from "./SearchSelect";
 import { TargetsProgressBar } from "./TargetsProgressBar";
@@ -95,6 +97,15 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
     if ([50, 100, 200, 500, 1000].includes(val)) {
       setPageSize(val);
     }
+    const sp = new URLSearchParams(window.location.search);
+    const pParam = sp.get("projectId");
+    if (pParam && /^\d+$/.test(pParam)) setProjectId(pParam);
+    const qaParam = sp.get("qaStatus");
+    if (qaParam) setQaStatus(qaParam);
+    const domParam = sp.get("domain");
+    if (domParam) setDomain(domParam);
+    const qParam = sp.get("q");
+    if (qParam) setQ(qParam);
   }, []);
 
   // Data
@@ -113,6 +124,7 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
   const [editingRow, setEditingRow] = useState<BacklinkRow | null>(null);
   const [diffBacklinkId, setDiffBacklinkId] = useState<number | null>(null);
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const [projManageOpen, setProjManageOpen] = useState(false);
 
   const loadMeta = useCallback(async () => {
     const res = await fetch("/api/meta");
@@ -635,29 +647,46 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
               </div>
 
               {/* Filters (searchable keyboard comboboxes) */}
-              <div className="w-[120px] shrink-0">
-                <SearchSelect
-                  compact
-                  ariaLabel="Filter by project"
-                  placeholder="Project"
-                  searchPlaceholder="Search project..."
-                  options={[
-                    { value: "", label: "All Projects" },
-                    ...meta.projects.map((p) => ({
-                      value: String(p.id),
-                      label: p.name,
-                      subLabel: `${p.domain}${p.groupName ? ` · ${p.groupName}` : ""}`,
-                      iconUrl: p.faviconData,
-                      keywords: `${p.name} ${p.domain} ${p.groupName || ""} ${(p.tags || []).join(" ")}`,
-                    })),
-                  ]}
-                  value={projectId}
-                  onChange={(val) => {
-                    setProjectId(val);
-                    setTargetLinkId("");
-                    setPage(1);
-                  }}
-                />
+              <div className="flex shrink-0 items-center gap-0.5">
+                <div className="w-[120px] shrink-0">
+                  <SearchSelect
+                    compact
+                    ariaLabel="Filter by project"
+                    placeholder="Project"
+                    searchPlaceholder="Search project..."
+                    options={[
+                      { value: "", label: "All Projects" },
+                      ...(meta.managedProjects ?? meta.projects).map((p) => ({
+                        value: String(p.id),
+                        label:
+                          p.status && p.status !== "active"
+                            ? `${p.name} (${p.status === "paused" ? "Paused" : "Archived"})`
+                            : p.name,
+                        subLabel: `${p.domain}${p.groupName ? ` · ${p.groupName}` : ""}`,
+                        iconUrl: p.faviconData,
+                        keywords: `${p.name} ${p.domain} ${p.groupName || ""} ${(p.tags || []).join(" ")} ${p.status || ""}`,
+                      })),
+                    ]}
+                    value={projectId}
+                    onChange={(val) => {
+                      setProjectId(val);
+                      setTargetLinkId("");
+                      setPage(1);
+                    }}
+                  />
+                </div>
+                {user.role === "admin" && (
+                  <button
+                    type="button"
+                    onClick={() => setProjManageOpen(true)}
+                    title="Projects: Edit Name/Link, Pause, Archive, Delete"
+                    aria-label="Manage Projects"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-[11px] font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                  >
+                    <Pencil className="h-3 w-3" aria-hidden="true" />
+                    <span className="hidden sm:inline">Projects</span>
+                  </button>
+                )}
               </div>
 
               <div className="w-[125px] shrink-0">
@@ -1090,6 +1119,21 @@ export function PortalShell({ user, initialToday }: PortalShellProps) {
         backlinkId={diffBacklinkId}
         onClose={() => setDiffBacklinkId(null)}
       />
+
+      {user.role === "admin" && (
+        <ProjectManageModal
+          open={projManageOpen}
+          onClose={() => setProjManageOpen(false)}
+          projects={meta.managedProjects ?? meta.projects}
+          initialEditProjectId={projectId ? Number(projectId) : null}
+          onChanged={refreshAll}
+          onFilterByProject={(pid) => {
+            setProjectId(pid);
+            setTargetLinkId("");
+            setPage(1);
+          }}
+        />
+      )}
     </div>
   );
 }

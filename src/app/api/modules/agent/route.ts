@@ -3,6 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { agentLogs, agentWorkers, backlinks } from "@/db/schema";
+import { logBacklinkFromModule } from "@/lib/backlink-sync";
 import { runHttpStatusBatch } from "@/lib/http-checker";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
@@ -29,6 +30,13 @@ const runPlaybookSchema = z.object({
   playbook: z.string().trim().min(1).max(120),
   zeroHitl: z.boolean().default(true),
   riskThreshold: z.coerce.number().int().min(50).max(99).default(92),
+});
+
+const agentLogBacklinkSchema = z.object({
+  action: z.literal("log_backlink"),
+  publishedUrl: z.string().trim().min(5).max(1000),
+  targetUrlHint: z.string().trim().max(500).optional(),
+  playbook: z.string().trim().max(120).optional(),
 });
 
 export async function GET(request: Request) {
@@ -161,6 +169,38 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { action?: string }).action === "log_backlink"
+  ) {
+    const lb = agentLogBacklinkSchema.safeParse(body);
+    if (!lb.success) {
+      return NextResponse.json({ error: "Enter valid live URL" }, { status: 400 });
+    }
+    const synced = await logBacklinkFromModule({
+      employeeId: auth.user.id,
+      publishedUrl: lb.data.publishedUrl,
+      targetUrlHint: lb.data.targetUrlHint,
+      preferredTypeName: "Citations",
+    });
+    if (!synced.ok) {
+      return NextResponse.json({ error: synced.error }, { status: 400 });
+    }
+    await db.insert(agentLogs).values({
+      userId: auth.user.id,
+      username: auth.user.username,
+      playbook: lb.data.playbook || "Agent Sync",
+      mode: "0-HITL-AUTO",
+      level: "ok",
+      message: synced.duplicate
+        ? `Duplicate skipped (#${synced.backlinkId}): ${lb.data.publishedUrl}`
+        : `Logged created backlink (#${synced.backlinkId}): ${lb.data.publishedUrl}`,
+    });
+    const logs = await db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50);
+    return NextResponse.json({ logs, backlinkId: synced.backlinkId, duplicate: synced.duplicate });
   }
 
   const parsed = runPlaybookSchema.safeParse(body);

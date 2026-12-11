@@ -7,6 +7,7 @@ import { getSetupState } from "@/lib/setup-state";
 export type ModulePermissionKey = keyof Pick<
   EmployeePermissions,
   | "canViewManage"
+  | "canViewBacklinks"
   | "canViewContent"
   | "canViewOutreach"
   | "canViewAgent"

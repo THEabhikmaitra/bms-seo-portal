@@ -11,12 +11,14 @@ import {
 } from "@/db/schema";
 
 const globalModules = globalThis as unknown as {
-  bmsModulesSchemaV6Ready?: boolean;
+  bmsModulesSchemaV10Ready?: boolean;
 };
 
 const MODULES_MIGRATION_SQL = `
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS group_name VARCHAR(80);
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS tags JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'active';
+UPDATE projects SET status = 'archived' WHERE is_active = FALSE AND status = 'active';
 CREATE TABLE IF NOT EXISTS outreach_mailboxes (
   id SERIAL PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -251,6 +253,64 @@ WHERE pk.current_pos IS NOT NULL
     SELECT 1 FROM keyword_rankings kr
     WHERE kr.keyword_id = pk.id AND kr.location_id IS NULL AND kr.channel = 'seo' AND kr.engine = 'google'
   );
+
+ALTER TABLE project_keywords ADD COLUMN IF NOT EXISTS channels JSONB NOT NULL DEFAULT '["seo"]'::jsonb;
+
+CREATE TABLE IF NOT EXISTS keyword_rank_dates (
+  id SERIAL PRIMARY KEY,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  check_date VARCHAR(10) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kw_rank_dates_proj_date ON keyword_rank_dates (COALESCE(project_id, 0), check_date);
+CREATE INDEX IF NOT EXISTS idx_kw_rank_dates_proj ON keyword_rank_dates (project_id, check_date);
+
+CREATE TABLE IF NOT EXISTS keyword_rank_history (
+  id SERIAL PRIMARY KEY,
+  keyword_id INTEGER NOT NULL REFERENCES project_keywords(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  location_id INTEGER REFERENCES project_locations(id) ON DELETE CASCADE,
+  channel VARCHAR(16) NOT NULL DEFAULT 'seo',
+  engine VARCHAR(32) NOT NULL DEFAULT 'google',
+  check_date VARCHAR(10) NOT NULL,
+  pos INTEGER,
+  cited BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_kw_rank_hist_slot_date ON keyword_rank_history (keyword_id, COALESCE(location_id, 0), channel, engine, check_date);
+CREATE INDEX IF NOT EXISTS idx_kw_rank_hist_kw_date ON keyword_rank_history (keyword_id, check_date);
+CREATE INDEX IF NOT EXISTS idx_kw_rank_hist_proj_date ON keyword_rank_history (project_id, check_date);
+
+INSERT INTO keyword_rank_history (keyword_id, project_id, location_id, channel, engine, check_date, pos, cited)
+SELECT kr.keyword_id, kr.project_id, kr.location_id, kr.channel, kr.engine, TO_CHAR(COALESCE(kr.checked_at, NOW()), 'YYYY-MM-DD'), kr.current_pos, kr.cited
+FROM keyword_rankings kr
+WHERE (kr.current_pos IS NOT NULL OR kr.cited = TRUE)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO keyword_rank_dates (project_id, check_date)
+SELECT DISTINCT project_id, check_date FROM keyword_rank_history
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE project_profiles ADD COLUMN IF NOT EXISTS monthly_links_quota INTEGER NOT NULL DEFAULT 20;
+ALTER TABLE project_profiles ADD COLUMN IF NOT EXISTS monthly_articles_quota INTEGER NOT NULL DEFAULT 4;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS requirements_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS seo_bundle_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS custom_checklist JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS generation_status VARCHAR(24) NOT NULL DEFAULT 'idle';
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS generation_progress INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS generation_step VARCHAR(120);
+ALTER TABLE content_items ADD COLUMN IF NOT EXISTS generation_error TEXT;
+CREATE TABLE IF NOT EXISTS user_ai_configs (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  preferred_provider VARCHAR(24) NOT NULL DEFAULT 'auto',
+  model_name VARCHAR(120),
+  gemini_key_enc TEXT,
+  groq_key_enc TEXT,
+  openrouter_key_enc TEXT,
+  nvidia_key_enc TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 async function seedIfEmpty(): Promise<void> {
@@ -445,8 +505,8 @@ async function seedIfEmpty(): Promise<void> {
 }
 
 export async function ensureModulesReady(): Promise<void> {
-  if (globalModules.bmsModulesSchemaV6Ready) return;
+  if (globalModules.bmsModulesSchemaV10Ready) return;
   await pool.query(MODULES_MIGRATION_SQL);
   await seedIfEmpty();
-  globalModules.bmsModulesSchemaV6Ready = true;
+  globalModules.bmsModulesSchemaV10Ready = true;
 }

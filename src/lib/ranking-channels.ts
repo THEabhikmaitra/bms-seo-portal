@@ -182,3 +182,74 @@ export function computeNextRankTransition(
     cited: nextCited,
   };
 }
+
+export const RANKING_CHANNEL_ORDER: RankingChannelId[] = [
+  "map",
+  "seo",
+  "aeo",
+  "geo",
+  "aao",
+];
+
+export function getDefaultEngineForChannel(channel: RankingChannelId): string {
+  const def = CHANNEL_MAP.get(channel);
+  return def?.engines[0]?.id ?? "google";
+}
+
+export function normalizeRankingChannels(
+  raw: unknown,
+  fallback: RankingChannelId[] = ["seo"]
+): RankingChannelId[] {
+  const arr = Array.isArray(raw) ? raw : [];
+  const validSet = new Set<RankingChannelId>();
+  for (const item of arr) {
+    if (typeof item === "string" && CHANNEL_MAP.has(item as RankingChannelId)) {
+      validSet.add(item as RankingChannelId);
+    }
+  }
+  if (validSet.size === 0) return [...fallback];
+  return RANKING_CHANNEL_ORDER.filter((c) => validSet.has(c));
+}
+
+const CHECK_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidCheckDate(raw: string): boolean {
+  if (!CHECK_DATE_RE.test(raw)) return false;
+  const d = new Date(`${raw}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === raw;
+}
+
+export function sortCheckDatesDesc(dates: string[]): string[] {
+  const unique = new Set<string>();
+  for (const d of dates) {
+    if (isValidCheckDate(d)) unique.add(d);
+  }
+  return Array.from(unique).sort((a, b) => b.localeCompare(a));
+}
+
+export type RankDeltaStatus = "improved" | "declined" | "same" | "na";
+
+export function compareRankAgainstNext(
+  currPos: number | null | undefined,
+  nextColPos: number | null | undefined
+): { status: RankDeltaStatus; delta: number | null } {
+  if (currPos === null || currPos === undefined) {
+    return { status: "na", delta: null };
+  }
+  if (nextColPos === null || nextColPos === undefined) {
+    return { status: "na", delta: null };
+  }
+  if (currPos < nextColPos) {
+    return { status: "improved", delta: nextColPos - currPos };
+  }
+  if (currPos > nextColPos) {
+    return { status: "declined", delta: currPos - nextColPos };
+  }
+  return { status: "same", delta: 0 };
+}
+
+export function escapeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  Archive,
   ArrowLeft,
   ArrowLeftRight,
   CheckCircle2,
@@ -18,8 +19,12 @@ import {
   Lock,
   Mail,
   MapPin,
+  PauseCircle,
+  Pencil,
+  Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -52,6 +57,12 @@ import { MultiTypePicker } from "./MultiTypePicker";
 import { SearchSelect } from "./SearchSelect";
 import { BmsLogo } from "./BmsLogo";
 import { TargetsProgressBar } from "./TargetsProgressBar";
+import {
+  getProjectLifecycleStatus,
+  PROJECT_STATUS_BADGE,
+  ProjectManageModal,
+  type ProjectLifecycleStatus,
+} from "./ProjectManageModal";
 import { AdminUpdateCard } from "./AdminUpdateCard";
 import { buildWindowsOneLineCommand } from "@/lib/launcher";
 import {
@@ -100,6 +111,7 @@ interface ProjectRow {
   faviconData: string | null;
   groupName?: string | null;
   tags?: string[];
+  status?: ProjectLifecycleStatus;
   isActive: boolean;
   assignedUsers: Array<{ id: number; username: string; displayName: string }>;
   backlinksCount: number;
@@ -239,6 +251,9 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [projDomain, setProjDomain] = useState("");
   const [projGroup, setProjGroup] = useState("");
   const [projTags, setProjTags] = useState("");
+  const [projStatusFilter, setProjStatusFilter] = useState<"all" | ProjectLifecycleStatus>("all");
+  const [projManageOpen, setProjManageOpen] = useState(false);
+  const [projEditId, setProjEditId] = useState<number | null>(null);
   const [transferProject, setTransferProject] = useState<ProjectRow | null>(null);
   const [transferUserIds, setTransferUserIds] = useState<number[]>([]);
   const [moveBacklinks, setMoveBacklinks] = useState(false);
@@ -2416,10 +2431,38 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {/* Projects */}
           <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
-            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
-              <FolderKanban className="h-4 w-4 text-blue-600" />
-              Projects ({projectsList.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-700">
+                <FolderKanban className="h-4 w-4 text-blue-600" />
+                Projects ({projectsList.length})
+              </h2>
+              <div className="flex items-center gap-1">
+                {(["all", "active", "paused", "archived"] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setProjStatusFilter(st)}
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-semibold capitalize ${
+                      projStatusFilter === st
+                        ? "bg-slate-900 text-white"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjEditId(null);
+                    setProjManageOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil className="h-2.5 w-2.5" /> Edit All
+                </button>
+              </div>
+            </div>
             <form onSubmit={handleCreateProject} className="space-y-2">
               <input
                 value={projName}
@@ -2458,7 +2501,12 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               </div>
             </form>
             <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-xs">
-              {projectsList.map((p) => (
+              {projectsList
+                .filter((p) => projStatusFilter === "all" || getProjectLifecycleStatus(p) === projStatusFilter)
+                .map((p) => {
+                  const pStatus = getProjectLifecycleStatus(p);
+                  const badge = PROJECT_STATUS_BADGE[pStatus];
+                  return (
                 <li
                   key={p.id}
                   className="flex items-center justify-between gap-2 py-2"
@@ -2476,11 +2524,16 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                       <Globe className="h-4 w-4 shrink-0 text-slate-400" />
                     )}
                     <div className="min-w-0">
-                      <div className="truncate font-medium">
-                        {p.name}{" "}
+                      <div className="flex items-center gap-1.5 truncate font-medium">
+                        <span className="truncate">{p.name}</span>
                         <span className="text-[10px] text-slate-400">
                           ({p.backlinksCount})
                         </span>
+                        {pStatus !== "active" && (
+                          <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        )}
                       </div>
                       <div className="truncate font-mono text-[10px] text-slate-400">
                         {p.domain}
@@ -2508,6 +2561,59 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      title="Edit project name, link, group, status"
+                      onClick={() => {
+                        setProjEditId(p.id);
+                        setProjManageOpen(true);
+                      }}
+                      className="rounded border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      title={pStatus === "paused" ? "Resume project" : "Pause project"}
+                      onClick={async () => {
+                        await fetch(`/api/admin/projects/${p.id}`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            status: pStatus === "paused" ? "active" : "paused",
+                          }),
+                        });
+                        void loadAll();
+                      }}
+                      className={`rounded border p-1 ${
+                        pStatus === "paused"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          : "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
+                      }`}
+                    >
+                      {pStatus === "paused" ? <Play className="h-3 w-3" /> : <PauseCircle className="h-3 w-3" />}
+                    </button>
+                    <button
+                      type="button"
+                      title={pStatus === "archived" ? "Restore project" : "Archive project"}
+                      onClick={async () => {
+                        await fetch(`/api/admin/projects/${p.id}`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            status: pStatus === "archived" ? "active" : "archived",
+                          }),
+                        });
+                        void loadAll();
+                      }}
+                      className={`rounded border p-1 ${
+                        pStatus === "archived"
+                          ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                          : "border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
+                      }`}
+                    >
+                      {pStatus === "archived" ? <RotateCcw className="h-3 w-3" /> : <Archive className="h-3 w-3" />}
+                    </button>
                     <button
                       type="button"
                       disabled={refreshingProjId === p.id}
@@ -2541,6 +2647,7 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     </button>
                     <button
                       type="button"
+                      title="Hard delete project"
                       onClick={async () => {
                         if (!window.confirm(`Hard delete project ${p.name}?`))
                           return;
@@ -2555,8 +2662,19 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
                     </button>
                   </div>
                 </li>
-              ))}
+                  );
+                })}
             </ul>
+            <ProjectManageModal
+              open={projManageOpen}
+              onClose={() => {
+                setProjManageOpen(false);
+                setProjEditId(null);
+              }}
+              projects={projectsList}
+              initialEditProjectId={projEditId}
+              onChanged={() => void loadAll()}
+            />
           </section>
 
           {/* Target Links (connected with Project link) */}

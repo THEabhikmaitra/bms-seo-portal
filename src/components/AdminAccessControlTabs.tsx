@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   KeyRound,
   Layers,
   Loader2,
@@ -15,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { EmployeePermissions, RankingScope } from "@/lib/rbac";
+import { ADMIN_ROLE_PRESETS } from "@/lib/agency-workflows";
 
 export interface PermissionGroupRow extends EmployeePermissions {
   id: number;
@@ -43,6 +46,101 @@ export interface GroupMemberCandidate {
   sessionVersion?: number;
 }
 
+type BoolPermKey = keyof Pick<
+  EmployeePermissions,
+  | "canExport"
+  | "canBulkCopy"
+  | "canCopyRow"
+  | "canBulkImport"
+  | "strictProjectIsolation"
+  | "scopeDomainHints"
+  | "maskUrls"
+  | "watermarkEnabled"
+  | "disablePrint"
+  | "bindSessionToIp"
+  | "autoRevokeOnScrape"
+  | "canViewManage"
+  | "canViewBacklinks"
+  | "canViewContent"
+  | "canViewProjectSecrets"
+  | "canViewOutreach"
+  | "canViewAgent"
+  | "canViewExchange"
+  | "canViewMarket"
+  | "canViewAccount"
+>;
+
+interface PolicySubPoint {
+  key: BoolPermKey;
+  label: string;
+  hint: string;
+}
+
+interface PolicyModuleNode {
+  id: string;
+  title: string;
+  subtitle: string;
+  masterKey?: BoolPermKey;
+  subPoints: PolicySubPoint[];
+}
+
+const POLICY_HIERARCHY: PolicyModuleNode[] = [
+  {
+    id: "backlinks",
+    title: "Backlinks Module",
+    subtitle: "Workspace, URL submission, exports, copy & leaderboard",
+    masterKey: "canViewBacklinks",
+    subPoints: [
+      { key: "canBulkImport", label: "Bulk Import", hint: "Bulk paste modal access" },
+      { key: "canCopyRow", label: "Single Row Copy", hint: "Per-row copy icon button" },
+      { key: "canBulkCopy", label: "Bulk Copy Rows & URLs", hint: "Selection bulk copy toolbar" },
+      { key: "canExport", label: "Export (CSV / XLSX / PDF)", hint: "Allows /api/export & rankings export" },
+      { key: "maskUrls", label: "Mask URLs (Reveal Quota)", hint: "Hide full published URL until clicked" },
+    ],
+  },
+  {
+    id: "manage",
+    title: "Manage (Projects, Teams & Rankings)",
+    subtitle: "Project roster, visibility scope & client secrets",
+    masterKey: "canViewManage",
+    subPoints: [
+      { key: "strictProjectIsolation", label: "Strict Project Isolation", hint: "Hide unassigned projects" },
+      { key: "scopeDomainHints", label: "Scope Domain Hints", hint: "Only show own domains in /api/meta" },
+      { key: "canViewProjectSecrets", label: "View CMS Logins & Client Email", hint: "Reveal stored project secrets" },
+    ],
+  },
+  {
+    id: "content",
+    title: "Content Module",
+    subtitle: "Editorial briefs, drafts & live HTML QA",
+    masterKey: "canViewContent",
+    subPoints: [],
+  },
+  {
+    id: "growth",
+    title: "Outreach, Agent, Exchange, Market & Account",
+    subtitle: "Additional portal workspaces & account tabs",
+    subPoints: [
+      { key: "canViewOutreach", label: "Outreach", hint: "AI + HITL email backlink acquisition" },
+      { key: "canViewAgent", label: "Agent", hint: "Automated API/MCP/Browser workers" },
+      { key: "canViewExchange", label: "Exchange", hint: "B2B reciprocal backlink exchange" },
+      { key: "canViewMarket", label: "Market", hint: "Backlink marketplace & listings" },
+      { key: "canViewAccount", label: "Account", hint: "Workspace account, seats & billing" },
+    ],
+  },
+  {
+    id: "security",
+    title: "Security & Anti-Scraping Guard",
+    subtitle: "Session IP lock, print block, screen watermark & rate protection",
+    subPoints: [
+      { key: "watermarkEnabled", label: "Screen Watermark & No-Select", hint: "Diagonal @user watermark + select-none" },
+      { key: "disablePrint", label: "Block Print / Save PDF", hint: "Hide workspace when printing" },
+      { key: "bindSessionToIp", label: "Lock Cookie to Login IP", hint: "Reject copied session on other IP" },
+      { key: "autoRevokeOnScrape", label: "Auto-Logout on Scrape Burst", hint: "Revoke JWT on 429 threshold" },
+    ],
+  },
+];
+
 const DEFAULT_FORM: Omit<PermissionGroupRow, "id" | "memberCount"> = {
   name: "",
   description: "",
@@ -64,6 +162,7 @@ const DEFAULT_FORM: Omit<PermissionGroupRow, "id" | "memberCount"> = {
   allowedCidrs: "",
   autoRevokeOnScrape: false,
   canViewManage: true,
+  canViewBacklinks: true,
   canViewContent: true,
   canViewProjectSecrets: false,
   canViewOutreach: false,
@@ -72,53 +171,6 @@ const DEFAULT_FORM: Omit<PermissionGroupRow, "id" | "memberCount"> = {
   canViewMarket: false,
   canViewAccount: true,
 };
-
-const BOOL_CONTROLS: Array<{
-  key: keyof Pick<
-    EmployeePermissions,
-    | "canExport"
-    | "canBulkCopy"
-    | "canCopyRow"
-    | "canBulkImport"
-    | "strictProjectIsolation"
-    | "scopeDomainHints"
-    | "maskUrls"
-    | "watermarkEnabled"
-    | "disablePrint"
-    | "bindSessionToIp"
-    | "autoRevokeOnScrape"
-    | "canViewManage"
-    | "canViewContent"
-    | "canViewProjectSecrets"
-    | "canViewOutreach"
-    | "canViewAgent"
-    | "canViewExchange"
-    | "canViewMarket"
-    | "canViewAccount"
-  >;
-  label: string;
-  hint: string;
-}> = [
-  { key: "canExport", label: "Allow Export (CSV/XLSX/PDF)", hint: "Allows /api/export downloads" },
-  { key: "canBulkCopy", label: "Allow Bulk Copy", hint: "Copy Rows & Copy URLs checkboxes" },
-  { key: "canCopyRow", label: "Allow Single Row Copy", hint: "Per-row copy icon button" },
-  { key: "canBulkImport", label: "Allow Bulk Import", hint: "Bulk paste modal access" },
-  { key: "strictProjectIsolation", label: "Strict Project Isolation", hint: "Hide unassigned projects" },
-  { key: "scopeDomainHints", label: "Scope Domain Hints", hint: "Only show own domains in /api/meta" },
-  { key: "maskUrls", label: "Mask URLs (Reveal Quota)", hint: "Hide full URL until clicked" },
-  { key: "watermarkEnabled", label: "Screen Watermark & No-Select", hint: "Diagonal @user watermark + select-none" },
-  { key: "disablePrint", label: "Block Print / Save PDF", hint: "Hide workspace when printing" },
-  { key: "bindSessionToIp", label: "Lock Cookie to Login IP", hint: "Reject copied session on other IP" },
-  { key: "autoRevokeOnScrape", label: "Auto-Logout on Scrape Burst", hint: "Revoke JWT on 429 threshold" },
-  { key: "canViewManage", label: "Module: Manage", hint: "Project hub, keywords & info" },
-  { key: "canViewContent", label: "Module: Content", hint: "Editorial briefs, drafts & on-page QA" },
-  { key: "canViewProjectSecrets", label: "View Project Logins & Client Email", hint: "Reveal CMS credentials inside Manage" },
-  { key: "canViewOutreach", label: "Module: Outreach", hint: "AI + HITL email backlink acquisition" },
-  { key: "canViewAgent", label: "Module: Agent", hint: "Automated API/MCP/Browser workers" },
-  { key: "canViewExchange", label: "Module: Exchange", hint: "B2B reciprocal backlink exchange" },
-  { key: "canViewMarket", label: "Module: Market", hint: "Backlink marketplace & listings" },
-  { key: "canViewAccount", label: "Module: Account", hint: "Workspace account, seats & billing" },
-];
 
 export function AdminGroupsTab({
   groups,
@@ -134,9 +186,21 @@ export function AdminGroupsTab({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(DEFAULT_FORM);
   const [assignUserIds, setAssignUserIds] = useState<number[]>([]);
+  const [expandedNodes, setExpandedNodes] = useState<string[]>([
+    "backlinks",
+    "manage",
+    "growth",
+    "security",
+  ]);
   const [saving, setSaving] = useState(false);
 
   const employees = users.filter((u) => u.role === "employee");
+
+  function toggleNodeExpanded(id: string) {
+    setExpandedNodes((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
 
   function loadForEdit(g: PermissionGroupRow) {
     setEditingId(g.id);
@@ -161,6 +225,7 @@ export function AdminGroupsTab({
       allowedCidrs: g.allowedCidrs || "",
       autoRevokeOnScrape: g.autoRevokeOnScrape,
       canViewManage: g.canViewManage ?? true,
+      canViewBacklinks: g.canViewBacklinks ?? true,
       canViewContent: g.canViewContent ?? true,
       canViewProjectSecrets: g.canViewProjectSecrets ?? false,
       canViewOutreach: g.canViewOutreach ?? false,
@@ -240,6 +305,30 @@ export function AdminGroupsTab({
           )}
         </div>
 
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            1-Click Preset:
+          </span>
+          {ADMIN_ROLE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              title={preset.description}
+              onClick={() =>
+                setForm((prev) => ({
+                  ...prev,
+                  ...preset.policy,
+                  name: prev.name || preset.label,
+                  description: prev.description || preset.description,
+                }))
+              }
+              className="rounded-md border border-indigo-200 bg-indigo-50/70 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+
         <div className="grid grid-cols-1 gap-2">
           <input
             required
@@ -256,116 +345,219 @@ export function AdminGroupsTab({
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-          {BOOL_CONTROLS.map((c) => (
-            <label
-              key={c.key}
-              title={c.hint}
-              className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-            >
-              <input
-                type="checkbox"
-                checked={Boolean(form[c.key])}
-                onChange={(e) =>
-                  setForm({ ...form, [c.key]: e.target.checked })
-                }
-              />
-              <span className="truncate">{c.label}</span>
-            </label>
-          ))}
-        </div>
+        {/* Hierarchical Module + Sub-Points Policy Tree */}
+        <div className="space-y-2">
+          {POLICY_HIERARCHY.map((node) => {
+            const masterEnabled = node.masterKey ? Boolean(form[node.masterKey]) : true;
+            const expanded = expandedNodes.includes(node.id);
+            const hasChildren = node.subPoints.length > 0 || node.id === "backlinks" || node.id === "security";
 
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-500">
-              Ranking View
-            </label>
-            <select
-              value={form.rankingScope}
-              onChange={(e) =>
-                setForm({ ...form, rankingScope: e.target.value as RankingScope })
-              }
-              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-            >
-              <option value="off">Disabled (403)</option>
-              <option value="self_only">Self Only</option>
-              <option value="full">Full Team</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-500">
-              Max Rows/Page
-            </label>
-            <select
-              value={form.maxPageSize}
-              onChange={(e) =>
-                setForm({ ...form, maxPageSize: Number(e.target.value) })
-              }
-              className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-            >
-              {[25, 50, 100, 200, 500, 1000].map((n) => (
-                <option key={n} value={n}>
-                  {n} rows
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-500">
-              History Days (0=All)
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={3650}
-              value={form.historyDaysLimit}
-              onChange={(e) =>
-                setForm({ ...form, historyDaysLimit: Number(e.target.value) || 0 })
-              }
-              className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-500">
-              Reads / Min
-            </label>
-            <input
-              type="number"
-              min={0}
-              max={1000}
-              value={form.readRateLimitPerMin}
-              onChange={(e) =>
-                setForm({ ...form, readRateLimitPerMin: Number(e.target.value) || 0 })
-              }
-              className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-500">
-              Reveals / Min
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={500}
-              value={form.revealQuotaPerMin}
-              onChange={(e) =>
-                setForm({ ...form, revealQuotaPerMin: Number(e.target.value) || 15 })
-              }
-              className="w-full rounded-lg border border-slate-300 px-2 py-1 text-xs"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase text-slate-500">
-              Allowed CIDRs
-            </label>
-            <input
-              value={form.allowedCidrs || ""}
-              onChange={(e) => setForm({ ...form, allowedCidrs: e.target.value })}
-              placeholder="192.168.1.0/24"
-              className="w-full rounded-lg border border-slate-300 px-2 py-1 font-mono text-[11px]"
-            />
-          </div>
+            return (
+              <div
+                key={node.id}
+                className={`rounded-xl border transition ${
+                  node.masterKey && !masterEnabled
+                    ? "border-slate-200 bg-slate-50/50"
+                    : "border-slate-200 bg-white"
+                }`}
+              >
+                {/* Module Parent Header */}
+                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {hasChildren ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleNodeExpanded(node.id)}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        aria-label={expanded ? `Collapse ${node.title}` : `Expand ${node.title}`}
+                      >
+                        {expanded ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="w-4" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-bold text-slate-900">
+                        {node.title}
+                      </div>
+                      <div className="truncate text-[10px] text-slate-500">
+                        {node.subtitle}
+                      </div>
+                    </div>
+                  </div>
+
+                  {node.masterKey ? (
+                    <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={masterEnabled}
+                        onChange={(e) =>
+                          setForm({ ...form, [node.masterKey!]: e.target.checked })
+                        }
+                      />
+                      <span>{masterEnabled ? "Module ON" : "Module OFF"}</span>
+                    </label>
+                  ) : (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {node.subPoints.filter((s) => Boolean(form[s.key])).length}/{node.subPoints.length}
+                    </span>
+                  )}
+                </div>
+
+                {/* Indented Sub-Points */}
+                {expanded && hasChildren && (
+                  <div
+                    className={`mx-3 mb-2.5 ml-5 space-y-2 border-l-2 pl-3 ${
+                      node.masterKey && !masterEnabled
+                        ? "border-slate-200 opacity-50"
+                        : "border-indigo-200"
+                    }`}
+                  >
+                    {node.subPoints.length > 0 && (
+                      <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                        {node.subPoints.map((sp) => (
+                          <label
+                            key={sp.key}
+                            title={sp.hint}
+                            className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            <input
+                              type="checkbox"
+                              disabled={Boolean(node.masterKey && !masterEnabled)}
+                              checked={Boolean(form[sp.key])}
+                              onChange={(e) =>
+                                setForm({ ...form, [sp.key]: e.target.checked })
+                              }
+                            />
+                            <span className="truncate">{sp.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Backlinks numerical & scope sub-points */}
+                    {node.id === "backlinks" && (
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        <div>
+                          <label className="mb-0.5 block text-[9px] font-semibold uppercase text-slate-500">
+                            Ranking View
+                          </label>
+                          <select
+                            disabled={!masterEnabled}
+                            value={form.rankingScope}
+                            onChange={(e) =>
+                              setForm({ ...form, rankingScope: e.target.value as RankingScope })
+                            }
+                            className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px]"
+                          >
+                            <option value="off">Off (403)</option>
+                            <option value="self_only">Self Only</option>
+                            <option value="full">Full Team</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[9px] font-semibold uppercase text-slate-500">
+                            Max Rows/Pg
+                          </label>
+                          <select
+                            disabled={!masterEnabled}
+                            value={form.maxPageSize}
+                            onChange={(e) =>
+                              setForm({ ...form, maxPageSize: Number(e.target.value) })
+                            }
+                            className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px]"
+                          >
+                            {[25, 50, 100, 200, 500, 1000].map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[9px] font-semibold uppercase text-slate-500">
+                            History Days
+                          </label>
+                          <input
+                            type="number"
+                            disabled={!masterEnabled}
+                            min={0}
+                            max={3650}
+                            value={form.historyDaysLimit}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                historyDaysLimit: Number(e.target.value) || 0,
+                              })
+                            }
+                            className="w-full rounded border border-slate-300 px-1.5 py-1 text-[11px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[9px] font-semibold uppercase text-slate-500">
+                            Reveals/Min
+                          </label>
+                          <input
+                            type="number"
+                            disabled={!masterEnabled}
+                            min={1}
+                            max={500}
+                            value={form.revealQuotaPerMin}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                revealQuotaPerMin: Number(e.target.value) || 15,
+                              })
+                            }
+                            className="w-full rounded border border-slate-300 px-1.5 py-1 text-[11px]"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Security rate & CIDR sub-points */}
+                    {node.id === "security" && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div>
+                          <label className="mb-0.5 block text-[9px] font-semibold uppercase text-slate-500">
+                            Reads / Min (0=Unlim)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000}
+                            value={form.readRateLimitPerMin}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                readRateLimitPerMin: Number(e.target.value) || 0,
+                              })
+                            }
+                            className="w-full rounded border border-slate-300 px-2 py-1 text-[11px]"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-0.5 block text-[9px] font-semibold uppercase text-slate-500">
+                            Allowed CIDRs
+                          </label>
+                          <input
+                            value={form.allowedCidrs || ""}
+                            onChange={(e) => setForm({ ...form, allowedCidrs: e.target.value })}
+                            placeholder="192.168.1.0/24"
+                            className="w-full rounded border border-slate-300 px-2 py-1 font-mono text-[11px]"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {employees.length > 0 && (
@@ -373,7 +565,7 @@ export function AdminGroupsTab({
             <div className="text-[10px] font-semibold uppercase text-slate-500">
               Assign Employees ({assignUserIds.length})
             </div>
-            <div className="max-h-28 overflow-y-auto rounded-lg border border-slate-200 p-1.5 grid grid-cols-2 gap-1">
+            <div className="grid max-h-28 grid-cols-2 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-1.5">
               {employees.map((emp) => (
                 <label
                   key={emp.id}
@@ -446,6 +638,15 @@ export function AdminGroupsTab({
             </div>
 
             <div className="mt-2.5 flex flex-wrap gap-1 text-[10px] font-semibold">
+              <span className={`rounded-full border px-2 py-0.5 ${g.canViewBacklinks ?? true ? "border-blue-200 bg-blue-50 text-blue-700" : "border-rose-200 bg-rose-50 text-rose-700"}`}>
+                Backlinks: {g.canViewBacklinks ?? true ? "ON" : "OFF"}
+              </span>
+              <span className={`rounded-full border px-2 py-0.5 ${g.canViewManage ? "border-blue-200 bg-blue-50 text-blue-700" : "border-slate-200 bg-slate-100 text-slate-500"}`}>
+                Manage: {g.canViewManage ? "ON" : "OFF"}
+              </span>
+              <span className={`rounded-full border px-2 py-0.5 ${g.canViewContent ? "border-blue-200 bg-blue-50 text-blue-700" : "border-slate-200 bg-slate-100 text-slate-500"}`}>
+                Content: {g.canViewContent ? "ON" : "OFF"}
+              </span>
               <span className={`rounded-full border px-2 py-0.5 ${g.canExport ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-rose-200 bg-rose-50 text-rose-700"}`}>
                 Export: {g.canExport ? "ON" : "BLOCKED"}
               </span>
@@ -461,22 +662,9 @@ export function AdminGroupsTab({
               <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
                 History: {g.historyDaysLimit === 0 ? "All" : `${g.historyDaysLimit}d`}
               </span>
-              <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
-                ReadLimit: {g.readRateLimitPerMin === 0 ? "Unlimited" : `${g.readRateLimitPerMin}/m`}
-              </span>
               {g.strictProjectIsolation && (
                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800">
                   Assigned Projects Only
-                </span>
-              )}
-              {g.watermarkEnabled && (
-                <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-purple-700">
-                  Watermark
-                </span>
-              )}
-              {g.bindSessionToIp && (
-                <span className="rounded-full border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-cyan-700">
-                  IP-Bound Cookie
                 </span>
               )}
               {g.allowedCidrs && (
@@ -630,6 +818,25 @@ export function AdminUserOverrideModal({
     });
   }
 
+  function renderTriSelect(key: BoolPermKey, label: string) {
+    const cur = overrides[key];
+    const val = cur === undefined || cur === null ? "inherit" : cur ? "true" : "false";
+    return (
+      <div key={key} className="rounded-lg border border-slate-200 p-2">
+        <div className="mb-1 text-[11px] font-semibold text-slate-700">{label}</div>
+        <select
+          value={val}
+          onChange={(e) => setTriBool(key, e.target.value)}
+          className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px]"
+        >
+          <option value="inherit">Inherit from Group</option>
+          <option value="true">Force Allow (ON)</option>
+          <option value="false">Force Block (OFF)</option>
+        </select>
+      </div>
+    );
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!user) return;
@@ -675,7 +882,7 @@ export function AdminUserOverrideModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3">
       <form
         onSubmit={handleSave}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl space-y-3"
+        className="max-h-[90vh] w-full max-w-xl space-y-3 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <div>
@@ -684,7 +891,7 @@ export function AdminUserOverrideModal({
               Access Policy — @{user.username}
             </h3>
             <p className="text-[11px] text-slate-500">
-              Assign a Permission Group and optional per-user overrides.
+              Assign a Permission Group and optional hierarchical module overrides.
             </p>
           </div>
           <button
@@ -715,28 +922,18 @@ export function AdminUserOverrideModal({
           </select>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {BOOL_CONTROLS.map((c) => {
-            const cur = overrides[c.key];
-            const val =
-              cur === undefined || cur === null ? "inherit" : cur ? "true" : "false";
-            return (
-              <div key={c.key} className="rounded-lg border border-slate-200 p-2">
-                <div className="mb-1 text-[11px] font-semibold text-slate-700">
-                  {c.label}
+        <div className="space-y-2">
+          {POLICY_HIERARCHY.map((node) => (
+            <div key={node.id} className="space-y-2 rounded-xl border border-slate-200 p-2.5">
+              <div className="text-xs font-bold text-slate-900">{node.title}</div>
+              {node.masterKey && renderTriSelect(node.masterKey, `Entire ${node.title}`)}
+              {node.subPoints.length > 0 && (
+                <div className="ml-3 grid grid-cols-1 gap-1.5 border-l-2 border-indigo-200 pl-3 sm:grid-cols-2">
+                  {node.subPoints.map((sp) => renderTriSelect(sp.key, sp.label))}
                 </div>
-                <select
-                  value={val}
-                  onChange={(e) => setTriBool(c.key, e.target.value)}
-                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px]"
-                >
-                  <option value="inherit">Inherit from Group</option>
-                  <option value="true">Force Allow (ON)</option>
-                  <option value="false">Force Block (OFF)</option>
-                </select>
-              </div>
-            );
-          })}
+              )}
+            </div>
+          ))}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -787,12 +984,10 @@ export function AdminUserOverrideModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+        <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2">
           <button
             type="button"
-            onClick={() => {
-              setOverrides({});
-            }}
+            onClick={() => setOverrides({})}
             className="mr-auto text-[11px] font-medium text-slate-500 hover:text-slate-800"
           >
             <KeyRound className="mr-1 inline h-3 w-3" />

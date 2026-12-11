@@ -3,9 +3,12 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { marketListings, marketOrders } from "@/db/schema";
+import { logBacklinkFromModule } from "@/lib/backlink-sync";
+import { inspectHtmlForBacklink } from "@/lib/http-checker";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { safeFetchPublicUrl } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +33,11 @@ const postSchema = z.discriminatedUnion("action", [
 
 const patchOrderSchema = z.object({
   id: z.coerce.number().int().positive(),
-  status: z.enum(["Escrow Held", "In Editorial Review", "Published"]),
+  action: z.enum(["status", "verify_and_log"]).default("status"),
+  status: z
+    .enum(["Escrow Held", "In Editorial Review", "Published", "QA Verified"])
+    .optional(),
+  publishedUrl: z.string().trim().max(1000).optional(),
 });
 
 export async function GET() {
@@ -147,6 +154,83 @@ export async function PATCH(request: Request) {
   const parsed = patchOrderSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid order status update" }, { status: 400 });
+  }
+
+  if (parsed.data.action === "verify_and_log") {
+    const pubUrl = parsed.data.publishedUrl?.trim();
+    if (!pubUrl) {
+      return NextResponse.json({ error: "Enter published article URL" }, { status: 400 });
+    }
+    const [ord] = await db
+      .select()
+      .from(marketOrders)
+      .where(eq(marketOrders.id, parsed.data.id))
+      .limit(1);
+    if (!ord) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
+    const normTarget = /^https?:\/\//i.test(ord.targetUrl)
+      ? ord.targetUrl
+      : `https://${ord.targetUrl}`;
+    const normPub = /^https?:\/\//i.test(pubUrl) ? pubUrl : `https://${pubUrl}`;
+
+    let qaOk = false;
+    let qaReason = "Could not verify backlink on page";
+    let anchorFound: string | null = null;
+    try {
+      const res = await safeFetchPublicUrl(normPub, { timeoutMs: 8000 });
+      const html = (await res.text()).slice(0, 512 * 1024);
+      const qa = inspectHtmlForBacklink(
+        html,
+        normPub,
+        normTarget,
+        res.headers.get("x-robots-tag")
+      );
+      if (res.ok && qa.linkFound && !qa.isNoindex) {
+        qaOk = true;
+        anchorFound = qa.anchorText;
+      } else if (!res.ok) {
+        qaReason = `HTTP ${res.status} — article URL not reachable`;
+      } else if (qa.isNoindex) {
+        qaReason = "Page has noindex tag — ask publisher to remove";
+      } else {
+        qaReason = `Link to ${ord.targetUrl} not found on page`;
+      }
+    } catch (err) {
+      qaReason = err instanceof Error ? err.message : "Network verification failed";
+    }
+
+    if (!qaOk) {
+      return NextResponse.json({ error: qaReason }, { status: 422 });
+    }
+
+    const synced = await logBacklinkFromModule({
+      employeeId: auth.user.id,
+      publishedUrl: normPub,
+      targetUrlHint: ord.targetUrl,
+      preferredTypeName: "Guest Post",
+      anchorText: anchorFound || ord.anchor,
+    });
+    if (!synced.ok) {
+      return NextResponse.json({ error: synced.error }, { status: 400 });
+    }
+
+    const [verifiedOrder] = await db
+      .update(marketOrders)
+      .set({ status: "QA Verified", updatedAt: new Date() })
+      .where(eq(marketOrders.id, ord.id))
+      .returning();
+
+    return NextResponse.json({
+      order: verifiedOrder,
+      backlinkId: synced.backlinkId,
+      duplicate: synced.duplicate,
+    });
+  }
+
+  if (!parsed.data.status) {
+    return NextResponse.json({ error: "Missing order status" }, { status: 400 });
   }
 
   const [updated] = await db

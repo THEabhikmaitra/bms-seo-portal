@@ -10,6 +10,8 @@ const bulkProjectActionSchema = z.object({
   projectIds: z.array(z.number().int().positive()).min(1).max(500),
   action: z.enum([
     "activate",
+    "pause",
+    "archive",
     "deactivate",
     "delete",
     "assign_users",
@@ -40,10 +42,21 @@ export async function POST(request: Request) {
   const { projectIds, action, assignedUserIds } = parsed.data;
   const ids = Array.from(new Set(projectIds));
 
-  if (action === "activate" || action === "deactivate") {
+  if (
+    action === "activate" ||
+    action === "pause" ||
+    action === "archive" ||
+    action === "deactivate"
+  ) {
+    const nextStatus =
+      action === "activate"
+        ? "active"
+        : action === "pause"
+        ? "paused"
+        : "archived";
     const updated = await db
       .update(projects)
-      .set({ isActive: action === "activate" })
+      .set({ status: nextStatus, isActive: nextStatus === "active" })
       .where(inArray(projects.id, ids))
       .returning({ id: projects.id });
     return NextResponse.json({ ok: true, affected: updated.length });

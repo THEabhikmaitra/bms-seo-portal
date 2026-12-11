@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  Archive,
   ArrowLeftRight,
   CheckCircle2,
   ChevronDown,
@@ -18,11 +19,14 @@ import {
   Globe,
   Link2,
   Loader2,
+  PauseCircle,
   Pencil,
+  Play,
   Plus,
   Power,
   PowerOff,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Target,
@@ -41,6 +45,12 @@ import { BulkImportModal } from "./BulkImportModal";
 import { DiffHistoryModal } from "./DiffHistoryModal";
 import { EditBacklinkModal } from "./EditBacklinkModal";
 import { ModalDialog } from "./ModalDialog";
+import {
+  getProjectLifecycleStatus,
+  PROJECT_STATUS_BADGE,
+  ProjectManageModal,
+  type ProjectLifecycleStatus,
+} from "./ProjectManageModal";
 import { SearchSelect } from "./SearchSelect";
 import type { BacklinksTableFilterSeed } from "./AdminBacklinksTableTab";
 
@@ -87,6 +97,9 @@ interface ProjectOverviewRow {
   domain: string;
   siteName: string | null;
   faviconData: string | null;
+  groupName?: string | null;
+  tags?: string[];
+  status?: ProjectLifecycleStatus;
   isActive: boolean;
   createdAt: string;
   targetLinks: ProjectTargetLink[];
@@ -154,6 +167,8 @@ export function AdminProjectsTableTab({
   const [projects, setProjects] = useState<ProjectOverviewRow[]>([]);
   const [totals, setTotals] = useState({ totalProjects: 0, totalLinks: 0 });
   const [loading, setLoading] = useState(false);
+  const [projEditModalId, setProjEditModalId] = useState<number | null>(null);
+  const [projManageOpen, setProjManageOpen] = useState(false);
 
   // Expansion states:
   // Level 1: expanded projects
@@ -318,7 +333,7 @@ export function AdminProjectsTableTab({
   }
 
   async function runBulkAction(
-    action: "activate" | "deactivate" | "delete" | "assign_users" | "refresh_meta",
+    action: "activate" | "pause" | "archive" | "deactivate" | "delete" | "assign_users" | "refresh_meta",
     extraUserIds?: number[]
   ) {
     if (selectedIds.length === 0) return;
@@ -655,11 +670,20 @@ export function AdminProjectsTableTab({
             <button
               type="button"
               disabled={bulkBusy}
-              onClick={() => runBulkAction("deactivate")}
+              onClick={() => runBulkAction("pause")}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 text-xs font-medium text-amber-800 hover:bg-amber-100"
             >
-              <PowerOff className="h-3.5 w-3.5" />
-              Deactivate
+              <PauseCircle className="h-3.5 w-3.5" />
+              Pause
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => runBulkAction("archive")}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-300 bg-slate-100 px-2 text-xs font-medium text-slate-700 hover:bg-slate-200"
+            >
+              <Archive className="h-3.5 w-3.5" />
+              Archive
             </button>
             <button
               type="button"
@@ -790,9 +814,13 @@ export function AdminProjectsTableTab({
                                 <span className="font-semibold text-slate-900">
                                   {proj.name}
                                 </span>
-                                {!proj.isActive && (
-                                  <span className="rounded bg-slate-200 px-1 py-0.5 text-[10px] font-medium text-slate-600">
-                                    Inactive
+                                {getProjectLifecycleStatus(proj) !== "active" && (
+                                  <span
+                                    className={`rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${
+                                      PROJECT_STATUS_BADGE[getProjectLifecycleStatus(proj)].cls
+                                    }`}
+                                  >
+                                    {PROJECT_STATUS_BADGE[getProjectLifecycleStatus(proj)].label}
                                   </span>
                                 )}
                               </div>
@@ -994,6 +1022,70 @@ export function AdminProjectsTableTab({
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
+                              onClick={() => {
+                                setProjEditModalId(proj.id);
+                                setProjManageOpen(true);
+                              }}
+                              title="Edit Project Name, Link, Group, Status"
+                              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const st = getProjectLifecycleStatus(proj);
+                                await fetch(`/api/admin/projects/${proj.id}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    status: st === "paused" ? "active" : "paused",
+                                  }),
+                                });
+                                refreshEverything();
+                              }}
+                              title={getProjectLifecycleStatus(proj) === "paused" ? "Resume Project" : "Pause Project"}
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium ${
+                                getProjectLifecycleStatus(proj) === "paused"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                  : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                              }`}
+                            >
+                              {getProjectLifecycleStatus(proj) === "paused" ? (
+                                <Play className="h-3 w-3" />
+                              ) : (
+                                <PauseCircle className="h-3 w-3" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const st = getProjectLifecycleStatus(proj);
+                                await fetch(`/api/admin/projects/${proj.id}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    status: st === "archived" ? "active" : "archived",
+                                  }),
+                                });
+                                refreshEverything();
+                              }}
+                              title={getProjectLifecycleStatus(proj) === "archived" ? "Restore Project" : "Archive Project"}
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium ${
+                                getProjectLifecycleStatus(proj) === "archived"
+                                  ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                                  : "border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              }`}
+                            >
+                              {getProjectLifecycleStatus(proj) === "archived" ? (
+                                <RotateCcw className="h-3 w-3" />
+                              ) : (
+                                <Archive className="h-3 w-3" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onOpenTransfer(proj.id)}
                               title="Transfer / Assign Users"
                               className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
@@ -1014,6 +1106,18 @@ export function AdminProjectsTableTab({
                             >
                               <Link2 className="h-3 w-3" />
                               Links
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!window.confirm(`Delete project "${proj.name}" (${proj.domain})?`)) return;
+                                await fetch(`/api/admin/projects/${proj.id}`, { method: "DELETE" });
+                                refreshEverything();
+                              }}
+                              title="Delete Project"
+                              className="inline-flex items-center rounded border border-rose-200 bg-rose-50 px-1.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
+                            >
+                              <Trash2 className="h-3 w-3" />
                             </button>
                           </div>
                         </td>
@@ -1520,6 +1624,26 @@ export function AdminProjectsTableTab({
       <DiffHistoryModal
         backlinkId={diffBacklinkId}
         onClose={() => setDiffBacklinkId(null)}
+      />
+      <ProjectManageModal
+        open={projManageOpen}
+        onClose={() => {
+          setProjManageOpen(false);
+          setProjEditModalId(null);
+        }}
+        projects={projects.map((p) => ({
+          id: p.id,
+          name: p.name,
+          domain: p.domain,
+          siteName: p.siteName,
+          faviconData: p.faviconData,
+          groupName: p.groupName ?? null,
+          tags: p.tags ?? [],
+          status: p.status ?? (p.isActive ? "active" : "archived"),
+          isActive: p.isActive,
+        }))}
+        initialEditProjectId={projEditModalId}
+        onChanged={refreshEverything}
       />
     </div>
   );

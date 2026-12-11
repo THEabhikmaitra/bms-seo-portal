@@ -19,6 +19,7 @@ export interface ProjectItem {
   faviconData?: string | null;
   groupName?: string | null;
   tags?: string[];
+  status?: "active" | "paused" | "archived";
   isActive: boolean;
 }
 
@@ -55,11 +56,14 @@ export interface DomainMappingItem {
 export interface MetaPayload {
   today: string;
   projects: ProjectItem[];
+  managedProjects?: ProjectItem[];
   backlinkTypes: BacklinkTypeItem[];
   targetLinks: TargetLinkItem[];
   employees: EmployeeItem[];
   domains: string[];
   domainMappings?: DomainMappingItem[];
+  nextQuotaProjectId?: number | null;
+  domainCooldowns?: Array<{ projectId: number; domain: string }>;
   alertsCount?: number;
   permissions?: EmployeePermissions;
   maintenanceMessage?: string | null;

@@ -28,6 +28,8 @@ export default async function RankingsPage({
       initialLocations={data.locations}
       initialKeywords={data.keywords}
       initialRankings={data.rankings}
+      initialRankDates={data.rankDates}
+      initialHistory={data.history}
       initialProjectId={validInitialPid}
     />
   );

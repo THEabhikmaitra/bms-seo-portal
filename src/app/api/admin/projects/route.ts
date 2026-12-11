@@ -18,6 +18,7 @@ import { normalizeProjectDomain } from "@/lib/url";
 const createProjectSchema = z.object({
   name: z.string().trim().max(160).optional(),
   domain: z.string().trim().min(3).max(255),
+  status: z.enum(["active", "paused", "archived"]).optional(),
   isActive: z.boolean().optional(),
   groupName: z.string().trim().max(80).nullable().optional(),
   tags: z.union([z.array(z.string().max(32)), z.string().max(500)]).optional(),
@@ -41,6 +42,7 @@ export async function GET() {
         metaFetchedAt: projects.metaFetchedAt,
         groupName: projects.groupName,
         tags: projects.tags,
+        status: projects.status,
         isActive: projects.isActive,
         createdAt: projects.createdAt,
       })
@@ -119,6 +121,8 @@ export async function POST(request: Request) {
   }
 
   const initialName = (parsed.data.name?.trim() || domain).slice(0, 160);
+  const nextStatus =
+    parsed.data.status ?? (parsed.data.isActive === false ? "archived" : "active");
 
   const inserted = await db
     .insert(projects)
@@ -128,7 +132,8 @@ export async function POST(request: Request) {
       metaFetchedAt: new Date(0),
       groupName: normalizeProjectGroup(parsed.data.groupName),
       tags: parseProjectTags(parsed.data.tags),
-      isActive: parsed.data.isActive ?? true,
+      status: nextStatus,
+      isActive: nextStatus === "active",
       createdBy: auth.user.id,
     })
     .onConflictDoNothing({ target: projects.domain })

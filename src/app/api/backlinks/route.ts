@@ -9,7 +9,8 @@ import {
   projects,
   targetLinks,
 } from "@/db/schema";
-import { extractClientIp, requireAuth } from "@/lib/auth";
+import { extractClientIp } from "@/lib/auth";
+import { requireModuleApi } from "@/lib/module-guard";
 import {
   BacklinkFilterParams,
   queryBacklinksPage,
@@ -68,7 +69,7 @@ function parseIntOrNull(val: string | null): number | null {
 }
 
 export async function GET(request: Request) {
-  const auth = await requireAuth();
+  const auth = await requireModuleApi("canViewBacklinks");
   if (auth.error) return auth.error;
 
   ensureHttpWorkerStarted();
@@ -234,7 +235,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAuth();
+  const auth = await requireModuleApi("canViewBacklinks");
   if (auth.error) return auth.error;
 
   let body: unknown;
