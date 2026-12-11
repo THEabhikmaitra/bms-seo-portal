@@ -20,9 +20,9 @@ function getConnectionString(): string {
 function createPool(connectionString = getConnectionString()): Pool {
   return new Pool({
     connectionString,
-    max: 20,
+    max: 45,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 15_000,
   });
 }
 

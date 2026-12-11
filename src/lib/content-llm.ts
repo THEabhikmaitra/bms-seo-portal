@@ -101,8 +101,17 @@ export const FREE_PROVIDER_CATALOG: Array<{
  */
 export class AsyncConcurrencySemaphore {
   private active = 0;
-  private queue: Array<() => void> = [];
-  constructor(private readonly maxConcurrent: number) {}
+  private queue: Array<{
+    resolve: () => void;
+    reject: (err: Error) => void;
+    timer?: ReturnType<typeof setTimeout>;
+  }> = [];
+
+  constructor(
+    private readonly maxConcurrent: number,
+    private readonly maxQueueSize = 150,
+    private readonly maxWaitMs = 90_000
+  ) {}
 
   get inFlight(): number {
     return this.active;
@@ -114,7 +123,21 @@ export class AsyncConcurrencySemaphore {
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
     if (this.active >= this.maxConcurrent) {
-      await new Promise<void>((resolve) => this.queue.push(resolve));
+      if (this.queue.length >= this.maxQueueSize) {
+        throw new Error("Queue full under high concurrency");
+      }
+      await new Promise<void>((resolve, reject) => {
+        const entry: (typeof this.queue)[number] = { resolve, reject };
+        if (this.maxWaitMs > 0) {
+          entry.timer = setTimeout(() => {
+            const idx = this.queue.indexOf(entry);
+            if (idx !== -1) this.queue.splice(idx, 1);
+            reject(new Error("Queue wait timeout"));
+          }, this.maxWaitMs);
+          entry.timer.unref?.();
+        }
+        this.queue.push(entry);
+      });
     }
     this.active += 1;
     try {
@@ -122,28 +145,53 @@ export class AsyncConcurrencySemaphore {
     } finally {
       this.active -= 1;
       const next = this.queue.shift();
-      if (next) next();
+      if (next) {
+        if (next.timer) clearTimeout(next.timer);
+        next.resolve();
+      }
     }
   }
 }
 
-const semaphores: Record<string, AsyncConcurrencySemaphore> = {
-  ollama: new AsyncConcurrencySemaphore(2), // Protect local CPU/GPU from OOM under 50 users
-  gemini: new AsyncConcurrencySemaphore(10),
-  groq: new AsyncConcurrencySemaphore(10),
-  openrouter: new AsyncConcurrencySemaphore(10),
-  nvidia_nim: new AsyncConcurrencySemaphore(10),
-};
+const ollamaSemaphore = new AsyncConcurrencySemaphore(2, 60, 25_000);
+const cloudKeySemaphores = new Map<string, AsyncConcurrencySemaphore>();
+const MAX_KEY_SEMAPHORES = 250;
+
+function getProviderSemaphore(provider: string, keyFingerprint: string): AsyncConcurrencySemaphore {
+  if (provider === "ollama") return ollamaSemaphore;
+  const k = `${provider}:${keyFingerprint}`;
+  let sem = cloudKeySemaphores.get(k);
+  if (!sem) {
+    if (cloudKeySemaphores.size >= MAX_KEY_SEMAPHORES) {
+      const oldest = cloudKeySemaphores.keys().next().value;
+      if (oldest) cloudKeySemaphores.delete(oldest);
+    }
+    sem = new AsyncConcurrencySemaphore(8, 120, 90_000);
+    cloudKeySemaphores.set(k, sem);
+  }
+  return sem;
+}
 
 const providerCooldownUntil = new Map<string, number>();
 
 function isOnCooldown(key: string): boolean {
   const until = providerCooldownUntil.get(key) ?? 0;
-  return Date.now() < until;
+  if (until === 0) return false;
+  if (Date.now() >= until) {
+    providerCooldownUntil.delete(key);
+    return false;
+  }
+  return true;
 }
 
 function markCooldown(key: string, ms = 30_000) {
-  providerCooldownUntil.set(key, Date.now() + ms);
+  const now = Date.now();
+  if (providerCooldownUntil.size > 500) {
+    for (const [k, exp] of providerCooldownUntil) {
+      if (exp <= now) providerCooldownUntil.delete(k);
+    }
+  }
+  providerCooldownUntil.set(key, now + ms);
 }
 
 export interface DetectedProvidersSnapshot {
@@ -209,12 +257,13 @@ export async function detectFreeProvidersSnapshot(
       openrouter: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
       nvidia_nim: Boolean(process.env.NVIDIA_NIM_API_KEY?.trim()),
     },
-    inFlightByProvider: Object.fromEntries(
-      Object.entries(semaphores).map(([k, sem]) => [
-        k,
-        { active: sem.inFlight, waiting: sem.waiting },
-      ])
-    ),
+    inFlightByProvider: {
+      ollama: { active: ollamaSemaphore.inFlight, waiting: ollamaSemaphore.waiting },
+      cloudKeysTracked: {
+        active: Array.from(cloudKeySemaphores.values()).reduce((s, x) => s + x.inFlight, 0),
+        waiting: Array.from(cloudKeySemaphores.values()).reduce((s, x) => s + x.waiting, 0),
+      },
+    },
   };
 }
 
@@ -378,7 +427,7 @@ export async function generateWithFreeBestModel(params: {
         snap.ollama.installedModels[0] ||
         getDefaultModelForProvider("ollama");
       try {
-        const text = await semaphores.ollama.run(() =>
+        const text = await ollamaSemaphore.run(() =>
           callOllamaLocal(model, params.system, params.user, Boolean(params.jsonMode))
         );
         if (text.length > 40) {
@@ -403,7 +452,8 @@ export async function generateWithFreeBestModel(params: {
     }
 
     try {
-      const text = await semaphores[p].run(async () => {
+      const sem = getProviderSemaphore(p, key.slice(-8));
+      const text = await sem.run(async () => {
         if (p === "gemini") {
           return callGeminiFree(key, model, params.system, params.user);
         }

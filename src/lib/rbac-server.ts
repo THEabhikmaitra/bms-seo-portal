@@ -10,6 +10,7 @@ import {
 
 const globalRbac = globalThis as unknown as {
   bmsRbacSchemaV2Ready?: boolean;
+  bmsRbacInitPromise?: Promise<void>;
 };
 
 const RBAC_MIGRATION_SQL = `
@@ -73,9 +74,18 @@ CREATE INDEX IF NOT EXISTS idx_data_audit_logs_user_time ON data_audit_logs (use
 
 export async function ensureRbacReady(): Promise<void> {
   if (globalRbac.bmsRbacSchemaV2Ready) return;
-  await pool.query(RBAC_MIGRATION_SQL);
-  await ensureSeeded();
-  globalRbac.bmsRbacSchemaV2Ready = true;
+  if (!globalRbac.bmsRbacInitPromise) {
+    globalRbac.bmsRbacInitPromise = (async () => {
+      try {
+        await pool.query(RBAC_MIGRATION_SQL);
+        await ensureSeeded();
+        globalRbac.bmsRbacSchemaV2Ready = true;
+      } finally {
+        globalRbac.bmsRbacInitPromise = undefined;
+      }
+    })();
+  }
+  await globalRbac.bmsRbacInitPromise;
 }
 
 export interface UserSecurityContext {

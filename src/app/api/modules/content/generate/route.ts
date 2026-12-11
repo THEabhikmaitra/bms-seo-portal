@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -21,6 +21,11 @@ import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import { getAssignedProjectIdsForUser } from "@/lib/rbac-server";
 
 export const dynamic = "force-dynamic";
+
+const MAX_ACTIVE_WORKER_JOBS = 75;
+const globalGenState = globalThis as unknown as {
+  bmsActiveContentWorkers?: number;
+};
 
 const generateSchema = z.object({
   contentItemId: z.coerce.number().int().positive(),
@@ -64,6 +69,8 @@ async function executeGenerationWorker(params: {
     };
   };
 }) {
+  globalGenState.bmsActiveContentWorkers =
+    (globalGenState.bmsActiveContentWorkers ?? 0) + 1;
   try {
     const result = await runFullFreeContentPipeline({
       projectName: params.projectName,
@@ -79,15 +86,19 @@ async function executeGenerationWorker(params: {
       customChecklist: params.customChecklist,
       aiConfig: params.aiConfig,
       onProgress: async (pct, step) => {
-        await db
-          .update(contentItems)
-          .set({
-            generationStatus: pct >= 100 ? "done" : "generating",
-            generationProgress: pct,
-            generationStep: step.slice(0, 120),
-            updatedAt: new Date(),
-          })
-          .where(eq(contentItems.id, params.itemId));
+        try {
+          await db
+            .update(contentItems)
+            .set({
+              generationStatus: pct >= 100 ? "done" : "generating",
+              generationProgress: pct,
+              generationStep: step.slice(0, 120),
+              updatedAt: new Date(),
+            })
+            .where(eq(contentItems.id, params.itemId));
+        } catch {
+          // Transient pool wait during progress tick must not fail worker
+        }
       },
     });
 
@@ -107,15 +118,24 @@ async function executeGenerationWorker(params: {
       .where(eq(contentItems.id, params.itemId));
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Generation failed";
-    await db
-      .update(contentItems)
-      .set({
-        generationStatus: "error",
-        generationStep: "Failed",
-        generationError: msg.slice(0, 400),
-        updatedAt: new Date(),
-      })
-      .where(eq(contentItems.id, params.itemId));
+    try {
+      await db
+        .update(contentItems)
+        .set({
+          generationStatus: "error",
+          generationStep: "Failed",
+          generationError: msg.slice(0, 400),
+          updatedAt: new Date(),
+        })
+        .where(eq(contentItems.id, params.itemId));
+    } catch {
+      // Ignore secondary DB failure
+    }
+  } finally {
+    globalGenState.bmsActiveContentWorkers = Math.max(
+      0,
+      (globalGenState.bmsActiveContentWorkers ?? 1) - 1
+    );
   }
 }
 
@@ -159,7 +179,37 @@ export async function POST(request: Request) {
     }
   }
 
-  if (item.generationStatus === "generating") {
+  if ((globalGenState.bmsActiveContentWorkers ?? 0) >= MAX_ACTIVE_WORKER_JOBS) {
+    return NextResponse.json(
+      { error: "AI queue busy across team — retry in 10 seconds." },
+      { status: 429, headers: { "Retry-After": "10" } }
+    );
+  }
+
+  // Atomic conditional lock claim: prevents double-start races & recovers orphaned jobs > 5 min old
+  const staleCutoff = new Date(Date.now() - 5 * 60_000);
+  const claimedRows = await db
+    .update(contentItems)
+    .set({
+      generationStatus: "generating",
+      generationProgress: 10,
+      generationStep: "Queued in Free AI Pool",
+      generationError: null,
+      authorUserId: item.authorUserId ?? auth.user.id,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(contentItems.id, item.id),
+        or(
+          ne(contentItems.generationStatus, "generating"),
+          lt(contentItems.updatedAt, staleCutoff)
+        )
+      )
+    )
+    .returning({ id: contentItems.id });
+
+  if (claimedRows.length === 0) {
     return NextResponse.json({
       started: true,
       alreadyRunning: true,
@@ -198,20 +248,18 @@ export async function POST(request: Request) {
   ]);
 
   if (!proj) {
+    await db
+      .update(contentItems)
+      .set({
+        generationStatus: "error",
+        generationError: "Project not found",
+        updatedAt: new Date(),
+      })
+      .where(eq(contentItems.id, item.id));
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
   }
 
-  await db
-    .update(contentItems)
-    .set({
-      generationStatus: "generating",
-      generationProgress: 10,
-      generationStep: "Queued in Free AI Pool",
-      generationError: null,
-      authorUserId: item.authorUserId ?? auth.user.id,
-      updatedAt: new Date(),
-    })
-    .where(eq(contentItems.id, item.id));
+  void sql`SELECT 1`;
 
   const resolvedProvider =
     (d.provider as FreeAiProvider | undefined) ??

@@ -169,55 +169,82 @@ export function ContentWorkspace({
     };
   }
 
-  // Poll live progress while generating; preserve local edits on non-generating dirty items
+  // Lightweight delta polling: fetch tiny status array and only load full body when an item finishes
   useEffect(() => {
     if (activeGeneratingCount === 0) return;
-    const timer = setInterval(async () => {
+    let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const pollOnce = async () => {
+      if (cancelled) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+        timeoutId = setTimeout(pollOnce, 3000);
+        return;
+      }
       try {
-        const res = await fetch("/api/modules/content");
+        const res = await fetch("/api/modules/content?mode=status");
         if (!res.ok) return;
         const data = (await res.json()) as {
-          items?: Array<Record<string, unknown>>;
-          userNameMap?: Record<number, string>;
+          statusItems?: Array<{
+            id: number;
+            stage: ContentStage;
+            wordCount: number;
+            generationStatus: string;
+            generationProgress: number;
+            generationStep: string | null;
+            generationError: string | null;
+          }>;
         };
-        if (data.items) {
-          const serverMap = new Map(
-            data.items.map((raw) => {
-              const norm = normalizeServerRow(raw);
-              return [norm.id, norm];
-            })
-          );
-          setItems((prev) => {
-            const seen = new Set<number>();
-            const next = prev.map((localRow) => {
-              seen.add(localRow.id);
-              const srv = serverMap.get(localRow.id);
-              if (!srv) return localRow;
-              if (dirtyIdsRef.current.has(localRow.id) && srv.generationStatus !== "done") {
-                return {
-                  ...localRow,
-                  generationStatus: srv.generationStatus,
-                  generationProgress: srv.generationProgress,
-                  generationStep: srv.generationStep,
-                };
-              }
-              if (srv.generationStatus === "done") {
-                dirtyIdsRef.current.delete(localRow.id);
-              }
-              return srv;
-            });
-            for (const [id, srv] of serverMap.entries()) {
-              if (!seen.has(id)) next.unshift(srv);
+        if (!data.statusItems || cancelled) return;
+        const statusMap = new Map(data.statusItems.map((s) => [s.id, s]));
+        const newlyFinishedIds: number[] = [];
+
+        setItems((prev) =>
+          prev.map((localRow) => {
+            const st = statusMap.get(localRow.id);
+            if (!st) return localRow;
+            if (
+              localRow.generationStatus === "generating" &&
+              st.generationStatus !== "generating"
+            ) {
+              newlyFinishedIds.push(localRow.id);
             }
-            return next;
-          });
+            return {
+              ...localRow,
+              generationStatus: st.generationStatus,
+              generationProgress: st.generationProgress,
+              generationStep: st.generationStep,
+              generationError: st.generationError,
+            };
+          })
+        );
+
+        for (const finId of newlyFinishedIds) {
+          dirtyIdsRef.current.delete(finId);
+          const itemRes = await fetch(`/api/modules/content?id=${finId}`);
+          if (itemRes.ok) {
+            const itemData = (await itemRes.json()) as { item?: Record<string, unknown> };
+            if (itemData.item) {
+              const norm = normalizeServerRow(itemData.item);
+              setItems((prev) => prev.map((it) => (it.id === norm.id ? norm : it)));
+            }
+          }
         }
-        if (data.userNameMap) setUserNameMap(data.userNameMap);
       } catch {
-        // Retry next tick
+        // Retry next cycle
+      } finally {
+        if (!cancelled) {
+          const jitter = Math.floor(Math.random() * 500);
+          timeoutId = setTimeout(pollOnce, 2000 + jitter);
+        }
       }
-    }, 1500);
-    return () => clearInterval(timer);
+    };
+
+    timeoutId = setTimeout(pollOnce, 1800 + Math.floor(Math.random() * 400));
+    return () => {
+      cancelled = true;
+      if (timeoutId) clearTimeout(timeoutId);
+    };
   }, [activeGeneratingCount]);
 
   const counts = useMemo(() => {

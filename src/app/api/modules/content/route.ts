@@ -132,13 +132,53 @@ export async function GET(request: Request) {
   await ensureModulesReady();
   const { searchParams } = new URL(request.url);
   const projectIdParam = Number(searchParams.get("projectId"));
+  const mode = searchParams.get("mode");
+  const singleId = Number(searchParams.get("id"));
 
   let allowedIds: number[] | null = null;
   if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
     allowedIds = await getAssignedProjectIdsForUser(auth.user.id);
     if (allowedIds.length === 0) {
-      return NextResponse.json({ items: [], projects: [], usersMap: {} });
+      return NextResponse.json({ items: [], projects: [], statusItems: [], userNameMap: {} });
     }
+  }
+
+  if (Number.isInteger(singleId) && singleId > 0) {
+    const [singleRow] = await db
+      .select()
+      .from(contentItems)
+      .where(
+        allowedIds
+          ? and(eq(contentItems.id, singleId), inArray(contentItems.projectId, allowedIds))
+          : eq(contentItems.id, singleId)
+      )
+      .limit(1);
+    return NextResponse.json({
+      item: singleRow ? serializeContentRow(singleRow) : null,
+    });
+  }
+
+  const conds = [];
+  if (allowedIds) conds.push(inArray(contentItems.projectId, allowedIds));
+  if (Number.isInteger(projectIdParam) && projectIdParam > 0) {
+    conds.push(eq(contentItems.projectId, projectIdParam));
+  }
+
+  if (mode === "status") {
+    const statusItems = await db
+      .select({
+        id: contentItems.id,
+        stage: contentItems.stage,
+        wordCount: contentItems.wordCount,
+        generationStatus: contentItems.generationStatus,
+        generationProgress: contentItems.generationProgress,
+        generationStep: contentItems.generationStep,
+        generationError: contentItems.generationError,
+      })
+      .from(contentItems)
+      .where(conds.length > 0 ? and(...conds) : undefined)
+      .orderBy(desc(contentItems.updatedAt));
+    return NextResponse.json({ statusItems });
   }
 
   const projectRows = await (allowedIds
@@ -151,12 +191,6 @@ export async function GET(request: Request) {
         .select({ id: projects.id, name: projects.name, domain: projects.domain })
         .from(projects)
         .orderBy(asc(projects.name)));
-
-  const conds = [];
-  if (allowedIds) conds.push(inArray(contentItems.projectId, allowedIds));
-  if (Number.isInteger(projectIdParam) && projectIdParam > 0) {
-    conds.push(eq(contentItems.projectId, projectIdParam));
-  }
 
   const [items, userRows] = await Promise.all([
     db

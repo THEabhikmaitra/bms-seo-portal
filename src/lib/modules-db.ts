@@ -12,6 +12,7 @@ import {
 
 const globalModules = globalThis as unknown as {
   bmsModulesSchemaV10Ready?: boolean;
+  bmsModulesInitPromise?: Promise<void>;
 };
 
 const MODULES_MIGRATION_SQL = `
@@ -506,7 +507,16 @@ async function seedIfEmpty(): Promise<void> {
 
 export async function ensureModulesReady(): Promise<void> {
   if (globalModules.bmsModulesSchemaV10Ready) return;
-  await pool.query(MODULES_MIGRATION_SQL);
-  await seedIfEmpty();
-  globalModules.bmsModulesSchemaV10Ready = true;
+  if (!globalModules.bmsModulesInitPromise) {
+    globalModules.bmsModulesInitPromise = (async () => {
+      try {
+        await pool.query(MODULES_MIGRATION_SQL);
+        await seedIfEmpty();
+        globalModules.bmsModulesSchemaV10Ready = true;
+      } finally {
+        globalModules.bmsModulesInitPromise = undefined;
+      }
+    })();
+  }
+  await globalModules.bmsModulesInitPromise;
 }

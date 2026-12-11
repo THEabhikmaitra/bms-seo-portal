@@ -30,6 +30,32 @@ test("AsyncConcurrencySemaphore handles 50 concurrent callers within strict cap"
   assert.equal(sem.waiting, 0);
 });
 
+test("AsyncConcurrencySemaphore rejects cleanly when queue overflows or wait expires", async () => {
+  const sem = new AsyncConcurrencySemaphore(1, 2, 40);
+  const releaseLock: { fn?: () => void } = {};
+  const blocker = sem.run(
+    () =>
+      new Promise<void>((res) => {
+        releaseLock.fn = res;
+      })
+  );
+
+  const q1 = sem.run(async () => "ok1").catch((e) => e.message);
+  const q2 = sem.run(async () => "ok2").catch((e) => e.message);
+  const overflow = sem.run(async () => "overflow").catch((e) => e.message);
+
+  assert.equal(await overflow, "Queue full under high concurrency");
+  const r1 = await q1;
+  const r2 = await q2;
+  assert.equal(r1, "Queue wait timeout");
+  assert.equal(r2, "Queue wait timeout");
+
+  releaseLock.fn?.();
+  await blocker;
+  assert.equal(sem.inFlight, 0);
+  assert.equal(sem.waiting, 0);
+});
+
 test("FREE_PROVIDER_CATALOG excludes paid OpenAI/Anthropic and exposes free OpenRouter suffixes", () => {
   const ids = FREE_PROVIDER_CATALOG.map((p) => p.id);
   assert.ok(!ids.includes("openai" as never));
