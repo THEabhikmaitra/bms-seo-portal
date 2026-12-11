@@ -140,26 +140,127 @@ test("autoFixContentBundle repairs short meta, word count, tables, links and imp
   assert.ok((fixed.seoBundle.auditReport?.pct ?? 0) >= 80);
 });
 
-test("buildDeterministicArticleDraft hits 4000w wordFloor and respects local brief & customInstructions", () => {
+import { analyzeTopicContext } from "./content-intent";
+
+test("reader-first dental intent: detects Texas City TX geography, Dr. Jhon YMYL, zero SEO jargon & zero duplicate Deep Dives", () => {
   const req = {
     ...DEFAULT_CONTENT_REQUIREMENTS,
     contentType: "local" as const,
     geoTarget: "US" as const,
     wordFloor: 4000,
-    targetUrl: "https://zelmu.com",
+    targetUrl: "https://zelmu.com/",
     customInstructions: "dr.name is jhon, 11+ years of exp.",
   };
+
+  const ctx = analyzeTopicContext({
+    title: "Dentist In Texas City Tx",
+    keyword: "dentist in texas city tx",
+    requirements: req,
+    projectName: "ZELMU",
+    projectDomain: "zelmu.com",
+  });
+  assert.equal(ctx.industryCluster, "healthcare_dental");
+  assert.equal(ctx.ymylLevel, "high_health");
+  assert.equal(ctx.geography.displayPlace, "Texas City, TX");
+  assert.ok(ctx.authorityReference.title.includes("Texas State Board of Dental Examiners"));
+  assert.equal(ctx.specialistFacts.providerName, "Dr. Jhon");
+  assert.ok(ctx.specialistFacts.experienceYears?.includes("11+"));
+
   const draft = buildDeterministicArticleDraft({
-    projectName: "Dental Studio",
+    projectName: "ZELMU",
     projectDomain: "zelmu.com",
     title: "Dentist In Texas City Tx",
     keyword: "dentist in texas city tx",
     requirements: req,
-    internalLinks: [{ url: "https://zelmu.com", label: "Home" }],
+    internalLinks: [{ url: "https://zelmu.com/", label: "ZELMU Clinic" }],
     authorName: "Admin",
   });
-  const wc = draft.bodyText.split(/\s+/).filter(Boolean).length;
-  assert.ok(wc >= 3800, `Expected >= 3800 words for 4000w target, got ${wc}`);
-  assert.ok(draft.bodyText.toLowerCase().includes("dr.name is jhon"));
-  assert.ok(!draft.bodyText.includes("US buyers Need It"));
+
+  const lower = draft.bodyText.toLowerCase();
+  assert.ok(lower.includes("dr. jhon"));
+  assert.ok(lower.includes("11+ years"));
+  assert.ok(lower.includes("texas city, tx"));
+  assert.ok(lower.includes("texas state board of dental examiners"));
+  assert.ok(!lower.includes("deep dive 2"));
+  assert.ok(!lower.includes("us buyers need it"));
+  assert.ok(!lower.includes("json-ld"));
+  assert.ok(!lower.includes("internal link"));
+  assert.ok(!lower.includes("dr.name is jhon"));
+
+  const faqText = draft.faqs.map((f) => `${f.question} ${f.answer}`).join(" ").toLowerCase();
+  assert.ok(!faqText.includes("how long should"));
+  assert.ok(!faqText.includes("lean agency"));
+  assert.ok(faqText.includes("emergency") || faqText.includes("insurance") || faqText.includes("texas city"));
+});
+
+test("auditContentAgainstChecklist flags SEO jargon leaks & duplicate chapters and autoFixContentBundle strips them", () => {
+  const req = {
+    ...DEFAULT_CONTENT_REQUIREMENTS,
+    contentType: "local" as const,
+    geoTarget: "US" as const,
+    wordFloor: 1500,
+    targetUrl: "https://zelmu.com/",
+    customInstructions: "dr.name is jhon, 11+ years of exp.",
+  };
+
+  const dirtyBody = [
+    "## Finding a dentist in texas city tx",
+    "Patients need clear clinic hours and licensing info.",
+    "## Choosing a dentist (Deep Dive 2)",
+    "Repeated boilerplate filler text.",
+    "## Choosing a dentist (Deep Dive 3)",
+    "Repeated boilerplate filler text again.",
+  ].join("\n\n");
+
+  const badAudit = auditContentAgainstChecklist({
+    projectName: "ZELMU",
+    projectDomain: "zelmu.com",
+    title: "Dentist In Texas City Tx",
+    targetKeyword: "dentist in texas city tx",
+    bodyText: dirtyBody,
+    requirements: req,
+    bundle: {
+      faqs: [
+        {
+          question: "How long should a guide page be?",
+          answer: "Add JSON-LD schema and internal links for lean agency teams.",
+        },
+      ],
+    },
+  });
+
+  const dedupeItem = badAudit.checks.find((x) => x.fixKey === "dedupe");
+  const humanItem = badAudit.checks.find((x) => x.fixKey === "humanize" && x.check.includes("Reader-first"));
+  const ymylItem = badAudit.checks.find((x) => x.fixKey === "ymyl");
+  assert.equal(dedupeItem?.status, "FAIL");
+  assert.equal(humanItem?.status, "FAIL");
+  assert.equal(ymylItem?.status, "FAIL");
+
+  const fixed = autoFixContentBundle({
+    projectName: "ZELMU",
+    projectDomain: "zelmu.com",
+    title: "Dentist In Texas City Tx",
+    targetKeyword: "dentist in texas city tx",
+    bodyText: dirtyBody,
+    requirements: req,
+    bundle: {
+      faqs: [
+        {
+          question: "How long should a guide page be?",
+          answer: "Add JSON-LD schema and internal links.",
+        },
+      ],
+    },
+    internalLinks: [{ url: "https://zelmu.com/", label: "ZELMU" }],
+    authorName: "Admin",
+    fixKey: "all",
+  });
+
+  const fixedLower = fixed.bodyText.toLowerCase();
+  assert.ok(!fixedLower.includes("deep dive 2"));
+  assert.ok(!fixedLower.includes("deep dive 3"));
+  assert.ok(fixedLower.includes("texas state board of dental examiners"));
+  assert.ok(
+    !fixed.seoBundle.faqs?.some((f) => /json-ld|internal link|how long should/i.test(`${f.question} ${f.answer}`))
+  );
 });

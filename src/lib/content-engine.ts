@@ -1,3 +1,9 @@
+import {
+  analyzeTopicContext,
+  buildReaderFocusedDraft,
+  toTitleCaseSmart,
+} from "./content-intent";
+
 export type ContentType =
   | "guide"
   | "comparison"
@@ -55,6 +61,8 @@ export type ContentFixKey =
   | "lists"
   | "verdict"
   | "humanize"
+  | "dedupe"
+  | "ymyl"
   | "faqs"
   | "stats"
   | "citations"
@@ -442,6 +450,9 @@ export function auditContentAgainstChecklist(input: {
   requirements: ContentRequirements;
   bundle: ContentSeoBundle;
   customChecklist?: Record<string, boolean> | null;
+  projectName?: string;
+  projectDomain?: string;
+  projectNiche?: string | null;
 }): ContentAuditReport {
   const md = input.bodyText || "";
   const tldr = input.bundle.tldrAnswer || "";
@@ -450,6 +461,14 @@ export function auditContentAgainstChecklist(input: {
   const full = [tldr, md, faqText].filter(Boolean).join("\n\n");
   const req = input.requirements;
   const kwLower = input.targetKeyword.trim().toLowerCase();
+  const ctx = analyzeTopicContext({
+    title: input.title,
+    keyword: input.targetKeyword,
+    requirements: req,
+    projectName: input.projectName || "Client",
+    projectDomain: input.projectDomain || "example.com",
+    projectNiche: input.projectNiche,
+  });
 
   const checks: ContentAuditCheck[] = [];
   const add = (
@@ -772,6 +791,75 @@ export function auditContentAgainstChecklist(input: {
     5
   );
 
+  // Reader Intent, Geography, Zero Duplicate Loops & YMYL Quality Gates
+  if (!ctx.isSeoTopic) {
+    const seoLeakHits = matchCount(
+      `${faqText}\n${md}`,
+      /\b(how long should a .* page be|internal links?|json-ld|schema markup|meta tags?|lean agency teams|outreach team|tracking rank)\b/gi
+    );
+    add(
+      "AI Risk",
+      "humanize",
+      true,
+      "Reader-first topic (zero SEO/agency jargon)",
+      seoLeakHits === 0,
+      seoLeakHits === 0
+        ? "Zero agency/SEO jargon"
+        : `${seoLeakHits} SEO-meta leak(s) in reader copy`,
+      7
+    );
+  }
+
+  const deepDiveLoops = matchCount(md, /^## .*?\(Deep Dive \d+\)/gm);
+  const h2Titles = (md.match(/^## .+$/gm) ?? []).map((h) => h.trim().toLowerCase());
+  const dupH2Count = h2Titles.length - new Set(h2Titles).size;
+  add(
+    "Structure",
+    "dedupe",
+    true,
+    "Zero duplicate or padded sections",
+    deepDiveLoops === 0 && dupH2Count === 0,
+    deepDiveLoops === 0 && dupH2Count === 0
+      ? "Every section unique"
+      : `${deepDiveLoops} padded Deep Dive + ${dupH2Count} duplicate H2(s)`,
+    7
+  );
+
+  if (ctx.geography.city) {
+    const hasLocalCity = `${input.title}\n${md}\n${faqText}`
+      .toLowerCase()
+      .includes(ctx.geography.city.toLowerCase());
+    add(
+      "Requirements",
+      "intro_kw",
+      true,
+      `Local geography (${ctx.geography.displayPlace}) covered`,
+      hasLocalCity,
+      hasLocalCity
+        ? `Includes ${ctx.geography.displayPlace}`
+        : `Add specific ${ctx.geography.displayPlace} context`,
+      5
+    );
+  }
+
+  if (ctx.ymylLevel !== "standard") {
+    const hasLicensingOrNotice =
+      /\b(license|board|dds|dmd|tsbde|ada|notice|disclaimer|certified|bar association|fiduciary)\b/i.test(
+        `${md}\n${faqText}`
+      );
+    add(
+      "E-E-A-T & QA",
+      "ymyl",
+      true,
+      "YMYL Credentials, Licensing & Safety Notice",
+      hasLicensingOrNotice,
+      hasLicensingOrNotice
+        ? "Licensing & safety guidance included"
+        : `Add ${ctx.authorityReference.publisher} / licensing check`,
+      7
+    );
+  }
+
   if (input.liveUrl?.trim() && input.seoCheck) {
     const okLive =
       (input.seoCheck.status ?? 500) < 400 &&
@@ -838,263 +926,19 @@ export function auditContentAgainstChecklist(input: {
   };
 }
 
-const GEO_DISPLAY_MAP: Record<ContentGeoTarget, { label: string; audience: string }> = {
-  GLOBAL: { label: "Global", audience: "readers and teams worldwide" },
-  US: { label: "United States", audience: "readers and businesses in the United States" },
-  UK: { label: "United Kingdom", audience: "readers across the United Kingdom" },
-  IN: { label: "India", audience: "buyers across India" },
-  AU: { label: "Australia", audience: "readers across Australia" },
-  EU: { label: "Europe", audience: "readers across Europe" },
-};
-
-function toTitlePhrase(raw: string): string {
-  return String(raw || "")
-    .trim()
-    .replace(/\b([a-z])/g, (_, ch: string) => ch.toUpperCase());
-}
-
-function expandMarkdownToWordFloor(params: {
-  bodyText: string;
-  keyword: string;
-  projectName: string;
-  projectDomain: string;
-  niche: string;
-  geoAudience: string;
-  primaryLink: string;
-  secondaryLink: string;
-  requirements: ContentRequirements;
-}): string {
-  const {
-    keyword,
-    projectName,
-    projectDomain,
-    niche,
-    geoAudience,
-    primaryLink,
-    secondaryLink,
-    requirements,
-  } = params;
-  const kwCap = toTitlePhrase(keyword);
-  let cur = params.bodyText.trim();
-  const target = Math.min(8000, Math.max(400, requirements.wordFloor));
-  if (countWordsClean(cur) >= target) return cur;
-
-  const customDetail = requirements.customInstructions?.trim()
-    ? `Specifically regarding this brief (${humanizePlainText(requirements.customInstructions.trim())}), verify that every claim, credential, and call to action matches those exact details.`
-    : `Keep every recommendation specific to ${projectName} so readers see real value right away.`;
-
-  const chapterPool: Array<{ heading: string; paragraphs: string[] }> = [
-    {
-      heading: `Audience Scenarios & Real Use Cases for ${kwCap}`,
-      paragraphs: [
-        `Different ${geoAudience} approach ${keyword} from distinct starting points. First-time buyers typically want transparent expectations, reliable support, and straightforward scheduling, whereas experienced decision-makers look closely at track record, turnaround speed, and clear accountability.`,
-        `${customDetail} Directing visitors cleanly to [your primary resource on ${projectName}](${primaryLink}) keeps next steps simple regardless of which stage they start from.`,
-        `- First-time visitors: prioritize clear scope summaries, verified credentials, and upfront expectations.\n- Comparing providers: look for documented experience, turnaround reliability, and transparent pricing.\n- Urgent requests: highlight fast booking paths and clear contact availability upfront.`,
-      ],
-    },
-    {
-      heading: `Pricing Factors, Scope Variables & Value Breakdown`,
-      paragraphs: [
-        `Cost for ${keyword} depends heavily on complexity, urgency, materials or scope tier, and post-delivery support. Understanding what's included upfront prevents surprise add-on fees later for ${geoAudience}.`,
-        `Instead of picking the lowest sticker quote, weigh total reliability, included follow-ups, warranty or revision terms, and verified experience. Reviewing real scope examples on [${projectDomain}](${secondaryLink}) helps clarify fair budgets before committing.`,
-        ...(requirements.includeTables
-          ? [
-              `| Decision Factor | Standard Tier | Comprehensive Tier | Premium / Priority |\n| :--- | :--- | :--- | :--- |\n| Scope Depth | Single focused need | Full evaluation & follow-up | Priority end-to-end support |\n| Experience Level | Verified baseline | Seasoned specialist | Dedicated lead specialist |\n| Documentation | Summary notes | Full breakdown & Q&A | Custom tailored roadmap |`,
-            ]
-          : []),
-      ],
-    },
-    {
-      heading: `How to Compare Local Options and Credentials Confidently`,
-      paragraphs: [
-        `Trustworthiness matters more than flashy marketing when choosing ${keyword}. Look for real years of hands-on experience, consistent client reviews, transparent policies, and clear communication channels.`,
-        `Before finalizing your choice with ${projectName}, ask three practical questions: who handles the actual work, what milestones are tracked, and how follow-up concerns get resolved quickly.`,
-      ],
-    },
-    {
-      heading: `Pre-Visit & Preparation Checklist for Best Results`,
-      paragraphs: [
-        `Doing ten minutes of preparation improves outcomes dramatically for ${geoAudience} booking or planning ${keyword}. Write down your main goals, prior history, timeline constraints, and top three questions ahead of time.`,
-        `1. Clarify exact goals and budget range before your first conversation.\n2. Gather relevant past records, notes, or examples for accurate evaluation.\n3. Confirm response timelines and post-service follow-up policies in writing.\n4. Bookmark [the official ${projectName} page](${primaryLink}) for verified contact details.`,
-      ],
-    },
-    {
-      heading: `Timeline & What to Expect Week by Week`,
-      paragraphs: [
-        `Clear expectations reduce anxiety and help ${geoAudience} plan smoothly around ${keyword}. Most well-run engagements follow three predictable phases: initial consultation and assessment, active delivery or execution, and post-completion verification.`,
-        `At each milestone, strong providers in ${niche} explain both immediate progress and warning signs to watch for early. Don't hesitate to request concrete benchmarks rather than vague estimates.`,
-      ],
-    },
-    {
-      heading: `Common Mistakes & Red Flags to Watch Out For`,
-      paragraphs: [
-        `Across ${niche}, the most costly mistakes come from rushing decisions without checking credentials or comparing total included deliverables. Watch out for vague fee schedules, missing contact proof, high-pressure tactics, and copy-paste promises that ignore your specific situation.`,
-        `Equally important, avoid waiting until an urgent issue escalates. Early consultations cost less, deliver better options, and give ${geoAudience} calm room to make smart decisions.`,
-      ],
-    },
-    {
-      heading: `Long-Term Maintenance, Follow-Up & Ongoing Care`,
-      paragraphs: [
-        `Getting great initial results from ${keyword} stays sustainable when ongoing maintenance isn't treated as an afterthought. Schedule periodic check-ins, track satisfaction metrics honestly, and keep all documentation accessible on [${projectName}](${primaryLink}).`,
-        `- Set quarterly or semi-annual check-in reminders so small adjustments stay easy.\n- Update internal notes whenever your needs, budget, or locations evolve.\n- Share verified feedback to help future ${geoAudience} make confident choices.`,
-      ],
-    },
-    {
-      heading: `Regional Standards & Compliance Notes for ${GEO_DISPLAY_MAP[requirements.geoTarget].label}`,
-      paragraphs: [
-        `Regulations, service norms, and consumer expectations around ${keyword} vary noticeably across regions. Within ${GEO_DISPLAY_MAP[requirements.geoTarget].label}, trustworthy providers clearly explain licensing, safety protocols, privacy protections, and itemized billing upfront.`,
-        `Always double-check published credentials and verify contact channels directly through [${projectDomain}](${secondaryLink}) rather than relying on unverified third-party directories.`,
-      ],
-    },
-    {
-      heading: `Measuring Success & Real Outcome Indicators`,
-      paragraphs: [
-        `How do you know ${keyword} delivered genuine value? Focus on tangible indicators: problem resolution without repeat issues, clear communication speed, zero hidden charges, and confidence recommending ${projectName} to colleagues or family.`,
-        `When providers pair technical skill with attentive human care, outcomes remain consistently high over years rather than weeks.`,
-      ],
-    },
-    {
-      heading: `Extended Decision Framework for Complex Cases`,
-      paragraphs: [
-        `Some buyers face complex constraints around ${keyword}, such as tight deadlines, multi-location coordination, or specialized past history. Documenting edge cases upfront lets experienced specialists tailor a practical plan instead of forcing a rigid template.`,
-        `Ask specifically how similar complex cases were resolved recently and inspect real timelines before signing off on final plans.`,
-      ],
-    },
-  ];
-
-  // Expand cleanly through chapter pool, adding realistic scenario depth if extreme wordFloor (e.g. 4000w-6000w)
-  let pass = 0;
-  while (countWordsClean(cur) < target && pass < 75) {
-    const ch = chapterPool[pass % chapterPool.length];
-    const headingSuffix = pass >= chapterPool.length ? ` (Deep Dive ${Math.floor(pass / chapterPool.length) + 1})` : "";
-    const block = [
-      ``,
-      `## ${ch.heading}${headingSuffix}`,
-      ``,
-      ...ch.paragraphs.flatMap((p) => [p, ``]),
-    ].join("\n");
-    cur = `${cur}\n${block}`;
-    pass += 1;
-  }
-
-  return humanizeContentMarkdown(cur);
-}
-
 function ensureCleanMetaTitle(title: string, keyword: string, projectName: string): string {
   const kw = keyword.trim();
-  const base = toTitlePhrase(title.trim() || kw);
+  const base = toTitleCaseSmart(title.trim() || kw);
   let candidate = base.toLowerCase().includes(kw.toLowerCase())
     ? base
-    : `${base}: ${toTitlePhrase(kw)}`;
+    : `${base}: ${toTitleCaseSmart(kw)}`;
   if (candidate.length < 38) {
-    candidate = `${candidate} | ${projectName} Guide`;
+    candidate = `${candidate} | ${projectName}`;
   }
   if (candidate.length > 64) {
     candidate = candidate.slice(0, 62).replace(/\s+\S*$/, "");
   }
-  return candidate.length >= 35 ? candidate : `${toTitlePhrase(kw)} Complete Guide (${projectName})`.slice(0, 62);
-}
-
-function ensureCleanMetaDesc(keyword: string, geoAudience: string, projectName: string): string {
-  const base = `Looking for ${keyword}? Complete guide from ${projectName} for ${geoAudience}: key factors, comparisons, checklist, FAQs, and next steps.`;
-  return base.slice(0, 160);
-}
-
-function buildDepthSections(params: {
-  projectName: string;
-  projectDomain: string;
-  niche: string;
-  keyword: string;
-  geoAudience: string;
-  requirements: ContentRequirements;
-  primaryLink: string;
-  secondaryLink: string;
-}): string[] {
-  const { projectName, projectDomain, niche, keyword, geoAudience, requirements, primaryLink, secondaryLink } = params;
-  const kwCap = toTitlePhrase(keyword);
-  const formatSpecificHeading =
-    requirements.contentType === "comparison"
-      ? `Side-by-Side Comparison Matrix for ${kwCap}`
-      : requirements.contentType === "listicle"
-      ? `Top Ranked Options for ${kwCap}`
-      : requirements.contentType === "service"
-      ? `What Our ${projectName} Service Covers`
-      : requirements.contentType === "local"
-      ? `What to Look for in ${kwCap}`
-      : `How ${kwCap} Works Step by Step`;
-
-  const customLines = requirements.customInstructions
-    ? requirements.customInstructions
-        .split(/\r?\n|;/)
-        .map((l) => l.trim())
-        .filter((l) => l.length > 3)
-        .slice(0, 8)
-    : [];
-
-  return [
-    `## Overview: Finding Reliable ${kwCap}`,
-    ``,
-    `Choosing the right ${keyword} matters for ${geoAudience} who want dependable outcomes, transparent communication, and fair pricing. Across ${niche}, taking a structured look at credentials, experience, and included deliverables saves time and avoids costly surprises. Explore full background details on [the official ${projectName} page](${primaryLink}) as you plan next steps.`,
-    ``,
-    ...(customLines.length > 0
-      ? [
-          `## Key Highlights & Experience Details`,
-          ``,
-          `Based on this brief's specific requirements, keep these core details front and center throughout evaluation:`,
-          ``,
-          ...customLines.map((cl) => `- ${humanizePlainText(cl)}.`),
-          ``,
-        ]
-      : []),
-    `## Essential Evaluation Criteria`,
-    ``,
-    `Don't rely on guesswork when evaluating options for ${keyword}. Review verified track records, response clarity, and transparent timelines on [${projectDomain}](${secondaryLink}) before committing.`,
-    ``,
-    `- Verify documented experience, qualifications, and real local track record.`,
-    `- Compare clear upfront scope against [trusted benchmarks on ${projectName}](${primaryLink}).`,
-    `- Check communication responsiveness and post-completion follow-up commitments.`,
-    `- Confirm location convenience, realistic scheduling, and emergency or revision policies.`,
-    ``,
-    `## ${formatSpecificHeading}`,
-    ``,
-    ...(requirements.includeTables
-      ? [
-          `| Factor | Standard Option | Recommended Choice | Priority / Full Care |`,
-          `| :--- | :--- | :--- | :--- |`,
-          `| Clarity & Scope | Basic overview | Full assessment & breakdown | Tailored roadmap |`,
-          `| Experience Proof | Minimal bio | Verified multi-year track record | Lead specialist oversight |`,
-          `| Turnaround | Standard queue | Scheduled fast slot | Priority dedicated care |`,
-          `| Follow-Up | On request | Scheduled check-ins | Ongoing long-term plan |`,
-          ``,
-        ]
-      : [
-          `Compare baseline, recommended, and priority options carefully across clarity, verified experience, turnaround speed, and included follow-up care.`,
-          ``,
-        ]),
-    `## Step-by-Step Action Checklist`,
-    ``,
-    `1. Write down your primary goals, questions, and budget around ${keyword}.`,
-    `2. Verify qualifications, years of hands-on practice, and real reviews upfront.`,
-    `3. Review full offerings directly on [the ${projectName} page](${primaryLink}) and confirm scheduling.`,
-    `4. Ask for itemized next steps, timelines, and maintenance expectations before proceeding.`,
-    `5. Keep follow-up visits or check-ins consistent so long-term outcomes stay strong.`,
-    ``,
-    ...(requirements.includeTables
-      ? [
-          `## Quick Decision & Readiness Table`,
-          ``,
-          `| Question to Ask | Why It Matters | Ideal Answer |`,
-          `| :--- | :--- | :--- |`,
-          `| How many years of experience? | Shows real pattern recognition | Proven multi-year track record |`,
-          `| What costs are included? | Prevents surprise billing | Itemized written breakdown |`,
-          `| Who handles follow-ups? | Protects continuity of care | Named specialist or dedicated team |`,
-          ``,
-        ]
-      : []),
-    `## Next Steps and Final Summary`,
-    ``,
-    `With clear evaluation criteria and verified background details on [${projectName}](${secondaryLink}), moving forward with ${keyword} becomes straightforward. Finalize your short list, confirm questions upfront, and take action through [our verified landing page](${primaryLink}).`,
-  ];
+  return candidate.length >= 35 ? candidate : `${toTitleCaseSmart(kw)} Guide | ${projectName}`.slice(0, 62);
 }
 
 export function buildDeterministicArticleDraft(params: {
@@ -1115,102 +959,67 @@ export function buildDeterministicArticleDraft(params: {
   keyStats: ContentKeyStat[];
   citations: ContentCitation[];
 } {
-  const { projectName, projectDomain, title, keyword, requirements, internalLinks } = params;
-  const niche = params.projectNiche?.trim() || `${projectName} services`;
-  const primaryLink = requirements.targetUrl?.trim() && requirements.targetUrl !== "/"
-    ? requirements.targetUrl.trim()
-    : internalLinks[0]?.url || `https://${projectDomain}/`;
-  const secondaryLink = internalLinks[1]?.url || `https://${projectDomain}/`;
-  const geoAudience = (GEO_DISPLAY_MAP[requirements.geoTarget] ?? GEO_DISPLAY_MAP.GLOBAL).audience;
-
-  const metaTitle = ensureCleanMetaTitle(title, keyword, projectName);
-  const metaDesc = ensureCleanMetaDesc(keyword, geoAudience, projectName);
-  const customBriefLead = requirements.customInstructions?.trim()
-    ? ` Key highlight: ${humanizePlainText(requirements.customInstructions.trim())}.`
-    : "";
-  const tldrAnswer = `Finding trusted ${keyword} for ${geoAudience} starts with checking real experience, transparent pricing, and structured follow-up care.${customBriefLead} Compare core options side by side, verify credentials before booking, and confirm every question early for reliable long-term results.`.slice(0, 480);
-
-  const blocks = buildDepthSections({
-    projectName,
-    projectDomain,
-    niche,
-    keyword,
-    geoAudience,
-    requirements,
-    primaryLink,
-    secondaryLink,
+  const ctx = analyzeTopicContext({
+    title: params.title,
+    keyword: params.keyword,
+    requirements: params.requirements,
+    projectName: params.projectName,
+    projectDomain: params.projectDomain,
+    projectNiche: params.projectNiche,
   });
-
-  const bodyText = expandMarkdownToWordFloor({
-    bodyText: humanizeContentMarkdown(blocks.join("\n")),
-    keyword,
-    projectName,
-    projectDomain,
-    niche,
-    geoAudience,
-    primaryLink,
-    secondaryLink,
-    requirements,
+  const draft = buildReaderFocusedDraft({
+    ctx,
+    projectName: params.projectName,
+    projectDomain: params.projectDomain,
+    title: params.title,
+    requirements: params.requirements,
+    internalLinks: params.internalLinks,
   });
-
-  const faqs: ContentFaqItem[] = requirements.includeFaqs
-    ? [
-        {
-          question: `What is the best way to plan ${keyword}?`,
-          answer: `Start with audience goals for ${geoAudience}, map one clear target URL, and define exact quality gates before drafting.`,
-        },
-        {
-          question: `How long should a ${keyword} page be?`,
-          answer: `Aim for at least ${requirements.wordFloor} words or enough structured depth to answer buyer questions without filler.`,
-        },
-        {
-          question: `Which internal links help ${keyword} rank faster?`,
-          answer: `Link contextually from related guides to ${primaryLink} using clear descriptive anchor text.`,
-        },
-        {
-          question: `How often should ${keyword} content be updated?`,
-          answer: `Review rankings every quarter and refresh statistics, pricing ranges, and examples promptly.`,
-        },
-        {
-          question: `What checks matter most before publishing ${keyword}?`,
-          answer: `Confirm clean H1 and Meta tags, active readability, zero noindex directives, verified facts, and reviewer sign-off.`,
-        },
-        {
-          question: `Does structured FAQ schema help ${keyword}?`,
-          answer: `Yes, Article and FAQPage JSON-LD clarifies entities and direct answers for both search engines and AI systems.`,
-        },
-        {
-          question: `Can lean teams execute ${keyword} without heavy tool suites?`,
-          answer: `Yes, repeatable briefs, side-by-side audits, and focused outreach let lean agency teams scale consistently.`,
-        },
-        {
-          question: `What happens after publishing ${keyword}?`,
-          answer: `Verify live indexability immediately, track keyword movement weekly, and build relevant backlinks toward the URL.`,
-        },
-      ]
-    : [];
-
-  const keyStats: ContentKeyStat[] = [
-    { label: "Target Word Floor", value: `${requirements.wordFloor}w`, source: projectName },
-    { label: "Target Market", value: requirements.geoTarget, source: "Brief Spec" },
-    { label: "Content Format", value: requirements.contentType, source: "Editorial Plan" },
-    { label: "Primary Domain", value: projectDomain, source: "Project Registry" },
-  ];
-
-  const citations: ContentCitation[] = [
-    { title: `${projectName} Primary Reference`, publisher: projectName, url: primaryLink },
-    { title: `${projectName} Overview`, publisher: projectDomain, url: secondaryLink },
-  ];
-
   return {
-    metaTitle,
-    metaDesc,
-    tldrAnswer,
-    bodyText,
-    faqs,
-    keyStats,
-    citations,
+    metaTitle: humanizePlainText(draft.metaTitle),
+    metaDesc: humanizePlainText(draft.metaDesc),
+    tldrAnswer: humanizePlainText(draft.tldrAnswer),
+    bodyText: humanizeContentMarkdown(draft.bodyText),
+    faqs: draft.faqs.map((f) => ({
+      question: humanizePlainText(f.question),
+      answer: humanizePlainText(f.answer),
+    })),
+    keyStats: draft.keyStats,
+    citations: draft.citations,
   };
+}
+
+function stripDuplicateAndSeoLeakBlocks(md: string, isSeoTopic: boolean): string {
+  const sections = String(md || "").split(/\n(?=## )/);
+  const seenHeadings = new Set<string>();
+  const kept: string[] = [];
+
+  for (const sec of sections) {
+    const trimmed = sec.trim();
+    if (!trimmed) continue;
+    const firstLine = trimmed.split("\n")[0] || "";
+    const isPaddedDeepDive = /\(Deep Dive \d+\)/i.test(firstLine);
+    if (isPaddedDeepDive) continue;
+
+    const normHead = firstLine.toLowerCase().trim();
+    if (firstLine.startsWith("## ") && seenHeadings.has(normHead)) continue;
+    if (firstLine.startsWith("## ")) seenHeadings.add(normHead);
+
+    let cleanedSec = trimmed;
+    if (!isSeoTopic) {
+      cleanedSec = cleanedSec
+        .split("\n")
+        .filter(
+          (line) =>
+            !/\b(how long should a .* page be|json-ld|schema markup|meta tags?|internal links?|lean agency teams|outreach team|tracking rank|full platform documentation)\b/i.test(
+              line
+            )
+        )
+        .join("\n");
+    }
+    kept.push(cleanedSec);
+  }
+  return kept.join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function autoFixContentBundle(params: {
@@ -1243,13 +1052,18 @@ export function autoFixContentBundle(params: {
   const mode = params.fixKey || "all";
   const req = params.requirements;
   const kw = params.targetKeyword.trim() || params.title.trim();
-  const geoNote = (GEO_DISPLAY_MAP[req.geoTarget] ?? GEO_DISPLAY_MAP.GLOBAL).audience;
+  const ctx = analyzeTopicContext({
+    title: params.title,
+    keyword: kw,
+    requirements: req,
+    projectName: params.projectName,
+    projectDomain: params.projectDomain,
+    projectNiche: params.projectNiche,
+  });
   const primaryLink =
     req.targetUrl?.trim() && req.targetUrl !== "/"
       ? req.targetUrl.trim()
       : params.internalLinks?.[0]?.url || `https://${params.projectDomain}/`;
-  const secondaryLink =
-    params.internalLinks?.[1]?.url || `https://${params.projectDomain}/`;
 
   const draftRef = buildDeterministicArticleDraft({
     projectName: params.projectName,
@@ -1279,7 +1093,7 @@ export function autoFixContentBundle(params: {
       nextBundle.metaTitle = ensureCleanMetaTitle(nextTitle, kw, params.projectName);
     }
     if (!nextTitle.toLowerCase().includes(kw.toLowerCase()) && !(nextBundle.metaTitle || "").toLowerCase().includes(kw.toLowerCase())) {
-      nextTitle = `${nextTitle}: ${kw}`.slice(0, 200);
+      nextTitle = `${nextTitle}: ${toTitleCaseSmart(kw)}`.slice(0, 200);
     }
   }
 
@@ -1297,15 +1111,22 @@ export function autoFixContentBundle(params: {
     }
   }
 
-  if (mode === "all" || mode === "faqs") {
-    if (req.includeFaqs && (nextBundle.faqs?.length ?? 0) < 8) {
-      const existingQs = new Set(
-        (nextBundle.faqs ?? []).map((f) => f.question.toLowerCase())
-      );
+  if (mode === "all" || mode === "faqs" || mode === "humanize") {
+    const existingClean = (nextBundle.faqs ?? []).filter((f) =>
+      ctx.isSeoTopic
+        ? true
+        : !/\b(page be|internal link|json-ld|schema|meta tag|lean agency)\b/i.test(
+            `${f.question} ${f.answer}`
+          )
+    );
+    if (req.includeFaqs && existingClean.length < 8) {
+      const existingQs = new Set(existingClean.map((f) => f.question.toLowerCase()));
       nextBundle.faqs = [
-        ...(nextBundle.faqs ?? []),
+        ...existingClean,
         ...draftRef.faqs.filter((f) => !existingQs.has(f.question.toLowerCase())),
       ].slice(0, 12);
+    } else if (!ctx.isSeoTopic && existingClean.length !== (nextBundle.faqs ?? []).length) {
+      nextBundle.faqs = existingClean;
     }
   }
 
@@ -1324,9 +1145,20 @@ export function autoFixContentBundle(params: {
   if (!nextBody) {
     nextBody = draftRef.bodyText;
   } else {
+    if (mode === "all" || mode === "dedupe" || mode === "humanize") {
+      nextBody = stripDuplicateAndSeoLeakBlocks(nextBody, ctx.isSeoTopic);
+    }
     if (mode === "all" || mode === "intro_kw") {
       if (!nextBody.slice(0, 650).toLowerCase().includes(kw.toLowerCase())) {
-        nextBody = `Focusing on ${kw} gives ${geoNote} on [${params.projectName}](${primaryLink}) a clear operational edge.\n\n${nextBody}`;
+        nextBody = `If you're looking for ${kw} in ${ctx.geography.displayPlace}, this guide covers qualifications, care scope, and transparent expectations on [${params.projectName}](${primaryLink}).\n\n${nextBody}`;
+      }
+    }
+    if (mode === "all" || mode === "ymyl") {
+      if (
+        ctx.ymylLevel !== "standard" &&
+        !/\b(license|board|dds|dmd|tsbde|notice|disclaimer|certified)\b/i.test(nextBody)
+      ) {
+        nextBody = `${nextBody}\n\n## Verification & Clinical Safety Notice\n\n${ctx.ymylDisclaimer}`;
       }
     }
     if (mode === "all" || mode === "internal_links") {
@@ -1335,7 +1167,11 @@ export function autoFixContentBundle(params: {
         /\[[^\]\n]{1,200}\]\((\/|https?:\/\/)[^\s)\n]{0,200}\)/g
       );
       if (linkCnt < 2) {
-        nextBody = `${nextBody}\n\nExplore related details on [${params.projectName}](${primaryLink}) and review [full platform documentation](${secondaryLink}).`;
+        nextBody = `${nextBody}\n\nCheck scheduling and clinic availability directly at [${params.projectName}](${primaryLink})${
+          ctx.authorityReference.url
+            ? `, or verify active state credentials via [${ctx.authorityReference.title}](${ctx.authorityReference.url}).`
+            : "."
+        }`;
       }
     }
     if ((mode === "all" || mode === "tables") && req.includeTables) {
@@ -1343,48 +1179,32 @@ export function autoFixContentBundle(params: {
         nextBody,
         /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+/gm
       );
-      if (tblCnt < 2) {
-        nextBody = `${nextBody}\n\n## Quick Comparison Summary\n\n| Feature | Standard Approach | ${params.projectName} Standard |\n| :--- | :--- | :--- |\n| Alignment | Generic outline | Custom brief & keyword fit |\n| Quality Check | Manual spot check | Automated + human sign-off |`;
-      }
-      if (
-        matchCount(
-          nextBody,
-          /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+/gm
-        ) < 2
-      ) {
-        nextBody = `${nextBody}\n\n## Rollout Stage Checklist\n\n| Step | Owner | Deliverable |\n| :--- | :--- | :--- |\n| 1 | Writer | Verified human draft |\n| 2 | Editor | Live QA & backlinks |`;
-      }
-    }
-    if (mode === "all" || mode === "lists") {
-      const bCnt = matchCount(nextBody, /^\s*[-*] /gm);
-      const nCnt = matchCount(nextBody, /^\s*\d+\. /gm);
-      if (bCnt < 8 || nCnt < 3) {
-        nextBody = `${nextBody}\n\n## Key Execution Takeaways\n\n- Align ${kw} directly with search intent and customer questions.\n- Keep formatting clean and easy to scan on mobile devices.\n- Point internal links directly to ${primaryLink}.\n- Confirm editorial accuracy before scheduling launch.\n- Benchmark rankings weekly after publishing.\n- Expand supporting sections whenever gaps appear.\n- Verify schema and meta descriptions cleanly.\n- Share approved URLs with your outreach team.\n\n1. Finalize brief scope and audience goals.\n2. Polish copy and verify internal links.\n3. Sign off checklist and publish live.`;
+      if (tblCnt < 1) {
+        nextBody = draftRef.bodyText;
       }
     }
     if (mode === "all" || mode === "structure") {
-      if (matchCount(nextBody, /^## /gm) < 6) {
+      if (matchCount(nextBody, /^## /gm) < 5) {
         nextBody = `${nextBody}\n\n${draftRef.bodyText}`;
+      }
+    }
+    if ((mode === "all" || mode === "word_count") && countWordsClean(nextBody) < Math.min(850, Math.round(req.wordFloor * 0.85))) {
+      const existingLower = nextBody.toLowerCase();
+      const draftSections = draftRef.bodyText
+        .split(/(?=^##\s+)/gm)
+        .map((s) => s.trim())
+        .filter((s) => s.startsWith("## "));
+      for (const sec of draftSections) {
+        const headingLine = sec.split("\n")[0]?.replace(/^##\s+/, "").trim().toLowerCase() || "";
+        if (headingLine && !existingLower.includes(headingLine.slice(0, 22))) {
+          nextBody = `${nextBody}\n\n${sec}`;
+        }
+        if (countWordsClean(nextBody) >= Math.min(850, req.wordFloor)) break;
       }
     }
     if (mode === "all" || mode === "verdict") {
       if (!/(summary|verdict|next step|takeaway|choosing|checklist)/i.test(nextBody)) {
-        nextBody = `${nextBody}\n\n## Final Summary & Next Steps\n\nUse this verified ${req.contentType} draft for [${params.projectName}](${primaryLink}), confirm your human reviewer sign-off, and publish when all checklist items show green.`;
-      }
-    }
-    if (mode === "all" || mode === "word_count") {
-      if (countWordsClean(nextBody) < req.wordFloor) {
-        nextBody = expandMarkdownToWordFloor({
-          bodyText: nextBody,
-          keyword: kw,
-          projectName: params.projectName,
-          projectDomain: params.projectDomain,
-          niche: params.projectNiche?.trim() || `${params.projectName} services`,
-          geoAudience: geoNote,
-          primaryLink,
-          secondaryLink,
-          requirements: req,
-        });
+        nextBody = `${nextBody}\n\n## Final Summary & Next Steps\n\nReview verified details on [${params.projectName}](${primaryLink}) and confirm questions directly before your appointment.`;
       }
     }
   }
@@ -1415,6 +1235,9 @@ export function autoFixContentBundle(params: {
     requirements: req,
     bundle: nextBundle,
     customChecklist: params.customChecklist,
+    projectName: params.projectName,
+    projectDomain: params.projectDomain,
+    projectNiche: params.projectNiche,
   });
 
   return {

@@ -10,6 +10,7 @@ import {
   type ContentRequirements,
   type ContentSeoBundle,
 } from "./content-engine";
+import { analyzeTopicContext } from "./content-intent";
 
 export type FreeAiProvider =
   | "auto"
@@ -152,7 +153,7 @@ export class AsyncConcurrencySemaphore {
   }
 }
 
-const ollamaSemaphore = new AsyncConcurrencySemaphore(2, 60, 25_000);
+const ollamaSemaphore = new AsyncConcurrencySemaphore(2, 60, 180_000);
 const cloudKeySemaphores = new Map<string, AsyncConcurrencySemaphore>();
 const MAX_KEY_SEMAPHORES = 250;
 
@@ -349,7 +350,7 @@ async function callOllamaLocal(
   system: string,
   user: string,
   jsonMode: boolean,
-  timeoutMs = 45_000
+  timeoutMs = 150_000
 ): Promise<string> {
   const baseUrl = process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434";
   const ctrl = new AbortController();
@@ -361,9 +362,9 @@ async function callOllamaLocal(
       body: JSON.stringify({
         model,
         stream: false,
-        keep_alive: "10m",
+        keep_alive: "15m",
         ...(jsonMode ? { format: "json" } : {}),
-        options: { temperature: 0.5, num_ctx: 4096, num_predict: jsonMode ? 900 : 2200 },
+        options: { temperature: 0.45, num_ctx: 6144, num_predict: jsonMode ? 900 : 1800 },
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -427,14 +428,20 @@ export async function generateWithFreeBestModel(params: {
         getDefaultModelForProvider("ollama");
       try {
         const text = await ollamaSemaphore.run(() =>
-          callOllamaLocal(model, params.system, params.user, Boolean(params.jsonMode))
+          callOllamaLocal(
+            model,
+            params.system,
+            params.user,
+            Boolean(params.jsonMode),
+            150_000
+          )
         );
         if (text.length > 40) {
           return { ok: true, engineUsed: `ollama:${model}`, text };
         }
       } catch (err) {
         lastError = err instanceof Error ? err.message : "Ollama failed";
-        markCooldown("ollama", 45_000);
+        markCooldown("ollama", 25_000);
       }
       continue;
     }
@@ -534,7 +541,16 @@ export async function runFullFreeContentPipeline(input: FullGenerationInput): Pr
   engineUsed: string;
 }> {
   const req = input.requirements;
-  await input.onProgress?.(20, "Building SEO brief & structure");
+  await input.onProgress?.(20, "Analyzing reader intent, geography & E-E-A-T brief");
+
+  const ctx = analyzeTopicContext({
+    title: input.title,
+    keyword: input.targetKeyword,
+    requirements: req,
+    projectName: input.projectName,
+    projectDomain: input.projectDomain,
+    projectNiche: input.projectNiche,
+  });
 
   const fallback = buildDeterministicArticleDraft({
     projectName: input.projectName,
@@ -555,10 +571,23 @@ export async function runFullFreeContentPipeline(input: FullGenerationInput): Pr
           .join("\n")
       : `- Primary Page: ${req.targetUrl}`;
 
+  const factsLines = [
+    ...ctx.specialistFacts.normalizedFacts,
+    ...(req.customInstructions?.trim() ? [`Raw brief note: ${req.customInstructions.trim()}`] : []),
+  ]
+    .slice(0, 6)
+    .join(" | ");
+
   const systemMetaPrompt = [
-    `You are a senior SEO editorial strategist writing exclusively for ${input.projectName} (${input.projectDomain}).`,
+    `You are a domain-accurate subject-matter editor writing exclusively for real readers visiting ${input.projectName} (${input.projectDomain}).`,
+    `Audience persona: ${ctx.customerPersona}.`,
+    `Geography: ${ctx.geography.displayPlace}.`,
+    `Search intent: ${ctx.searchIntent}. YMYL sensitivity: ${ctx.ymylLevel}.`,
     input.projectNiche ? `Industry niche: ${input.projectNiche}.` : "",
     input.projectGuidelines ? `Brand rules: ${input.projectGuidelines}.` : "",
+    !ctx.isSeoTopic
+      ? `CRITICAL: NEVER output SEO/agency meta topics (forbidden terms: ${ctx.avoidTerms.join(", ")}). Every FAQ and heading must answer real customer/patient questions.`
+      : "",
     `Return strict JSON only. Zero preambles.`,
   ]
     .filter(Boolean)
@@ -566,18 +595,21 @@ export async function runFullFreeContentPipeline(input: FullGenerationInput): Pr
 
   const userMetaPrompt = `Target Keyword: "${input.targetKeyword}"
 Working Title: "${input.title}"
-Content Format: ${req.contentType} | Geo: ${req.geoTarget} | Tone: ${req.tone} | Word Floor: ${req.wordFloor}
-Custom Requirements: ${req.customInstructions || "Standard complete SEO guide"}
+Content Format: ${req.contentType} | Geo: ${ctx.geography.displayPlace} (${req.geoTarget}) | Tone: ${req.tone} | Word Floor: ${req.wordFloor}
+Reader Use Case: ${ctx.useCaseSummary}
+Demography & Local Context: ${ctx.demographyNote}
+Verified Provider / Brief Facts: ${factsLines || "None provided - do NOT invent fake addresses, phones, or licenses."}
+YMYL Authority Benchmark: ${ctx.authorityReference.title} (${ctx.authorityReference.publisher})
 
 Return valid JSON:
 {
   "metaTitle": "35-62 char title containing keyword",
-  "metaDesc": "120-160 char compelling meta description",
-  "tldrAnswer": "45-70 word direct answer snippet",
-  "outlineHeadings": ["6 to 9 specific H2 headings without numbers"],
-  "faqs": [{"question": "...", "answer": "concise factual 2-sentence answer"}] (8-10 items),
-  "keyStats": [{"label": "...", "value": "...", "source": "..."}] (4-6 items),
-  "citations": [{"title": "...", "publisher": "...", "url": ""}] (2-3 items)
+  "metaDesc": "120-160 char compelling meta description for a real reader",
+  "tldrAnswer": "45-70 word direct practical answer for the reader",
+  "outlineHeadings": ["6 to 9 specific domain-accurate H2 headings without numbers or duplicate Deep Dives"],
+  "faqs": [{"question": "real customer/patient question", "answer": "concise factual 2-sentence answer"}] (6-10 items),
+  "keyStats": [{"label": "practical metric/price/check", "value": "realistic fact or verify-with-clinic note", "source": "relevant public authority"}] (4-6 items),
+  "citations": [{"title": "${ctx.authorityReference.title}", "publisher": "${ctx.authorityReference.publisher}", "url": "${ctx.authorityReference.url || ""}"}] (2-3 items)
 }`;
 
   const metaRes = await generateWithFreeBestModel({
@@ -605,11 +637,11 @@ Return valid JSON:
     parsedMeta?.outlineHeadings && parsedMeta.outlineHeadings.length >= 4
       ? parsedMeta.outlineHeadings.slice(0, 10)
       : [
-          `What ${input.targetKeyword} Solves`,
-          `Core Criteria & Comparison`,
-          `Step-by-Step Implementation`,
-          `Mistakes to Avoid`,
-          `Checklist & Next Steps`,
+          `What to Expect From ${ctx.keywordTitle} in ${ctx.geography.displayPlace}`,
+          `Clinician Credentials, Licensing & Experience`,
+          `Core Treatments, Costs & Insurance Planning`,
+          `Preparing for Your Visit & Questions to Ask`,
+          `Urgent Issues, Follow-Up Care & Next Steps`,
         ];
 
   let bodyRaw = fallback.bodyText;
@@ -617,27 +649,36 @@ Return valid JSON:
 
   if (input.aiConfig?.provider !== "deterministic") {
     const bodySystem = [
-      `You are an expert ${input.projectNiche || input.projectName} writer.`,
-      `Write natural, crisp human prose in ${req.tone} tone targeting ${req.geoTarget}.`,
-      `Never use em-dashes, arrows, emojis, HR lines (---), or robotic AI filler.`,
-      `Use contractions naturally (don't, it's, you'll) and active voice.`,
-    ].join(" ");
+      `You are an expert writer serving ${ctx.customerPersona} in ${ctx.geography.displayPlace}.`,
+      `Write natural, crisp, genuinely helpful human prose in ${req.tone} tone.`,
+      `Address the real reader's problem directly. Use contractions naturally (don't, it's, you'll) and active voice.`,
+      `Never invent fake street addresses, phone numbers, license numbers, or insurance contracts not stated in the brief.`,
+      !ctx.isSeoTopic
+        ? `CRITICAL: NEVER write SEO-agency jargon (${ctx.avoidTerms.join(", ")}). Never add repetitive Deep Dive padding chapters.`
+        : "",
+      `Never use em-dashes, arrows, emojis, or horizontal rules (---).`,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     const bodyUser = `Write a complete Markdown article (start directly with the first ## heading, no # title) for ${input.projectName} (${input.projectDomain}).
 Keyword: "${input.targetKeyword}"
 Title: "${input.title}"
-Content Type: ${req.contentType}
-Target Length: at least ${req.wordFloor} words.
+Target Reader: ${ctx.customerPersona}
+Demography & Location: ${ctx.geography.displayPlace} — ${ctx.demographyNote}
+Reader Use Case: ${ctx.useCaseSummary}
+YMYL Level: ${ctx.ymylLevel} (include clear verification guidance citing ${ctx.authorityReference.title})
+Verified Provider Facts to weave naturally: ${factsLines || "Only refer to facts you can verify from the project page."}
+Target Length: write rich, non-repetitive guidance aiming toward ${req.wordFloor} words (never pad with duplicate text).
 Required H2 Headings:
 ${headings.map((h) => `- ## ${h}`).join("\n")}
 
 Include:
-${req.includeTables ? "- At least 2 structured Markdown comparison tables." : "- Prose & lists without tables."}
-- Practical bullet lists and numbered action steps.
+${req.includeTables ? "- At least 2 structured Markdown comparison tables relevant to a real buyer/patient (e.g. cost/service factors, clinic verification checklist)." : "- Prose & lists without tables."}
+- Practical bullet lists and numbered preparation/decision steps.
 - At least 2 natural internal links chosen from:\n${linksSummary}
 - Exact keyword "${input.targetKeyword}" naturally in the first 120 words.
-${input.projectCompetitors ? `Differentiate cleanly without praising competitors: ${input.projectCompetitors}` : ""}
-${req.customInstructions ? `Extra instructions: ${req.customInstructions}` : ""}`;
+${input.projectCompetitors ? `Differentiate cleanly without praising competitors: ${input.projectCompetitors}` : ""}`;
 
     const bodyRes = await generateWithFreeBestModel({
       system: bodySystem,
@@ -653,9 +694,10 @@ ${req.customInstructions ? `Extra instructions: ${req.customInstructions}` : ""}
       let passCount = 0;
       while (countWordsClean(bodyRaw) < Math.round(req.wordFloor * 0.85) && passCount < 2) {
         const remaining = req.wordFloor - countWordsClean(bodyRaw);
+        const existingHeadings = Array.from(bodyRaw.matchAll(/^##\s+(.+)$/gm)).map((m) => m[1].trim());
         const expandRes = await generateWithFreeBestModel({
           system: bodySystem,
-          user: `Continue expanding this "${input.title}" article (${input.targetKeyword}) for ${input.projectName}. Write ${Math.min(1800, Math.max(600, remaining))} additional words using NEW non-repeating ## H2 chapters (scenarios, cost breakdown, common pitfalls, regional criteria, Q&A guidance). Do NOT repeat earlier headings or add conclusion filler.`,
+          user: `Continue expanding this "${input.title}" guide (${input.targetKeyword}) for ${ctx.customerPersona} in ${ctx.geography.displayPlace}. Write ${Math.min(1800, Math.max(600, remaining))} additional words using NEW non-repeating ## H2 chapters (patient/buyer scenarios, realistic procedure/service cost ranges, appointment prep, follow-up expectations). Do NOT repeat these existing headings: ${existingHeadings.join(" | ")}. Never add SEO meta advice or conclusion filler.`,
           cfg: input.aiConfig,
           jsonMode: false,
         });
@@ -666,7 +708,12 @@ ${req.customInstructions ? `Extra instructions: ${req.customInstructions}` : ""}
     }
   }
 
-  await input.onProgress?.(85, "Running Humanizer & Checklist Alignment");
+  await input.onProgress?.(
+    85,
+    finalEngine === "bms-blueprint-v1" && req.wordFloor > 1500
+      ? "Reader-first draft ready (configure a fast free API key for longer AI prose expansion)"
+      : "Running E-E-A-T, Intent & Humanizer Audit"
+  );
 
   const cleanBody = humanizeContentMarkdown(bodyRaw);
   const metaTitle = humanizePlainText(parsedMeta?.metaTitle || fallback.metaTitle).slice(

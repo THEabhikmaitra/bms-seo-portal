@@ -319,6 +319,7 @@ export function ContentWorkspace({
 
   const liveAudit = useMemo(() => {
     if (!active) return null;
+    const proj = projectMap.get(active.projectId);
     // Always compute live against latest body/reqs/bundle so edits reflect immediately
     return auditContentAgainstChecklist({
       title: active.title,
@@ -329,8 +330,10 @@ export function ContentWorkspace({
       requirements: activeReqs,
       bundle: activeBundle,
       customChecklist: active.customChecklist,
+      projectName: proj?.name,
+      projectDomain: proj?.domain,
     });
-  }, [active, activeReqs, activeBundle]);
+  }, [active, activeReqs, activeBundle, projectMap]);
 
   function updateLocal(patch: Partial<ContentItemRow>) {
     if (!active) return;
