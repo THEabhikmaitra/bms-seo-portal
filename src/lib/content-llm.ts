@@ -75,12 +75,14 @@ export const FREE_PROVIDER_CATALOG: Array<{
     id: "openrouter",
     label: "OpenRouter :free Models",
     costNote: "$0 Free Models Only",
-    defaultModel: "meta-llama/llama-3.3-70b-instruct:free",
+    defaultModel: "nvidia/nemotron-3.5-super-vl:free",
     models: [
-      "meta-llama/llama-3.3-70b-instruct:free",
-      "qwen/qwen-2.5-72b-instruct:free",
-      "mistralai/mistral-small-3.1-24b-instruct:free",
-      "google/gemma-3-27b-it:free",
+      "nvidia/nemotron-3.5-super-vl:free",
+      "openrouter/free",
+      "google/gemma-4-31b-it:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "nvidia/nemotron-3.5-lightning:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
     ],
     keyUrl: "https://openrouter.ai/keys",
   },
@@ -88,8 +90,13 @@ export const FREE_PROVIDER_CATALOG: Array<{
     id: "nvidia_nim",
     label: "NVIDIA NIM Free Credits",
     costNote: "Free Developer API",
-    defaultModel: "meta/llama-3.3-70b-instruct",
-    models: ["meta/llama-3.3-70b-instruct", "qwen/qwen2.5-72b-instruct"],
+    defaultModel: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    models: [
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+      "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "nvidia/nemotron-3-ultra-550b-a55b",
+    ],
     keyUrl: "https://build.nvidia.com/explore/discover",
   },
   {
@@ -289,6 +296,12 @@ async function callOpenAiCompatible(
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
+        ...(endpoint.includes("openrouter.ai")
+          ? {
+              "HTTP-Referer": "https://bms.local",
+              "X-Title": "BMS Content Studio",
+            }
+          : {}),
       },
       body: JSON.stringify({
         model,
@@ -406,6 +419,32 @@ function getDefaultModelForProvider(p: Exclude<FreeAiProvider, "auto">): string 
   return found?.defaultModel || "gemini-2.5-flash";
 }
 
+const RETIRED_FREE_MODELS: Record<string, string> = {
+  "google/gemma-3-27b-it:free": "nvidia/nemotron-3.5-super-vl:free",
+  "meta-llama/llama-3.3-70b-instruct:free": "openrouter/free",
+  "qwen/qwen-2.5-72b-instruct:free": "nvidia/nemotron-3.5-super-vl:free",
+  "mistralai/mistral-small-3.1-24b-instruct:free": "openrouter/free",
+  "meta/llama-3.3-70b-instruct": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "qwen/qwen2.5-72b-instruct": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+};
+
+export function resolveActiveFreeModel(
+  p: Exclude<FreeAiProvider, "auto">,
+  requestedModel?: string | null
+): string {
+  const raw = requestedModel?.trim() || "";
+  const remapped = raw && RETIRED_FREE_MODELS[raw] ? RETIRED_FREE_MODELS[raw] : raw;
+  const candidate = remapped || getDefaultModelForProvider(p);
+  if (p === "openrouter" && candidate !== "openrouter/free" && !candidate.endsWith(":free")) {
+    return getDefaultModelForProvider("openrouter");
+  }
+  return candidate;
+}
+
+const PROVIDER_FALLBACK_ORDER: Array<
+  Exclude<FreeAiProvider, "auto" | "deterministic">
+> = ["gemini", "groq", "openrouter", "nvidia_nim", "ollama"];
+
 export async function generateWithFreeBestModel(params: {
   system: string;
   user: string;
@@ -417,12 +456,13 @@ export async function generateWithFreeBestModel(params: {
     return { ok: false, engineUsed: "bms-blueprint-v1", text: "" };
   }
 
+  // Always start with preferred provider, then fail over automatically across any other configured provider or local Ollama
   const order: Array<Exclude<FreeAiProvider, "auto" | "deterministic">> =
     chosen !== "auto"
-      ? [chosen]
-      : ["gemini", "groq", "openrouter", "nvidia_nim", "ollama"];
+      ? [chosen, ...PROVIDER_FALLBACK_ORDER.filter((x) => x !== chosen)]
+      : PROVIDER_FALLBACK_ORDER;
 
-  let lastError = "No free model available";
+  const errorTrail: string[] = [];
   const snap = await detectFreeProvidersSnapshot();
 
   for (const p of order) {
@@ -445,8 +485,10 @@ export async function generateWithFreeBestModel(params: {
         if (text.length > 40) {
           return { ok: true, engineUsed: `ollama:${model}`, text };
         }
+        errorTrail.push(`ollama:${model}: empty output`);
       } catch (err) {
-        lastError = err instanceof Error ? err.message : "Ollama failed";
+        const msg = err instanceof Error ? err.message : "Ollama failed";
+        errorTrail.push(`ollama: ${msg.slice(0, 90)}`);
         markCooldown("ollama", 25_000);
       }
       continue;
@@ -455,58 +497,75 @@ export async function generateWithFreeBestModel(params: {
     const key = getKeyForProvider(p, params.cfg);
     if (!key) continue;
     const cooldownKey = `${p}:${key.slice(-6)}`;
-    if (chosen === "auto" && isOnCooldown(cooldownKey)) continue;
+    if (isOnCooldown(cooldownKey)) continue;
 
-    // Force OpenRouter free-only guarantee even if custom model typed
-    let model = (chosen === p && params.cfg?.model?.trim()) || getDefaultModelForProvider(p);
-    if (p === "openrouter" && !model.endsWith(":free")) {
-      model = "meta-llama/llama-3.3-70b-instruct:free";
-    }
+    const primaryModel = resolveActiveFreeModel(
+      p,
+      chosen === p ? params.cfg?.model : undefined
+    );
+    const catModels = FREE_PROVIDER_CATALOG.find((x) => x.id === p)?.models ?? [];
+    const candidateModels = Array.from(
+      new Set([primaryModel, ...catModels.filter((m) => resolveActiveFreeModel(p, m) === m)])
+    ).slice(0, 3);
 
-    try {
-      const sem = getProviderSemaphore(p, key.slice(-8));
-      const text = await sem.run(async () => {
-        if (p === "gemini") {
-          return callGeminiFree(key, model, params.system, params.user);
-        }
-        if (p === "groq") {
+    for (const model of candidateModels) {
+      try {
+        const sem = getProviderSemaphore(p, key.slice(-8));
+        const text = await sem.run(async () => {
+          if (p === "gemini") {
+            return callGeminiFree(key, model, params.system, params.user);
+          }
+          if (p === "groq") {
+            return callOpenAiCompatible(
+              "https://api.groq.com/openai/v1/chat/completions",
+              key,
+              model,
+              params.system,
+              params.user
+            );
+          }
+          if (p === "openrouter") {
+            return callOpenAiCompatible(
+              "https://openrouter.ai/api/v1/chat/completions",
+              key,
+              model,
+              params.system,
+              params.user
+            );
+          }
           return callOpenAiCompatible(
-            "https://api.groq.com/openai/v1/chat/completions",
+            "https://integrate.api.nvidia.com/v1/chat/completions",
             key,
             model,
             params.system,
             params.user
           );
+        });
+        if (text.length > 40) {
+          return { ok: true, engineUsed: `${p}:${model}`, text };
         }
-        if (p === "openrouter") {
-          return callOpenAiCompatible(
-            "https://openrouter.ai/api/v1/chat/completions",
-            key,
-            model,
-            params.system,
-            params.user
-          );
+        errorTrail.push(`${p}:${model}: empty content`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        errorTrail.push(`${p}:${model}: ${msg.slice(0, 90)}`);
+        if (/\b429\b|rate|quota|timeout/i.test(msg)) {
+          // Try next fallback model unless all models rate-limited
+          continue;
         }
-        return callOpenAiCompatible(
-          "https://integrate.api.nvidia.com/v1/chat/completions",
-          key,
-          model,
-          params.system,
-          params.user
-        );
-      });
-      if (text.length > 40) {
-        return { ok: true, engineUsed: `${p}:${model}`, text };
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : String(err);
-      if (/\b429\b|rate|quota|timeout/i.test(lastError)) {
-        markCooldown(cooldownKey, 35_000);
+        if (/API key not valid|Unauthorized|\b401\b|\b403\b/i.test(msg)) {
+          markCooldown(cooldownKey, 45_000);
+          break;
+        }
       }
     }
   }
 
-  return { ok: false, engineUsed: "bms-blueprint-v1", text: "", error: lastError };
+  return {
+    ok: false,
+    engineUsed: "bms-blueprint-v1",
+    text: "",
+    error: errorTrail.join(" | ") || "No free API key configured or Ollama offline",
+  };
 }
 
 function tryParseJsonBlock<T>(raw: string): T | null {
@@ -680,7 +739,8 @@ Return valid JSON:
       : ctx.blueprint.requiredH2Guides;
 
   let bodyRaw = fallback.bodyText;
-  let finalEngine = metaRes.ok ? metaRes.engineUsed : "bms-blueprint-v1";
+  let finalEngine = "bms-blueprint-v1";
+  let lastAiError = metaRes.error || "";
 
   if (input.aiConfig?.provider !== "deterministic") {
     const bodySystem = [
@@ -728,6 +788,7 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
     if (bodyRes.ok && bodyRes.text.trim().length > 400) {
       bodyRaw = bodyRes.text.trim();
       finalEngine = bodyRes.engineUsed;
+      lastAiError = "";
 
       // Multi-turn LLM expansion when target wordFloor > initial draft (e.g. 2500w-4000w briefs)
       let passCount = 0;
@@ -744,6 +805,8 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
         bodyRaw = `${bodyRaw}\n\n${expandRes.text.trim()}`;
         passCount += 1;
       }
+    } else if (bodyRes.error) {
+      lastAiError = bodyRes.error;
     }
   }
 
@@ -794,6 +857,7 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
     keyStats,
     citations,
     engineUsed: finalEngine,
+    ...(finalEngine === "bms-blueprint-v1" && lastAiError ? { engineError: lastAiError.slice(0, 260) } : {}),
     authorName: input.authorName,
     ...(input.serpReport ? { serpReport: input.serpReport } : {}),
     ...(input.osmData ? { osmData: input.osmData } : {}),

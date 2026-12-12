@@ -1932,17 +1932,26 @@ export function ContentWorkspace({
                       </button>
                     </div>
 
+                    {activeBundle.engineUsed && activeBundle.engineUsed !== "bms-blueprint-v1" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-[11px] text-emerald-900">
+                        <span>
+                          Written by live AI: <strong>{activeBundle.engineUsed}</strong> ✓
+                        </span>
+                      </div>
+                    )}
                     {activeBundle.engineUsed === "bms-blueprint-v1" && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-900">
-                        <span>
-                          Generated using offline template because no free AI key or Ollama is configured yet.
+                        <span className="truncate" title={activeBundle.engineError || ""}>
+                          {activeBundle.engineError
+                            ? `AI fallback (${activeBundle.engineError}) — used offline structured writer.`
+                            : "Generated using offline structured template because no working free AI key responded."}
                         </span>
                         <button
                           type="button"
                           onClick={() => setAiSettingsOpen(true)}
                           className="shrink-0 rounded bg-amber-900 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-amber-800"
                         >
-                          Connect Free AI Key
+                          AI Setup &amp; Test Keys
                         </button>
                       </div>
                     )}

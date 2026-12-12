@@ -6,8 +6,11 @@ import { userAiConfigs } from "@/db/schema";
 import {
   detectFreeProvidersSnapshot,
   FREE_PROVIDER_CATALOG,
+  generateWithFreeBestModel,
+  resolveActiveFreeModel,
+  type FreeAiProvider,
 } from "@/lib/content-llm";
-import { encryptSecret } from "@/lib/crypto";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 
@@ -49,7 +52,12 @@ export async function GET() {
     snapshot: snap,
     userConfig: {
       preferredProvider: cfg?.preferredProvider || "auto",
-      modelName: cfg?.modelName || "",
+      modelName:
+        cfg?.preferredProvider &&
+        cfg.preferredProvider !== "auto" &&
+        cfg.preferredProvider !== "deterministic"
+          ? resolveActiveFreeModel(cfg.preferredProvider as Exclude<FreeAiProvider, "auto">, cfg?.modelName)
+          : cfg?.modelName || "",
       hasGeminiKey: Boolean(cfg?.geminiKeyEnc),
       hasGroqKey: Boolean(cfg?.groqKeyEnc),
       hasOpenrouterKey: Boolean(cfg?.openrouterKeyEnc),
@@ -120,4 +128,64 @@ export async function PATCH(request: Request) {
       hasNvidiaKey: Boolean(payload.nvidiaKeyEnc),
     },
   });
+}
+
+export async function POST(request: Request) {
+  const auth = await requireModuleApi("canViewContent");
+  if (auth.error) return auth.error;
+
+  await ensureModulesReady();
+  const body = (await request.json().catch(() => ({}))) as {
+    geminiKey?: string;
+    groqKey?: string;
+    openrouterKey?: string;
+    nvidiaKey?: string;
+  };
+  const [snap, [cfg]] = await Promise.all([
+    detectFreeProvidersSnapshot(true),
+    db.select().from(userAiConfigs).where(eq(userAiConfigs.userId, auth.user.id)).limit(1),
+  ]);
+
+  const safeDec = (v?: string | null) => {
+    if (!v) return undefined;
+    try {
+      return decryptSecret(v);
+    } catch {
+      return undefined;
+    }
+  };
+
+  const keys = {
+    gemini: body.geminiKey?.trim() || safeDec(cfg?.geminiKeyEnc),
+    groq: body.groqKey?.trim() || safeDec(cfg?.groqKeyEnc),
+    openrouter: body.openrouterKey?.trim() || safeDec(cfg?.openrouterKeyEnc),
+    nvidia_nim: body.nvidiaKey?.trim() || safeDec(cfg?.nvidiaKeyEnc),
+  };
+
+  const targets: Array<"openrouter" | "nvidia_nim" | "groq" | "gemini" | "ollama"> = [];
+  if (keys.openrouter) targets.push("openrouter");
+  if (keys.nvidia_nim) targets.push("nvidia_nim");
+  if (keys.groq) targets.push("groq");
+  if (keys.gemini) targets.push("gemini");
+  if (snap.ollama.online) targets.push("ollama");
+
+  const results = await Promise.all(
+    targets.map(async (p) => {
+      const t0 = Date.now();
+      const res = await generateWithFreeBestModel({
+        system: "Reply clearly.",
+        user: "Write one short 15-word sentence about local business quality checklists.",
+        cfg: { provider: p, keys },
+      });
+      return {
+        provider: p,
+        ok: res.ok && res.engineUsed.startsWith(p),
+        engineUsed: res.engineUsed,
+        latencyMs: Date.now() - t0,
+        error: res.error,
+      };
+    })
+  );
+
+  return NextResponse.json({ results });
 }

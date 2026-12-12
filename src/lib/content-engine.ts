@@ -223,6 +223,7 @@ export interface ContentSeoBundle {
   citations?: ContentCitation[];
   jsonLd?: string;
   engineUsed?: string;
+  engineError?: string;
   authorName?: string;
   reviewerName?: string;
   reviewedAt?: string;
@@ -394,6 +395,7 @@ export function normalizeSeoBundle(raw?: Record<string, unknown> | null): Conten
     citations: Array.isArray(r.citations) ? (r.citations as ContentCitation[]) : [],
     jsonLd: typeof r.jsonLd === "string" ? r.jsonLd : undefined,
     engineUsed: typeof r.engineUsed === "string" ? r.engineUsed : undefined,
+    engineError: typeof r.engineError === "string" ? r.engineError : undefined,
     authorName: typeof r.authorName === "string" ? r.authorName : undefined,
     reviewerName: typeof r.reviewerName === "string" ? r.reviewerName : undefined,
     reviewedAt: typeof r.reviewedAt === "string" ? r.reviewedAt : undefined,

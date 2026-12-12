@@ -63,7 +63,7 @@ test("FREE_PROVIDER_CATALOG excludes paid OpenAI/Anthropic and exposes free Open
   const openrouter = FREE_PROVIDER_CATALOG.find((p) => p.id === "openrouter");
   assert.ok(openrouter);
   for (const m of openrouter.models) {
-    assert.ok(m.endsWith(":free"), `OpenRouter model ${m} must be free`);
+    assert.ok(m === "openrouter/free" || m.endsWith(":free"), `OpenRouter model ${m} must be free`);
   }
 });
 

@@ -79,6 +79,10 @@ export function ContentAiSettingsModal({
   const [gscSites, setGscSites] = useState<Array<{ siteUrl: string; permissionLevel: string }>>([]);
   const [apiBusy, setApiBusy] = useState(false);
   const [apiMsg, setApiMsg] = useState<string | null>(null);
+  const [testingLive, setTestingLive] = useState(false);
+  const [testResults, setTestResults] = useState<
+    Array<{ provider: string; ok: boolean; engineUsed: string; latencyMs: number; error?: string }>
+  >([]);
 
   useEffect(() => {
     if (!open) return;
@@ -199,6 +203,36 @@ export function ContentAiSettingsModal({
     provider === "ollama" && data?.snapshot.ollama.installedModels.length
       ? data.snapshot.ollama.installedModels
       : activeCatalog?.models ?? [];
+
+  async function handleTestLive() {
+    if (testingLive) return;
+    setTestingLive(true);
+    setErr(null);
+    setTestResults([]);
+    try {
+      const res = await fetch("/api/modules/content/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          geminiKey: geminiKey.trim() || undefined,
+          groqKey: groqKey.trim() || undefined,
+          openrouterKey: openrouterKey.trim() || undefined,
+          nvidiaKey: nvidiaKey.trim() || undefined,
+        }),
+      });
+      const out = (await res.json()) as {
+        results?: Array<{ provider: string; ok: boolean; engineUsed: string; latencyMs: number; error?: string }>;
+        error?: string;
+      };
+      if (!res.ok) {
+        setErr(out.error || "Live test failed");
+        return;
+      }
+      setTestResults(out.results ?? []);
+    } finally {
+      setTestingLive(false);
+    }
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -634,7 +668,36 @@ export function ContentAiSettingsModal({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-slate-100 pt-2">
+          {testResults.length > 0 && (
+            <div className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-2 text-[11px]">
+              {testResults.map((r) => (
+                <div key={r.provider} className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-800">{r.provider}</span>
+                  {r.ok ? (
+                    <span className="font-semibold text-emerald-700">
+                      Connected ({r.engineUsed}, {r.latencyMs}ms) ✓
+                    </span>
+                  ) : (
+                    <span className="truncate text-rose-700" title={r.error}>
+                      Failed ({r.error || "invalid key/quota"})
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex justify-between gap-2 border-t border-slate-100 pt-2">
+            <button
+              type="button"
+              disabled={testingLive}
+              onClick={() => void handleTestLive()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 text-xs font-semibold text-violet-800 hover:bg-violet-100 disabled:opacity-50"
+            >
+              {testingLive && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {testingLive ? "Testing Keys..." : "Test Live Keys"}
+            </button>
+            <div className="flex gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -650,6 +713,7 @@ export function ContentAiSettingsModal({
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Save
             </button>
+            </div>
           </div>
         </form>
       )}
