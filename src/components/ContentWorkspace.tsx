@@ -149,6 +149,8 @@ export function ContentWorkspace({
 
   const [busy, setBusy] = useState(false);
   const [analyzingSerp, setAnalyzingSerp] = useState(false);
+  const [enrichingOsm, setEnrichingOsm] = useState(false);
+  const [runningFreeQa, setRunningFreeQa] = useState(false);
   const [copiedMode, setCopiedMode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -497,6 +499,83 @@ export function ContentWorkspace({
       }
     } finally {
       setAnalyzingSerp(false);
+    }
+  }
+
+  async function enrichLocationViaOsm() {
+    if (!active || enrichingOsm) return;
+    setEnrichingOsm(true);
+    setNotice(null);
+    try {
+      await saveActive({ silent: true });
+      const res = await fetch("/api/modules/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "enrich_osm",
+          contentItemId: active.id,
+          forceRefresh: true,
+        }),
+      });
+      const data = (await res.json()) as {
+        item?: Record<string, unknown>;
+        osmData?: { city?: string; locality?: string; zipCode?: string; nearbyNeighborhoods?: string[]; errorNote?: string };
+        error?: string;
+      };
+      if (res.ok && data.item) {
+        const mapped = normalizeServerRow(data.item);
+        dirtyIdsRef.current.delete(mapped.id);
+        setItems((prev) => prev.map((it) => (it.id === mapped.id ? mapped : it)));
+        setNotice(
+          data.osmData?.errorNote
+            ? `OpenStreetMap note: ${data.osmData.errorNote}`
+            : `OSM Enriched (${[data.osmData?.locality, data.osmData?.city, data.osmData?.zipCode].filter(Boolean).join(", ") || "ready"}) ✓`
+        );
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setEnrichingOsm(false);
+    }
+  }
+
+  async function runFreeLiveQa(pingIndexNow = false) {
+    if (!active || runningFreeQa) return;
+    setRunningFreeQa(true);
+    setNotice(null);
+    try {
+      await saveActive({ silent: true });
+      const res = await fetch("/api/modules/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "run_free_qa",
+          contentItemId: active.id,
+          pingIndexNow,
+        }),
+      });
+      const data = (await res.json()) as {
+        item?: Record<string, unknown>;
+        pageSpeedReport?: { seoScore?: number; performanceScore?: number; error?: string };
+        indexNowResult?: { detail?: string };
+        error?: string;
+      };
+      if (res.ok && data.item) {
+        const mapped = normalizeServerRow(data.item);
+        dirtyIdsRef.current.delete(mapped.id);
+        setItems((prev) => prev.map((it) => (it.id === mapped.id ? mapped : it)));
+        const ps = data.pageSpeedReport;
+        setNotice(
+          data.indexNowResult?.detail ||
+            (ps?.error
+              ? `PageSpeed: ${ps.error}`
+              : `PageSpeed SEO ${ps?.seoScore ?? 0}% · Perf ${ps?.performanceScore ?? 0}% ✓`)
+        );
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setRunningFreeQa(false);
     }
   }
 
@@ -1308,6 +1387,30 @@ export function ContentWorkspace({
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                       </div>
+                      <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2">
+                        <span className="text-[10px] text-slate-500">
+                          {activeBundle.osmData?.lat
+                            ? `OSM Coords: ${activeBundle.osmData.lat}, ${activeBundle.osmData.lon}${
+                                activeBundle.osmData.nearbyNeighborhoods.length
+                                  ? ` · Nearby: ${activeBundle.osmData.nearbyNeighborhoods.slice(0, 4).join(", ")}`
+                                  : ""
+                              }${
+                                activeBundle.osmData.majorRoads.length
+                                  ? ` · Roads: ${activeBundle.osmData.majorRoads.slice(0, 3).join(", ")}`
+                                  : ""
+                              }`
+                            : "Auto-fetch City, State, Locality, ZIP, landmarks & highways from free OpenStreetMap."}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={enrichingOsm}
+                          onClick={() => void enrichLocationViaOsm()}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          {enrichingOsm && <Loader2 className="h-3 w-3 animate-spin" />}
+                          {enrichingOsm ? "Enriching OSM..." : "Enrich via OpenStreetMap (Free)"}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1895,6 +1998,22 @@ export function ContentWorkspace({
                           </button>
                           <button
                             type="button"
+                            disabled={runningFreeQa || !(active.liveUrl?.trim())}
+                            onClick={() => void runFreeLiveQa(false)}
+                            className="h-7 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-40"
+                          >
+                            {runningFreeQa ? "Testing..." : "Free PageSpeed + CWV"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={runningFreeQa || !(active.liveUrl?.trim())}
+                            onClick={() => void runFreeLiveQa(true)}
+                            className="h-7 rounded-md border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-semibold text-violet-800 hover:bg-violet-100 disabled:opacity-40"
+                          >
+                            Ping IndexNow
+                          </button>
+                          <button
+                            type="button"
                             disabled={busy}
                             onClick={() => void saveActive({ stage: "review" })}
                             className="h-7 rounded-md border border-amber-200 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-800"
@@ -1910,6 +2029,13 @@ export function ContentWorkspace({
                             Mark Live & Register Target URL
                           </button>
                         </div>
+                        {activeBundle.pageSpeedReport && !activeBundle.pageSpeedReport.error && (
+                          <div className="rounded border border-indigo-100 bg-white px-2 py-1 text-[10px] text-slate-700">
+                            <strong>Mobile CWV:</strong> SEO {activeBundle.pageSpeedReport.seoScore}% · Perf {activeBundle.pageSpeedReport.performanceScore}%
+                            {activeBundle.pageSpeedReport.lcpMs ? ` · LCP ${(activeBundle.pageSpeedReport.lcpMs / 1000).toFixed(1)}s` : ""}
+                            {activeBundle.pageSpeedReport.cls !== undefined ? ` · CLS ${activeBundle.pageSpeedReport.cls}` : ""}
+                          </div>
+                        )}
                       </div>
                     </div>
 

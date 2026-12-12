@@ -146,6 +146,9 @@ import {
   parseBingRssResults,
   synthesizeSerpGapReport,
 } from "./content-serp";
+import { parseNominatimFeature, parseOverpassElements } from "./free-geo-osm";
+import { buildGoogleOAuthUrl, DEFAULT_GOOGLE_GSC_CLIENT_ID } from "./free-seo-apis";
+import { signOAuthStateToken, verifyOAuthStateToken } from "./integration-store";
 
 test("reader-first dental intent: detects Texas City TX geography, Dr. Jhon YMYL, zero SEO jargon & zero duplicate Deep Dives", () => {
   const req = {
@@ -415,4 +418,116 @@ test("SERP parser, gap detection, verified proof slots, rich JSON-LD & multi-eng
   assert.ok((audit.engineScores?.geo ?? 0) >= 85);
   assert.ok((audit.engineScores?.aao ?? 0) >= 90);
   assert.ok((audit.engineScores?.serpMatch ?? 0) >= 80);
+});
+
+test("OpenStreetMap parsers, Google OAuth state signing, and OSM-enriched JSON-LD GeoCoordinates work cleanly", () => {
+  const nom = parseNominatimFeature({
+    lat: "29.3838",
+    lon: "-94.9027",
+    display_name: "Palmer Highway, Texas City, Galveston County, Texas, 77590, United States",
+    address: {
+      country_code: "us",
+      country: "United States",
+      state: "Texas",
+      "ISO3166-2-lvl4": "US-TX",
+      county: "Galveston County",
+      city: "Texas City",
+      neighbourhood: "Palmer Hwy Corridor",
+      postcode: "77590",
+    },
+  });
+  assert.equal(nom.countryCode, "US");
+  assert.equal(nom.stateCode, "TX");
+  assert.equal(nom.city, "Texas City");
+  assert.equal(nom.locality, "Palmer Hwy Corridor");
+  assert.equal(nom.zipCode, "77590");
+  assert.equal(nom.lat, 29.3838);
+
+  const op = parseOverpassElements(
+    [
+      { tags: { place: "suburb", name: "La Marque" } },
+      { tags: { place: "neighbourhood", name: "Palmer Hwy Corridor" } },
+      { tags: { highway: "primary", name: "FM 1764" } },
+      { tags: { amenity: "college", name: "College of the Mainland" } },
+      { tags: { highway: "bus_stop", name: "Palmer & 34th Stop" } },
+    ],
+    ["Texas City", "Palmer Hwy Corridor"]
+  );
+  assert.deepEqual(op.nearbyNeighborhoods, ["La Marque"]);
+  assert.deepEqual(op.majorRoads, ["FM 1764"]);
+  assert.deepEqual(op.nearbyLandmarks, ["College of the Mainland"]);
+  assert.deepEqual(op.transitStops, ["Palmer & 34th Stop"]);
+
+  const osmSummary = {
+    fetchedAt: new Date().toISOString(),
+    query: "Texas City, TX",
+    countryCode: "US" as const,
+    city: nom.city,
+    locality: nom.locality,
+    zipCode: nom.zipCode,
+    lat: nom.lat,
+    lon: nom.lon,
+    nearbyNeighborhoods: op.nearbyNeighborhoods,
+    nearbyLandmarks: op.nearbyLandmarks,
+    majorRoads: op.majorRoads,
+    transitStops: op.transitStops,
+  };
+
+  const req = {
+    ...DEFAULT_CONTENT_REQUIREMENTS,
+    contentType: "local" as const,
+    geoTarget: "US" as const,
+    geoState: "Texas",
+    geoCity: "Texas City",
+    geoLocality: "Palmer Hwy Corridor",
+    wordFloor: 650,
+    targetUrl: "https://zelmu.com/",
+  };
+
+  const draft = buildDeterministicArticleDraft({
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    title: "Dentist Near Palmer Hwy",
+    keyword: "dentist in texas city tx",
+    requirements: req,
+    internalLinks: [{ url: "https://zelmu.com/", label: "ZELMU" }],
+    authorName: "Admin",
+    osmData: osmSummary,
+  });
+  assert.ok(draft.bodyText.includes("College of the Mainland"));
+  assert.ok(draft.bodyText.includes("FM 1764"));
+  assert.ok(draft.bodyText.includes("La Marque"));
+
+  const ld = buildContentJsonLd({
+    title: "Dentist Near Palmer Hwy",
+    requirements: req,
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    targetKeyword: "dentist in texas city tx",
+    osmData: osmSummary,
+    wikidataSameAs: ["https://www.wikidata.org/wiki/Q189166"],
+  });
+  assert.ok(ld.includes('"GeoCoordinates"'));
+  assert.ok(ld.includes("29.3838"));
+  assert.ok(ld.includes("La Marque"));
+  assert.ok(ld.includes("https://www.wikidata.org/wiki/Q189166"));
+
+  const stateToken = signOAuthStateToken({
+    nonce: "abc123",
+    userId: 1,
+    redirectUri: "http://localhost:3000/api/integrations/google/callback",
+    exp: Date.now() + 60_000,
+  });
+  const verified = verifyOAuthStateToken(stateToken);
+  assert.equal(verified?.nonce, "abc123");
+  assert.equal(verifyOAuthStateToken(`${stateToken}tampered`), null);
+
+  const authUrl = buildGoogleOAuthUrl({
+    clientId: DEFAULT_GOOGLE_GSC_CLIENT_ID,
+    redirectUri: "http://localhost:3000/api/integrations/google/callback",
+    state: stateToken,
+  });
+  assert.ok(authUrl.includes("accounts.google.com/o/oauth2/v2/auth"));
+  assert.ok(authUrl.includes(DEFAULT_GOOGLE_GSC_CLIENT_ID));
+  assert.ok(authUrl.includes("webmasters.readonly"));
 });

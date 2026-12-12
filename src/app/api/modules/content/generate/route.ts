@@ -15,6 +15,8 @@ import {
   runFullFreeContentPipeline,
 } from "@/lib/content-llm";
 import { analyzeLiveSerpCompetitors } from "@/lib/content-serp";
+import { resolveOsmLocationContext } from "@/lib/free-geo-osm";
+import { fetchFreeOpenAlexAndWikidata } from "@/lib/free-seo-apis";
 import { decryptSecret } from "@/lib/crypto";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
@@ -80,14 +82,24 @@ async function executeGenerationWorker(params: {
         ? (params.existingSeoBundle.serpReport as Parameters<typeof runFullFreeContentPipeline>[0]["serpReport"])
         : null;
 
-    if (!serpReport || (serpReport.competitorCount === 0 && params.requirements.competitorUrls)) {
+    let osmData =
+      params.existingSeoBundle?.osmData &&
+      typeof params.existingSeoBundle.osmData === "object"
+        ? (params.existingSeoBundle.osmData as Parameters<typeof runFullFreeContentPipeline>[0]["osmData"])
+        : null;
+    let openAlexCitations: Parameters<typeof runFullFreeContentPipeline>[0]["openAlexCitations"] = [];
+    let wikidataSameAs: string[] = Array.isArray(params.existingSeoBundle?.wikidataSameAs)
+      ? (params.existingSeoBundle.wikidataSameAs as string[])
+      : [];
+
+    if (!serpReport || !osmData || (serpReport.competitorCount === 0 && params.requirements.competitorUrls)) {
       try {
         await db
           .update(contentItems)
           .set({
             generationStatus: "generating",
             generationProgress: 14,
-            generationStep: "Scanning live SERP competitors & gaps",
+            generationStep: "Scanning SERP, OpenStreetMap local signals & authority sources",
             updatedAt: new Date(),
           })
           .where(eq(contentItems.id, params.itemId))
@@ -97,18 +109,49 @@ async function executeGenerationWorker(params: {
           .split(/[\r\n,]+/)
           .map((s) => s.trim())
           .filter(Boolean);
-        serpReport = await Promise.race([
-          analyzeLiveSerpCompetitors({
-            keyword: params.targetKeyword,
-            requirements: params.requirements,
-            projectName: params.projectName,
-            projectDomain: params.projectDomain,
-            manualUrls,
-          }),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 6500)),
+
+        const [fetchedSerp, fetchedOsm, fetchedOpenAlex] = await Promise.race([
+          Promise.all([
+            !serpReport || (serpReport.competitorCount === 0 && manualUrls.length > 0)
+              ? analyzeLiveSerpCompetitors({
+                  keyword: params.targetKeyword,
+                  requirements: params.requirements,
+                  projectName: params.projectName,
+                  projectDomain: params.projectDomain,
+                  manualUrls,
+                }).catch(() => serpReport)
+              : Promise.resolve(serpReport),
+            !osmData &&
+            (params.requirements.contentType === "local" ||
+              params.requirements.contentType === "service" ||
+              Boolean(params.requirements.geoCity || params.requirements.geoLocality))
+              ? resolveOsmLocationContext({
+                  keyword: params.targetKeyword,
+                  geoTarget: params.requirements.geoTarget,
+                  geoState: params.requirements.geoState,
+                  geoCity: params.requirements.geoCity,
+                  geoLocality: params.requirements.geoLocality,
+                }).catch(() => null)
+              : Promise.resolve(osmData),
+            fetchFreeOpenAlexAndWikidata(params.targetKeyword, 2).catch(() => ({
+              citations: [],
+              wikidataSameAs: [],
+            })),
+          ]),
+          new Promise<[typeof serpReport, typeof osmData, { citations: never[]; wikidataSameAs: string[] }]>(
+            (resolve) =>
+              setTimeout(
+                () => resolve([serpReport, osmData, { citations: [], wikidataSameAs: [] }]),
+                6500
+              )
+          ),
         ]);
+        if (fetchedSerp) serpReport = fetchedSerp;
+        if (fetchedOsm) osmData = fetchedOsm;
+        if (fetchedOpenAlex?.citations?.length) openAlexCitations = fetchedOpenAlex.citations;
+        if (fetchedOpenAlex?.wikidataSameAs?.length) wikidataSameAs = fetchedOpenAlex.wikidataSameAs;
       } catch {
-        // Non-fatal: continue drafting cleanly even if external SERP fetch times out
+        // Non-fatal: continue drafting cleanly if external lookups time out
       }
     }
 
@@ -126,6 +169,9 @@ async function executeGenerationWorker(params: {
       customChecklist: params.customChecklist,
       aiConfig: params.aiConfig,
       serpReport,
+      osmData,
+      openAlexCitations,
+      wikidataSameAs,
       onProgress: async (pct, step) => {
         try {
           await db

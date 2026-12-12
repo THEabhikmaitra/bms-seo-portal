@@ -49,6 +49,40 @@ export interface ContentEngineScores {
   serpMatch: number;
 }
 
+export interface OsmGeoDataSummary {
+  fetchedAt: string;
+  query: string;
+  countryCode: ContentGeoTarget;
+  countryName?: string;
+  stateName?: string;
+  stateCode?: string;
+  county?: string;
+  city?: string;
+  locality?: string;
+  zipCode?: string;
+  lat?: number;
+  lon?: number;
+  displayName?: string;
+  nearbyNeighborhoods: string[];
+  nearbyLandmarks: string[];
+  majorRoads: string[];
+  transitStops: string[];
+  errorNote?: string;
+}
+
+export interface PageSpeedSummary {
+  url: string;
+  strategy: "mobile" | "desktop";
+  seoScore: number;
+  performanceScore: number;
+  accessibilityScore: number;
+  bestPracticesScore: number;
+  lcpMs?: number;
+  cls?: number;
+  tbtMs?: number;
+  error?: string;
+}
+
 export interface SerpIntelligenceSummary {
   analyzedAt: string;
   queryUsed: string;
@@ -166,6 +200,9 @@ export interface ContentSeoBundle {
   auditReport?: ContentAuditReport;
   serpReport?: SerpIntelligenceSummary;
   engineScores?: ContentEngineScores;
+  osmData?: OsmGeoDataSummary;
+  wikidataSameAs?: string[];
+  pageSpeedReport?: PageSpeedSummary;
 }
 
 export const MANUAL_CONTENT_CHECKLIST: Array<{
@@ -321,6 +358,15 @@ export function normalizeSeoBundle(raw?: Record<string, unknown> | null): Conten
       r.engineScores && typeof r.engineScores === "object"
         ? (r.engineScores as ContentEngineScores)
         : undefined,
+    osmData:
+      r.osmData && typeof r.osmData === "object"
+        ? (r.osmData as OsmGeoDataSummary)
+        : undefined,
+    wikidataSameAs: Array.isArray(r.wikidataSameAs) ? (r.wikidataSameAs as string[]) : undefined,
+    pageSpeedReport:
+      r.pageSpeedReport && typeof r.pageSpeedReport === "object"
+        ? (r.pageSpeedReport as PageSpeedSummary)
+        : undefined,
   };
 }
 
@@ -458,6 +504,8 @@ export function buildContentJsonLd(params: {
   projectDomain?: string;
   targetKeyword?: string;
   requirements?: ContentRequirements;
+  osmData?: OsmGeoDataSummary | null;
+  wikidataSameAs?: string[];
 }): string {
   const iso = params.dateModified || new Date().toISOString().slice(0, 10);
   const req = params.requirements;
@@ -524,12 +572,17 @@ export function buildContentJsonLd(params: {
   const graph: Array<Record<string, unknown>> = [articleNode];
 
   if (ctx || params.projectName || req?.businessAddress || req?.businessPhone) {
-    const areaServed = [
-      ctx?.geography.locality,
-      ctx?.geography.city,
-      ctx?.geography.stateName,
-      ctx?.geography.countryName !== "International" ? ctx?.geography.countryName : undefined,
-    ].filter(Boolean) as string[];
+    const areaServed = Array.from(
+      new Set(
+        [
+          ctx?.geography.locality,
+          ctx?.geography.city,
+          ctx?.geography.stateName,
+          ctx?.geography.countryName !== "International" ? ctx?.geography.countryName : undefined,
+          ...(params.osmData?.nearbyNeighborhoods ?? []),
+        ].filter(Boolean) as string[]
+      )
+    );
 
     const entityNode: Record<string, unknown> = {
       "@type": entityType,
@@ -539,6 +592,18 @@ export function buildContentJsonLd(params: {
       ...(req?.businessHours ? { openingHours: req.businessHours } : {}),
       ...(req?.priceRangeNote ? { priceRange: req.priceRangeNote } : {}),
       ...(req?.acceptedPayments ? { paymentAccepted: req.acceptedPayments } : {}),
+      ...(typeof params.osmData?.lat === "number" && typeof params.osmData?.lon === "number"
+        ? {
+            geo: {
+              "@type": "GeoCoordinates",
+              latitude: params.osmData.lat,
+              longitude: params.osmData.lon,
+            },
+          }
+        : {}),
+      ...(params.wikidataSameAs && params.wikidataSameAs.length > 0
+        ? { sameAs: params.wikidataSameAs }
+        : {}),
       ...(ctx?.specialistFacts.providerName
         ? {
             employee: {
@@ -1252,6 +1317,7 @@ export function buildDeterministicArticleDraft(params: {
   requirements: ContentRequirements;
   internalLinks: Array<{ url: string; label?: string | null }>;
   authorName: string;
+  osmData?: OsmGeoDataSummary | null;
 }): {
   metaTitle: string;
   metaDesc: string;
@@ -1276,6 +1342,7 @@ export function buildDeterministicArticleDraft(params: {
     title: params.title,
     requirements: params.requirements,
     internalLinks: params.internalLinks,
+    osmData: params.osmData,
   });
   return {
     metaTitle: humanizePlainText(draft.metaTitle),
@@ -1376,6 +1443,7 @@ export function autoFixContentBundle(params: {
     requirements: req,
     internalLinks: params.internalLinks ?? [],
     authorName: params.authorName,
+    osmData: params.bundle.osmData,
   });
 
   let nextTitle = params.title;
@@ -1552,6 +1620,8 @@ export function autoFixContentBundle(params: {
       projectDomain: params.projectDomain,
       targetKeyword: kw,
       requirements: req,
+      osmData: nextBundle.osmData,
+      wikidataSameAs: nextBundle.wikidataSameAs,
     });
   }
 

@@ -12,7 +12,7 @@ import {
 } from "@/db/schema";
 
 const globalModules = globalThis as unknown as {
-  bmsModulesSchemaV11Ready?: boolean;
+  bmsModulesSchemaV12Ready?: boolean;
   bmsModulesInitPromise?: Promise<void>;
 };
 
@@ -333,6 +333,20 @@ CREATE TABLE IF NOT EXISTS agent_rag_playbooks (
 );
 CREATE INDEX IF NOT EXISTS idx_agent_rag_cms_scope ON agent_rag_playbooks (cms_signature, module_scope);
 CREATE INDEX IF NOT EXISTS idx_agent_rag_domain_type ON agent_rag_playbooks (domain_pattern, backlink_type);
+
+CREATE TABLE IF NOT EXISTS integration_configs (
+  id SERIAL PRIMARY KEY,
+  provider VARCHAR(32) NOT NULL UNIQUE,
+  client_id TEXT,
+  client_secret_enc TEXT,
+  api_key_enc TEXT,
+  access_token_enc TEXT,
+  refresh_token_enc TEXT,
+  token_expires_at TIMESTAMPTZ,
+  account_email VARCHAR(255),
+  indexnow_key VARCHAR(120),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 async function seedIfEmpty(): Promise<void> {
@@ -624,13 +638,13 @@ async function seedIfEmpty(): Promise<void> {
 }
 
 export async function ensureModulesReady(): Promise<void> {
-  if (globalModules.bmsModulesSchemaV11Ready) return;
+  if (globalModules.bmsModulesSchemaV12Ready) return;
   if (!globalModules.bmsModulesInitPromise) {
     globalModules.bmsModulesInitPromise = (async () => {
       try {
         await pool.query(MODULES_MIGRATION_SQL);
         await seedIfEmpty();
-        globalModules.bmsModulesSchemaV11Ready = true;
+        globalModules.bmsModulesSchemaV12Ready = true;
       } finally {
         globalModules.bmsModulesInitPromise = undefined;
       }

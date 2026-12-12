@@ -5,6 +5,7 @@ import type {
   ContentKeyStat,
   ContentRequirements,
   ContentType,
+  OsmGeoDataSummary,
 } from "./content-engine";
 
 export type IndustryCluster =
@@ -779,21 +780,38 @@ function buildContentTypeSpecificSections(params: {
   secondaryLink: string;
   includeTables: boolean;
   specialistLine: string | null;
+  osmData?: OsmGeoDataSummary | null;
 }): string[] {
-  const { ctx, projectName, projectDomain, primaryLink, secondaryLink, includeTables, specialistLine } =
+  const { ctx, projectName, projectDomain, primaryLink, secondaryLink, includeTables, specialistLine, osmData } =
     params;
   const ct = ctx.blueprint.contentType;
   const place = ctx.geography.displayPlace;
   const localArea = ctx.geography.locality || ctx.geography.city || place;
   const isDental = ctx.industryCluster === "healthcare_dental";
 
+  const osmBullets = [
+    ...(osmData?.nearbyNeighborhoods?.length
+      ? [`- **Nearby Neighborhoods Covered (OpenStreetMap):** ${osmData.nearbyNeighborhoods.join(", ")}`]
+      : []),
+    ...(osmData?.majorRoads?.length
+      ? [`- **Primary Road & Highway Access:** ${osmData.majorRoads.join(", ")}`]
+      : []),
+    ...(osmData?.nearbyLandmarks?.length
+      ? [`- **Local Landmarks & Civic Anchors:** Near ${osmData.nearbyLandmarks.join(", ")}`]
+      : []),
+    ...(osmData?.transitStops?.length
+      ? [`- **Nearby Transit & Station Stops:** ${osmData.transitStops.join(", ")}`]
+      : []),
+  ];
+
   const localGeoBlock =
-    ctx.geography.locality || ctx.geography.city || ctx.geography.stateName || ct === "local"
+    ctx.geography.locality || ctx.geography.city || ctx.geography.stateName || ct === "local" || osmBullets.length > 0
       ? [
           `## Local Coverage & Access (${ctx.geography.hierarchyLabel})`,
           ``,
           `Searching specifically for ${ctx.keyword} around **${localArea}**${ctx.geography.city && ctx.geography.locality ? ` in **${ctx.geography.city}**` : ""}${ctx.geography.stateName ? `, **${ctx.geography.stateName}**` : ""}? Location logistics matter just as much as clinical or service quality when you need timely follow-up visits or same-day support.`,
           ``,
+          ...(osmBullets.length > 0 ? [...osmBullets, ``] : []),
           ...(includeTables
             ? [
                 `| Location Tier | Target Scope | What to Confirm Before Visiting |`,
@@ -805,8 +823,8 @@ function buildContentTypeSpecificSections(params: {
                 ...(ctx.geography.city
                   ? [`| City Service Footprint | ${ctx.geography.city} | Same-day availability and typical weekday/Saturday hours |`]
                   : []),
-                ...(ctx.geography.locality
-                  ? [`| Neighborhood / Locality | ${ctx.geography.locality}${ctx.geography.zipCode ? ` (${ctx.geography.zipCode})` : ""} | Exact suite address, parking, transit access & urgent directions |`]
+                ...(ctx.geography.locality || osmData?.zipCode
+                  ? [`| Neighborhood / Locality | ${ctx.geography.locality || osmData?.locality || localArea}${ctx.geography.zipCode || osmData?.zipCode ? ` (${ctx.geography.zipCode || osmData?.zipCode})` : ""} | Exact suite address, parking, transit access & urgent directions |`]
                   : []),
                 ``,
               ]
@@ -1090,6 +1108,7 @@ export function buildReaderFocusedDraft(params: {
   title: string;
   requirements: ContentRequirements;
   internalLinks: Array<{ url: string; label?: string | null }>;
+  osmData?: OsmGeoDataSummary | null;
 }): {
   metaTitle: string;
   metaDesc: string;
@@ -1145,6 +1164,7 @@ export function buildReaderFocusedDraft(params: {
     secondaryLink,
     includeTables: requirements.includeTables,
     specialistLine,
+    osmData: params.osmData,
   });
 
   const hasVerifiedProofRows = Boolean(

@@ -786,3 +786,17 @@ export const keywordRankHistory = pgTable(
     index("idx_kw_rank_hist_proj_date").on(table.projectId, table.checkDate),
   ]
 );
+
+export const integrationConfigs = pgTable("integration_configs", {
+  id: serial("id").primaryKey(),
+  provider: varchar("provider", { length: 32 }).notNull().unique(),
+  clientId: text("client_id"),
+  clientSecretEnc: text("client_secret_enc"),
+  apiKeyEnc: text("api_key_enc"),
+  accessTokenEnc: text("access_token_enc"),
+  refreshTokenEnc: text("refresh_token_enc"),
+  tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+  accountEmail: varchar("account_email", { length: 255 }),
+  indexNowKey: varchar("indexnow_key", { length: 120 }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

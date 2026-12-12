@@ -9,6 +9,7 @@ import {
   type ContentKeyStat,
   type ContentRequirements,
   type ContentSeoBundle,
+  type OsmGeoDataSummary,
   type SerpIntelligenceSummary,
 } from "./content-engine";
 import { analyzeTopicContext } from "./content-intent";
@@ -532,6 +533,9 @@ export interface FullGenerationInput {
   customChecklist?: Record<string, boolean>;
   aiConfig?: FreeAiRuntimeConfig;
   serpReport?: SerpIntelligenceSummary | null;
+  osmData?: OsmGeoDataSummary | null;
+  openAlexCitations?: ContentCitation[];
+  wikidataSameAs?: string[];
   onProgress?: (pct: number, step: string) => Promise<void> | void;
 }
 
@@ -563,6 +567,7 @@ export async function runFullFreeContentPipeline(input: FullGenerationInput): Pr
     requirements: req,
     internalLinks: input.internalLinks,
     authorName: input.authorName,
+    osmData: input.osmData,
   });
 
   const linksSummary =
@@ -603,6 +608,15 @@ WIN Information-Gain gaps competitors missed: ${serp.uncontestedGaps.slice(0, 5)
 Real AEO Questions searched: ${serp.aeoQuestions.slice(0, 4).join(" | ")}.`
     : "";
 
+  const osm = input.osmData ?? null;
+  const osmPrompt = osm
+    ? `\nOpenStreetMap Hyper-Local Signals (${osm.city || osm.locality || ctx.geography.displayPlace}${osm.zipCode ? ` ${osm.zipCode}` : ""}):
+${osm.nearbyNeighborhoods.length ? `- Nearby Neighborhoods: ${osm.nearbyNeighborhoods.join(", ")}` : ""}
+${osm.majorRoads.length ? `- Major Highways / Corridors: ${osm.majorRoads.join(", ")}` : ""}
+${osm.nearbyLandmarks.length ? `- Landmarks / Hospitals / Colleges: ${osm.nearbyLandmarks.join(", ")}` : ""}
+${osm.transitStops.length ? `- Transit Stops: ${osm.transitStops.join(", ")}` : ""}`
+    : "";
+
   const userMetaPrompt = `Target Keyword: "${input.targetKeyword}"
 Working Title: "${input.title}"
 Article Type: ${req.contentType} (${ctx.blueprint.label})
@@ -612,7 +626,7 @@ Display Location: ${ctx.geography.displayPlace} (${req.geoTarget}) | Tone: ${req
 Reader Use Case: ${ctx.useCaseSummary}
 Demography & Local Context: ${ctx.demographyNote}
 Verified Provider / Brief Facts: ${factsLines || "None provided - do NOT invent fake addresses, phones, or licenses."}
-YMYL Authority Benchmark: ${ctx.authorityReference.title} (${ctx.authorityReference.publisher})${serpSummaryPrompt}
+YMYL Authority Benchmark: ${ctx.authorityReference.title} (${ctx.authorityReference.publisher})${serpSummaryPrompt}${osmPrompt}
 
 MULTI-ENGINE OPTIMIZATION (SINGLE PAGE SERVING ALL):
 - SEO: exact keyword + local hierarchy naturally placed.
@@ -694,7 +708,7 @@ ${req.includeTables ? "- At least 2 structured Markdown comparison tables releva
 - Practical bullet lists and numbered preparation/decision steps.
 - At least 2 natural internal links chosen from:\n${linksSummary}
 - Exact keyword "${input.targetKeyword}" and local target "${ctx.geography.displayPlace}" naturally in the first 120 words.
-- MULTI-ENGINE RULE: Serve Google SEO + Maps (local NAP/corridor), AEO (concise direct Q&A blocks), GEO (structured Markdown tables + verifiable entities/authority sources for ChatGPT/Perplexity/Google AIO), and AAO (unambiguous hours/pricing/booking CTA).${serp ? `\n- COMPETITOR GAP TARGET: Beat SERP median ${serp.medianWordCount}w with tone matching "${serp.dominantTone}" (Grade ~${serp.targetReadingGrade}), and solve these uncontested gaps: ${serp.uncontestedGaps.slice(0, 4).join(" | ")}` : ""}
+- MULTI-ENGINE RULE: Serve Google SEO + Maps (local NAP/corridor), AEO (concise direct Q&A blocks), GEO (structured Markdown tables + verifiable entities/authority sources for ChatGPT/Perplexity/Google AIO), and AAO (unambiguous hours/pricing/booking CTA).${serp ? `\n- COMPETITOR GAP TARGET: Beat SERP median ${serp.medianWordCount}w with tone matching "${serp.dominantTone}" (Grade ~${serp.targetReadingGrade}), and solve these uncontested gaps: ${serp.uncontestedGaps.slice(0, 4).join(" | ")}` : ""}${osm && (osm.nearbyNeighborhoods.length || osm.majorRoads.length || osm.nearbyLandmarks.length) ? `\n- OPENSTREETMAP LOCALIZATION: Naturally mention nearby communities (${osm.nearbyNeighborhoods.slice(0, 4).join(", ")}) and corridors/landmarks (${[...osm.majorRoads, ...osm.nearbyLandmarks].slice(0, 5).join(", ")}) as real local context.` : ""}
 ${input.projectCompetitors ? `Differentiate cleanly without praising competitors: ${input.projectCompetitors}` : ""}`;
 
     const bodyRes = await generateWithFreeBestModel({
@@ -757,10 +771,12 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
     parsedMeta?.keyStats && parsedMeta.keyStats.length >= 2
       ? parsedMeta.keyStats
       : fallback.keyStats;
-  const citations =
-    parsedMeta?.citations && parsedMeta.citations.length >= 1
+  const citations = [
+    ...(parsedMeta?.citations && parsedMeta.citations.length >= 1
       ? parsedMeta.citations
-      : fallback.citations;
+      : fallback.citations),
+    ...(input.openAlexCitations ?? []),
+  ].slice(0, 5);
 
   const partialBundle: ContentSeoBundle = {
     metaTitle,
@@ -772,6 +788,8 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
     engineUsed: finalEngine,
     authorName: input.authorName,
     ...(input.serpReport ? { serpReport: input.serpReport } : {}),
+    ...(input.osmData ? { osmData: input.osmData } : {}),
+    ...(input.wikidataSameAs?.length ? { wikidataSameAs: input.wikidataSameAs } : {}),
   };
 
   // Guarantee strict alignment with every brief requirement (wordFloor, tables, links, FAQs, schema, humanizer)

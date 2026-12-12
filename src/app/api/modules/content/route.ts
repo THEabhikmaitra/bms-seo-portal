@@ -16,6 +16,13 @@ import {
 } from "@/lib/content-engine";
 import { discoverFreeKeywordTopics } from "@/lib/content-llm";
 import { analyzeLiveSerpCompetitors } from "@/lib/content-serp";
+import { resolveOsmLocationContext } from "@/lib/free-geo-osm";
+import {
+  fetchFreeOpenAlexAndWikidata,
+  fetchFreePageSpeedInsights,
+  submitFreeIndexNow,
+} from "@/lib/free-seo-apis";
+import { getGoogleSafeSnapshot, getStoredGoogleApiKey } from "@/lib/integration-store";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
@@ -80,6 +87,18 @@ const analyzeSerpSchema = z.object({
   contentItemId: z.coerce.number().int().positive(),
   competitorUrls: z.string().max(1200).optional(),
   forceRefresh: z.boolean().optional(),
+});
+
+const enrichOsmSchema = z.object({
+  action: z.literal("enrich_osm"),
+  contentItemId: z.coerce.number().int().positive(),
+  forceRefresh: z.boolean().optional(),
+});
+
+const runFreeQaSchema = z.object({
+  action: z.literal("run_free_qa"),
+  contentItemId: z.coerce.number().int().positive(),
+  pingIndexNow: z.boolean().optional(),
 });
 
 const patchContentSchema = z.object({
@@ -325,6 +344,130 @@ export async function POST(request: Request) {
       .where(eq(contentItems.id, existing.id))
       .returning();
     return NextResponse.json({ item: serializeContentRow(updated), serpReport });
+  }
+
+  if (rawAction === "enrich_osm") {
+    const ep = enrichOsmSchema.safeParse(body);
+    if (!ep.success) {
+      return NextResponse.json({ error: "Invalid OSM enrichment request" }, { status: 400 });
+    }
+    const [existing] = await db
+      .select()
+      .from(contentItems)
+      .where(eq(contentItems.id, ep.data.contentItemId))
+      .limit(1);
+    if (!existing) {
+      return NextResponse.json({ error: "Content brief not found" }, { status: 404 });
+    }
+    if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
+      const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+      if (!assigned.includes(existing.projectId)) {
+        return NextResponse.json({ error: "Forbidden project" }, { status: 403 });
+      }
+    }
+    const [proj] = await db
+      .select({ name: projects.name, domain: projects.domain })
+      .from(projects)
+      .where(eq(projects.id, existing.projectId))
+      .limit(1);
+    const reqObj = normalizeContentRequirements(existing.requirementsJson);
+    const [osmData, openAlex] = await Promise.all([
+      resolveOsmLocationContext({
+        keyword: existing.targetKeyword,
+        geoTarget: reqObj.geoTarget,
+        geoState: reqObj.geoState,
+        geoCity: reqObj.geoCity,
+        geoLocality: reqObj.geoLocality,
+        forceRefresh: ep.data.forceRefresh,
+      }),
+      fetchFreeOpenAlexAndWikidata(existing.targetKeyword, 2),
+    ]);
+    const nextReqs = {
+      ...reqObj,
+      geoTarget: reqObj.geoTarget === "GLOBAL" ? osmData.countryCode : reqObj.geoTarget,
+      geoState: reqObj.geoState || osmData.stateName || "",
+      geoCity: reqObj.geoCity || osmData.city || "",
+      geoLocality: reqObj.geoLocality || osmData.locality || "",
+    };
+    const curBundle = normalizeSeoBundle(existing.seoBundleJson);
+    const nextBundle = {
+      ...curBundle,
+      osmData,
+      wikidataSameAs: openAlex.wikidataSameAs.length ? openAlex.wikidataSameAs : curBundle.wikidataSameAs,
+      citations: [
+        ...(curBundle.citations ?? []),
+        ...openAlex.citations.filter(
+          (c) => !(curBundle.citations ?? []).some((e) => e.title === c.title)
+        ),
+      ].slice(0, 5),
+    };
+    nextBundle.auditReport = auditContentAgainstChecklist({
+      title: existing.title,
+      targetKeyword: existing.targetKeyword,
+      bodyText: existing.bodyText,
+      liveUrl: existing.liveUrl,
+      seoCheck: existing.seoCheck,
+      requirements: nextReqs,
+      bundle: nextBundle,
+      customChecklist: existing.customChecklist ?? {},
+      projectName: proj?.name,
+      projectDomain: proj?.domain,
+    });
+    const [updated] = await db
+      .update(contentItems)
+      .set({
+        requirementsJson: nextReqs as unknown as Record<string, unknown>,
+        seoBundleJson: nextBundle as unknown as Record<string, unknown>,
+        updatedAt: new Date(),
+      })
+      .where(eq(contentItems.id, existing.id))
+      .returning();
+    return NextResponse.json({ item: serializeContentRow(updated), osmData });
+  }
+
+  if (rawAction === "run_free_qa") {
+    const qp = runFreeQaSchema.safeParse(body);
+    if (!qp.success || !qp.data) {
+      return NextResponse.json({ error: "Invalid QA request" }, { status: 400 });
+    }
+    const [existing] = await db
+      .select()
+      .from(contentItems)
+      .where(eq(contentItems.id, qp.data.contentItemId))
+      .limit(1);
+    if (!existing || !existing.liveUrl?.trim()) {
+      return NextResponse.json({ error: "Add Published Live URL first." }, { status: 400 });
+    }
+    const [apiKey, gSnap] = await Promise.all([
+      getStoredGoogleApiKey(),
+      getGoogleSafeSnapshot(),
+    ]);
+    const pageSpeedReport = await fetchFreePageSpeedInsights(existing.liveUrl.trim(), apiKey, "mobile");
+    let indexNowResult: { ok: boolean; status: number; detail: string } | undefined;
+    if (qp.data.pingIndexNow && gSnap.indexNowKey) {
+      indexNowResult = await submitFreeIndexNow({
+        urls: [existing.liveUrl.trim()],
+        key: gSnap.indexNowKey,
+      });
+    }
+    const curBundle = normalizeSeoBundle(existing.seoBundleJson);
+    const nextBundle = {
+      ...curBundle,
+      pageSpeedReport,
+    };
+    const [updated] = await db
+      .update(contentItems)
+      .set({
+        seoBundleJson: nextBundle as unknown as Record<string, unknown>,
+        updatedAt: new Date(),
+      })
+      .where(eq(contentItems.id, existing.id))
+      .returning();
+    return NextResponse.json({
+      item: serializeContentRow(updated),
+      pageSpeedReport,
+      indexNowResult,
+    });
   }
 
   if (rawAction === "bulk_briefs") {
