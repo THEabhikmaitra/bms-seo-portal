@@ -129,8 +129,24 @@ class SubmitFormRequest(BaseModel):
     aiKeys: Optional[AiKeysPayload] = None
 
 
-def _get_llm(ai_keys: Optional[AiKeysPayload] = None):
-    """Best open-source / open-weight stack: Groq Llama 3.3 -> OpenRouter :free -> NIM -> Gemini -> Local Ollama."""
+RETIRED_FREE_MODELS = {
+    "google/gemma-3-27b-it:free": "nvidia/nemotron-3.5-super-vl:free",
+    "meta-llama/llama-3.3-70b-instruct:free": "openrouter/free",
+    "qwen/qwen-2.5-72b-instruct:free": "nvidia/nemotron-3.5-super-vl:free",
+    "mistralai/mistral-small-3.1-24b-instruct:free": "openrouter/free",
+    "meta/llama-3.3-70b-instruct": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "qwen/qwen2.5-72b-instruct": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+}
+
+
+def _normalize_model(model: str, fallback: str) -> str:
+    raw = (model or "").strip()
+    mapped = RETIRED_FREE_MODELS.get(raw, raw)
+    return mapped or fallback
+
+
+def _build_llm_candidates(ai_keys: Optional[AiKeysPayload] = None) -> list[tuple[Any, bool, str, bool]]:
+    """Ordered free/open-weight LLM chain: Cloud free tiers (current slugs) -> openrouter/free -> local Ollama."""
     from browser_use import ChatGoogle, ChatOpenAI
 
     groq_key = ((ai_keys.groq if ai_keys else "") or os.environ.get("GROQ_API_KEY", "")).strip()
@@ -140,21 +156,36 @@ def _get_llm(ai_keys: Optional[AiKeysPayload] = None):
     pref = (ai_keys.preferredProvider if ai_keys else "auto") or "auto"
     custom_model = (ai_keys.modelName if ai_keys else "").strip()
 
-    if pref in ("auto", "groq") and groq_key:
-        model = custom_model if (pref == "groq" and custom_model) else "llama-3.3-70b-versatile"
-        return ChatOpenAI(model=model, api_key=groq_key, base_url="https://api.groq.com/openai/v1", temperature=0.2), False, f"groq:{model}", False
-    if pref in ("auto", "openrouter") and openrouter_key:
-        model = custom_model if (pref == "openrouter" and custom_model.endswith(":free")) else "meta-llama/llama-3.3-70b-instruct:free"
-        return ChatOpenAI(model=model, api_key=openrouter_key, base_url="https://openrouter.ai/api/v1", temperature=0.2), False, f"openrouter:{model}", False
-    if pref in ("auto", "nvidia_nim") and nvidia_key:
-        model = custom_model if (pref == "nvidia_nim" and custom_model) else "meta/llama-3.3-70b-instruct"
-        return ChatOpenAI(model=model, api_key=nvidia_key, base_url="https://integrate.api.nvidia.com/v1", temperature=0.2), False, f"nim:{model}", False
-    if pref in ("auto", "gemini") and gemini_key:
-        model = custom_model if (pref == "gemini" and custom_model) else "gemini-2.5-flash"
-        return ChatGoogle(model=model, api_key=gemini_key), True, f"gemini:{model}", False
+    candidates: list[tuple[Any, bool, str, bool]] = []
 
-    model = custom_model if (pref == "ollama" and custom_model) else OLLAMA_MODEL
-    return ChatOpenAI(model=model, api_key="ollama", base_url=f"{OLLAMA_BASE}/v1", temperature=0.2), False, f"ollama:{model}", True
+    if pref in ("auto", "groq") and groq_key:
+        model = _normalize_model(custom_model if pref == "groq" else "", "llama-3.3-70b-versatile")
+        candidates.append((ChatOpenAI(model=model, api_key=groq_key, base_url="https://api.groq.com/openai/v1", temperature=0.2), False, f"groq:{model}", False))
+
+    if pref in ("auto", "openrouter") and openrouter_key:
+        primary_or = _normalize_model(
+            custom_model if (custom_model == "openrouter/free" or custom_model.endswith(":free")) else "",
+            "nvidia/nemotron-3.5-super-vl:free",
+        )
+        candidates.append((ChatOpenAI(model=primary_or, api_key=openrouter_key, base_url="https://openrouter.ai/api/v1", temperature=0.2), False, f"openrouter:{primary_or}", False))
+        if primary_or != "openrouter/free":
+            candidates.append((ChatOpenAI(model="openrouter/free", api_key=openrouter_key, base_url="https://openrouter.ai/api/v1", temperature=0.2), False, "openrouter:openrouter/free", False))
+
+    if pref in ("auto", "nvidia_nim") and nvidia_key:
+        model = _normalize_model(custom_model if pref == "nvidia_nim" else "", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")
+        candidates.append((ChatOpenAI(model=model, api_key=nvidia_key, base_url="https://integrate.api.nvidia.com/v1", temperature=0.2), False, f"nim:{model}", False))
+
+    if pref in ("auto", "gemini") and gemini_key:
+        model = _normalize_model(custom_model if pref == "gemini" else "", "gemini-2.5-flash")
+        candidates.append((ChatGoogle(model=model, api_key=gemini_key), True, f"gemini:{model}", False))
+
+    local_model = custom_model if (pref == "ollama" and custom_model) else OLLAMA_MODEL
+    candidates.append((ChatOpenAI(model=local_model, api_key="ollama", base_url=f"{OLLAMA_BASE}/v1", temperature=0.2), False, f"ollama:{local_model}", True))
+    return candidates
+
+
+def _get_llm(ai_keys: Optional[AiKeysPayload] = None):
+    return _build_llm_candidates(ai_keys)[0]
 
 
 def _make_browser(headless: bool, profile_dir: str):
@@ -559,29 +590,25 @@ def open_login_browser(req: OpenLoginRequest):
         return {"ok": False, "message": str(exc)[:160]}
 
 
-@app.post("/execute")
-async def execute_backlink(req: ExecuteRequest):
+async def _run_browser_use_with_fallback(
+    *,
+    task: str,
+    profile_dir: str,
+    headless: bool,
+    ai_keys: Optional[AiKeysPayload],
+    max_steps_remote: int = 10,
+    max_steps_local: int = 4,
+    start_url: str = "",
+) -> tuple[str, str]:
+    """Runs browser-use Agent cleanly, automatically falling back across free LLM providers on 404/empty."""
     from browser_use import Agent
 
-    try:
-        fast = await _playwright_fast_submit(req)
-        if fast.get("done"):
-            return fast["result"]
-    except Exception as pw_err:
-        _push_log("warn", f"Playwright pre-pass skipped: {str(pw_err)[:100]}")
-
-    llm, use_vision, engine_label, is_local = _get_llm(req.aiKeys)
-    safe_key, profile_dir = _resolve_profile_dir(req.sessionKey)
-    _push_log("info", f"Starting browser-use ({engine_label}, session={safe_key}) on {req.targetSiteUrl}")
-
-    rag_hints = json.dumps(req.ragPlaybooks[:2], ensure_ascii=False)
-    task = f"""Submit a {req.backlinkType} link on {req.targetSiteUrl} -> {req.clientTargetUrl}.
-Name={req.companyName} | Anchor={req.anchorText or req.companyName} | Email={req.outreachEmail} | Bio={req.bioText}
-PastFixes={rag_hints}
-Rules: If login/OTP/CAPTCHA blocks you, STOP & return {{"status":"hitl_paused","message":"Requires manual login or CAPTCHA"}}. Else return {{"status":"ok"|"hitl_paused"|"failed","publishedUrl":"https://... or null","learnedFixPatch":"short fix","message":"short status"}}."""
-
-    async with CHROME_LOCKS[safe_key]:
-        browser = _make_browser(headless=req.zeroHitl, profile_dir=profile_dir)
+    candidates = _build_llm_candidates(ai_keys)[:3]
+    last_label = candidates[0][2]
+    for idx, (llm, use_vision, engine_label, is_local) in enumerate(candidates):
+        last_label = engine_label
+        _push_log("info", f"Starting browser-use ({engine_label}) {start_url}".strip())
+        browser = _make_browser(headless=headless, profile_dir=profile_dir)
         try:
             agent = Agent(
                 task=task,
@@ -592,11 +619,60 @@ Rules: If login/OTP/CAPTCHA blocks you, STOP & return {{"status":"hitl_paused","
                 max_context_chars=4500 if is_local else 12000,
             )
             history = await agent.run(
-                max_steps=4 if is_local else 10,
+                max_steps=max_steps_local if is_local else max_steps_remote,
                 timeout=95 if is_local else 150,
             )
             raw = str(history.final_result() or "").strip()
             _push_log("info", f"Agent finished ({engine_label}): {raw[:140] or 'empty'}")
+            if raw:
+                return raw, engine_label
+            if idx + 1 < len(candidates):
+                _push_log("warn", f"Empty output from {engine_label}; switching to next free LLM")
+        except Exception as exc:
+            _push_log("warn", f"Model {engine_label} error: {str(exc)[:110]}")
+            if idx + 1 >= len(candidates):
+                raise
+        finally:
+            await _close_browser(browser)
+    return "", last_label
+
+
+@app.post("/execute")
+async def execute_backlink(req: ExecuteRequest):
+    try:
+        fast = await _playwright_fast_submit(req)
+        if fast.get("done"):
+            return fast["result"]
+    except Exception as pw_err:
+        err_str = str(pw_err)
+        _push_log("warn", f"Playwright pre-pass skipped: {err_str[:100]}")
+        if re.search(r"ERR_CONNECTION_RESET|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_REFUSED|ERR_CONNECTION_TIMED_OUT|ERR_TIMED_OUT", err_str, re.I):
+            msg = f"Cannot reach {req.targetSiteUrl} from this network (ISP/connection reset). Try VPN/proxy or another site."
+            _push_log("warn", msg)
+            return {
+                "status": "failed",
+                "errorSignature": "network_connection_reset",
+                "message": msg,
+            }
+
+    safe_key, profile_dir = _resolve_profile_dir(req.sessionKey)
+    rag_hints = json.dumps(req.ragPlaybooks[:2], ensure_ascii=False)
+    task = f"""Submit a {req.backlinkType} link on {req.targetSiteUrl} -> {req.clientTargetUrl}.
+Name={req.companyName} | Anchor={req.anchorText or req.companyName} | Email={req.outreachEmail} | Bio={req.bioText}
+PastFixes={rag_hints}
+Rules: If login/OTP/CAPTCHA blocks you, STOP & return {{"status":"hitl_paused","message":"Requires manual login or CAPTCHA"}}. Else return {{"status":"ok"|"hitl_paused"|"failed","publishedUrl":"https://... or null","learnedFixPatch":"short fix","message":"short status"}}."""
+
+    async with CHROME_LOCKS[safe_key]:
+        try:
+            raw, _ = await _run_browser_use_with_fallback(
+                task=task,
+                profile_dir=profile_dir,
+                headless=req.zeroHitl,
+                ai_keys=req.aiKeys,
+                max_steps_remote=10,
+                max_steps_local=4,
+                start_url=f"(session={safe_key}) on {req.targetSiteUrl}",
+            )
             match = re.search(r"\{[\s\S]*\}", raw)
             if match:
                 try:
@@ -621,75 +697,57 @@ Rules: If login/OTP/CAPTCHA blocks you, STOP & return {{"status":"hitl_paused","
                 "message": raw[:180] or "No open submission form completed.",
             }
         except Exception as exc:
-            _push_log("error", f"Agent failed ({engine_label}): {str(exc)[:140]}")
+            _push_log("error", f"Agent failed: {str(exc)[:140]}")
             return {
                 "status": "failed",
                 "errorSignature": str(exc)[:100],
                 "message": str(exc)[:200],
             }
-        finally:
-            await _close_browser(browser)
 
 
 @app.post("/discover")
 async def discover_contact(req: DiscoverRequest):
-    from browser_use import Agent
-
-    llm, use_vision, engine_label, is_local = _get_llm(req.aiKeys)
     safe_key, profile_dir = _resolve_profile_dir("default")
-    _push_log("info", f"Discovering contact/forms ({engine_label}) on {req.url}")
     async with CHROME_LOCKS[safe_key]:
-        browser = _make_browser(headless=True, profile_dir=profile_dir)
         try:
-            agent = Agent(
+            raw, _ = await _run_browser_use_with_fallback(
                 task=f'Visit {req.url}, check Contact or Write For Us page, return JSON {{"emails":[],"contactPages":[]}}.',
-                llm=llm,
-                browser=browser,
-                use_vision=use_vision,
-                judge=False,
-                max_context_chars=4500 if is_local else 10000,
+                profile_dir=profile_dir,
+                headless=True,
+                ai_keys=req.aiKeys,
+                max_steps_remote=4,
+                max_steps_local=3,
+                start_url=f"discover {req.url}",
             )
-            history = await agent.run(max_steps=4, timeout=75 if is_local else 110)
-            raw = str(history.final_result() or "")
             match = re.search(r"\{[\s\S]*\}", raw)
             return json.loads(match.group(0)) if match else {"emails": [], "contactPages": []}
         except Exception:
             return {"emails": [], "contactPages": []}
-        finally:
-            await _close_browser(browser)
 
 
 @app.post("/submit_form")
 async def submit_outreach_form(req: SubmitFormRequest):
-    from browser_use import Agent
-
-    llm, use_vision, engine_label, is_local = _get_llm(req.aiKeys)
     safe_key, profile_dir = _resolve_profile_dir(req.sessionKey)
-    _push_log("info", f"Submitting outreach form ({engine_label}, session={safe_key}) at {req.url}")
     async with CHROME_LOCKS[safe_key]:
-        browser = _make_browser(headless=False, profile_dir=profile_dir)
         try:
             task = f"""Open {req.url} and fill contact form cleanly:
 Name={req.name} | Subject={req.subject} | Link={req.targetUrl} | Message={req.message}
 Stop & return {{"status":"hitl_paused","message":"CAPTCHA needs human"}} if CAPTCHA/login appears.
 Return JSON: {{"status":"ok"|"hitl_paused"|"failed","message":"..."}}."""
-            agent = Agent(
+            raw, _ = await _run_browser_use_with_fallback(
                 task=task,
-                llm=llm,
-                browser=browser,
-                use_vision=use_vision,
-                judge=False,
-                max_context_chars=4500 if is_local else 10000,
+                profile_dir=profile_dir,
+                headless=False,
+                ai_keys=req.aiKeys,
+                max_steps_remote=5,
+                max_steps_local=4,
+                start_url=f"outreach {req.url}",
             )
-            history = await agent.run(max_steps=5, timeout=90 if is_local else 130)
-            raw = str(history.final_result() or "")
             match = re.search(r"\{[\s\S]*\}", raw)
             return json.loads(match.group(0)) if match else {"status": "ok", "message": raw[:180]}
         except Exception as exc:
             _push_log("error", f"Outreach submit err: {str(exc)[:140]}")
             return {"status": "failed", "message": str(exc)[:200]}
-        finally:
-            await _close_browser(browser)
 
 
 if __name__ == "__main__":

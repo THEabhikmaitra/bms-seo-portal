@@ -22,7 +22,11 @@ import {
   shouldCommitRagLesson,
 } from "./agent-rag";
 import { logBacklinkFromModule } from "./backlink-sync";
-import { generateWithFreeBestModel } from "./content-llm";
+import {
+  type FreeAiProvider,
+  generateWithFreeBestModel,
+  resolveActiveFreeModel,
+} from "./content-llm";
 import { inspectHtmlForBacklink } from "./http-checker";
 import { extractDomain, normalizeUrl, safeFetchPublicUrl } from "./url";
 
@@ -66,9 +70,17 @@ async function getUserAiKeysForSidecar(userId: number) {
       .where(eq(userAiConfigs.userId, userId))
       .limit(1);
     if (!cfg) return undefined;
+    const pref = (cfg.preferredProvider || "auto") as FreeAiProvider;
+    const rawModel = (cfg.modelName || "").trim();
+    const resolvedModel =
+      pref === "gemini" || pref === "groq" || pref === "openrouter" || pref === "nvidia_nim"
+        ? resolveActiveFreeModel(pref, rawModel)
+        : rawModel.endsWith(":free")
+        ? resolveActiveFreeModel("openrouter", rawModel)
+        : rawModel;
     return {
-      preferredProvider: cfg.preferredProvider || "auto",
-      modelName: cfg.modelName || "",
+      preferredProvider: pref,
+      modelName: resolvedModel,
       groq: cfg.groqKeyEnc ? decryptSecret(cfg.groqKeyEnc) : "",
       openrouter: cfg.openrouterKeyEnc ? decryptSecret(cfg.openrouterKeyEnc) : "",
       nvidia_nim: cfg.nvidiaKeyEnc ? decryptSecret(cfg.nvidiaKeyEnc) : "",
