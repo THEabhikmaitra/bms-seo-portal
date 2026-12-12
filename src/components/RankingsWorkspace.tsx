@@ -14,6 +14,7 @@ import {
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -131,6 +132,10 @@ export function RankingsWorkspace({
   const [colFilterLocEng, setColFilterLocEng] = useState("");
   const [colFilterPriority, setColFilterPriority] = useState<string>("all");
   const [colFilterDates, setColFilterDates] = useState<Record<string, DateColFilter>>({});
+  const [showColFilters, setShowColFilters] = useState(false);
+
+  // Add Keyword drawer (auto-open when workspace empty so first-time flow is obvious)
+  const [addOpen, setAddOpen] = useState(initialKeywords.length === 0);
 
   // Add Date column popover
   const [dateAddOpen, setDateAddOpen] = useState(false);
@@ -615,12 +620,27 @@ export function RankingsWorkspace({
 
   function toggleNewChannel(ch: RankingChannelId) {
     setNewChannels((prev) => {
-      if (prev.includes(ch)) {
-        return prev.length > 1 ? prev.filter((c) => c !== ch) : prev;
+      const next = prev.includes(ch)
+        ? prev.length > 1
+          ? prev.filter((c) => c !== ch)
+          : prev
+        : normalizeRankingChannels([...prev, ch]);
+      const allowedEngines = next.flatMap((cid) => CHANNEL_MAP.get(cid)?.engines.map((e) => e.id) ?? []);
+      if (!allowedEngines.includes(newEngine) && next[0]) {
+        setNewEngine(getDefaultEngineForChannel(next[0]));
       }
-      return normalizeRankingChannels([...prev, ch]);
+      return next;
     });
   }
+
+  const CHANNEL_HINT: Record<ChannelTab, string> = {
+    all: "Tracking all search, maps & AI engines",
+    map: "Google Maps & Apple Maps local pack",
+    seo: "Google, Bing, DuckDuckGo & Yahoo organic",
+    aeo: "AI Overview, Featured Snippets, Copilot & Voice",
+    geo: "ChatGPT, Perplexity, Gemini, Claude, Grok & Meta AI",
+    aao: "ChatGPT Operator, Perplexity/Gemini/Claude Agents & Siri/Alexa",
+  };
 
   // API Mutations
   async function addCheckDateColumn(e: React.FormEvent) {
@@ -1495,61 +1515,93 @@ export function RankingsWorkspace({
           <div className="space-y-2 border-b border-slate-100 p-3">
             {/* Channel Tabs + View + Locations + Export */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => switchChannelTab("all")}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
-                    channelTab === "all"
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  All
-                </button>
-                {RANKING_CHANNELS.map((ch) => (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 p-0.5">
                   <button
-                    key={ch.id}
                     type="button"
-                    onClick={() => switchChannelTab(ch.id)}
+                    onClick={() => switchChannelTab("all")}
                     className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
-                      channelTab === ch.id
-                        ? "bg-slate-900 text-white shadow-2xs"
+                      channelTab === "all"
+                        ? "bg-white text-slate-900 shadow-2xs"
                         : "text-slate-600 hover:text-slate-900"
                     }`}
                   >
-                    {ch.label}
+                    All
                   </button>
-                ))}
+                  {RANKING_CHANNELS.map((ch) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => switchChannelTab(ch.id)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                        channelTab === ch.id
+                          ? "bg-slate-900 text-white shadow-2xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {ch.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="hidden text-[11px] text-slate-500 xl:inline">
+                  {CHANNEL_HINT[channelTab]}
+                </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {channelTab !== "all" && (
-                  <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("dates")}
-                      className={`rounded px-2 py-0.5 ${
-                        viewMode === "dates"
-                          ? "bg-white text-slate-900 shadow-2xs"
-                          : "text-slate-500"
-                      }`}
-                    >
-                      Dates
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("matrix")}
-                      className={`rounded px-2 py-0.5 ${
-                        viewMode === "matrix"
-                          ? "bg-white text-slate-900 shadow-2xs"
-                          : "text-slate-500"
-                      }`}
-                    >
-                      Matrix
-                    </button>
-                  </div>
-                )}
+                <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("dates")}
+                    className={`rounded px-2 py-0.5 ${
+                      viewMode === "dates"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Timeline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (channelTab === "all") switchChannelTab("seo");
+                      setViewMode("matrix");
+                    }}
+                    title="Compare all locations and engines side by side"
+                    className={`rounded px-2 py-0.5 ${
+                      viewMode === "matrix" && channelTab !== "all"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-500"
+                    }`}
+                  >
+                    Matrix
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setAddOpen((v) => !v)}
+                  className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold ${
+                    addOpen
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-900 text-white hover:bg-slate-800"
+                  }`}
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                  Add Keyword
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setBulkOpen((v) => !v)}
+                  className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-[11px] font-semibold ${
+                    bulkOpen
+                      ? "border-blue-300 bg-blue-50 text-blue-700"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  Bulk / Excel
+                </button>
 
                 <button
                   type="button"
@@ -1714,112 +1766,200 @@ export function RankingsWorkspace({
               </div>
             )}
 
-            {/* Quick Add Keyword WITH explicit Map/SEO/AEO/GEO/AAO marking */}
-            <form onSubmit={addKeyword} className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {selectedPid === 0 && projects.length > 0 && (
-                  <select
-                    aria-label="Project"
-                    value={activeAddPid}
-                    onChange={(e) => setAddPid(Number(e.target.value))}
-                    className="h-8 max-w-[140px] rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800"
-                  >
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <input
-                  required
-                  value={newKw}
-                  onChange={(e) => setNewKw(e.target.value)}
-                  placeholder="Add keyword or AI prompt..."
-                  className="h-8 min-w-[160px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
-                />
-                <input
-                  value={newUrl}
-                  onChange={(e) => setNewUrl(e.target.value)}
-                  placeholder="/target-page"
-                  className="h-8 w-36 rounded-lg border border-slate-200 px-2.5 text-xs"
-                />
-
-                {/* Channel multi-selector: mark Map / SEO / AEO / GEO / AAO */}
-                <div
-                  className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5"
-                  title="Mark channels for this keyword"
-                >
-                  {RANKING_CHANNELS.map((ch) => {
-                    const active = newChannels.includes(ch.id);
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => toggleNewChannel(ch.id)}
-                        className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
-                          active
-                            ? ch.badgeClass
-                            : "border-transparent text-slate-400 hover:text-slate-700"
-                        }`}
+            {/* Guided Add Keyword Panel */}
+            {addOpen && (
+              <form
+                onSubmit={addKeyword}
+                className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/80 p-2.5"
+              >
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                  {selectedPid === 0 && projects.length > 0 && (
+                    <div className="sm:col-span-3">
+                      <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                        Project / Site
+                      </label>
+                      <select
+                        aria-label="Project"
+                        value={activeAddPid}
+                        onChange={(e) => setAddPid(Number(e.target.value))}
+                        className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-800"
                       >
-                        {ch.label}
-                      </button>
-                    );
-                  })}
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className={selectedPid === 0 ? "sm:col-span-5" : "sm:col-span-7"}>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Keyword or AI Prompt
+                    </label>
+                    <input
+                      required
+                      value={newKw}
+                      onChange={(e) => setNewKw(e.target.value)}
+                      placeholder="e.g. dentist in texas city tx"
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                    />
+                  </div>
+
+                  <div className={selectedPid === 0 ? "sm:col-span-4" : "sm:col-span-5"}>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Target Page URL (optional)
+                    </label>
+                    <input
+                      value={newUrl}
+                      onChange={(e) => setNewUrl(e.target.value)}
+                      placeholder="/ or https://site.com/page"
+                      className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                    />
+                  </div>
                 </div>
 
-                {activeLocations.length > 0 && (
-                  <select
-                    aria-label="Location for initial rank"
-                    value={newLocationId}
-                    onChange={(e) => setNewLocationId(e.target.value)}
-                    className="h-8 max-w-[125px] rounded-lg border border-slate-200 bg-white px-1.5 text-[11px]"
-                  >
-                    <option value="0">National</option>
-                    {activeLocations.map((l) => (
-                      <option key={l.id} value={String(l.id)}>
-                        {l.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                <div className="flex flex-wrap items-end gap-2">
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Track In (Pick 1 or More)
+                    </label>
+                    <div
+                      className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5"
+                      title="Mark channels for this keyword"
+                    >
+                      {RANKING_CHANNELS.map((ch) => {
+                        const active = newChannels.includes(ch.id);
+                        return (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => toggleNewChannel(ch.id)}
+                            className={`rounded-md border px-2 py-1 text-[10px] font-bold transition ${
+                              active
+                                ? ch.badgeClass
+                                : "border-transparent text-slate-400 hover:text-slate-700"
+                            }`}
+                          >
+                            {ch.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                <input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={newPos}
-                  onChange={(e) => setNewPos(e.target.value)}
-                  placeholder="Pos"
-                  className="h-8 w-14 rounded-lg border border-slate-200 px-2 text-xs tabular-nums"
-                />
-                <select
-                  aria-label="Priority"
-                  value={newPriority}
-                  onChange={(e) => setNewPriority(e.target.value as "Normal" | "High")}
-                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
-                >
-                  <option value="Normal">Normal</option>
-                  <option value="High">High</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={saving || !activeAddPid}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Add
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBulkOpen((v) => !v)}
-                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Bulk
-                </button>
-              </div>
-            </form>
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Engine
+                    </label>
+                    <select
+                      aria-label="Engine"
+                      value={newEngine}
+                      onChange={(e) => setNewEngine(e.target.value)}
+                      className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700"
+                    >
+                      {newChannels.flatMap((cid) =>
+                        (CHANNEL_MAP.get(cid)?.engines ?? []).map((eng) => (
+                          <option key={`${cid}:${eng.id}`} value={eng.id}>
+                            {CHANNEL_MAP.get(cid)?.label}: {eng.label}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Location
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <select
+                        aria-label="Location for initial rank"
+                        value={newLocationId}
+                        onChange={(e) => setNewLocationId(e.target.value)}
+                        className="h-8 max-w-[140px] rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                      >
+                        <option value="0">National / Default</option>
+                        {activeLocations.map((l) => (
+                          <option key={l.id} value={String(l.id)}>
+                            {l.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setLocOpen(true)}
+                        title="Add city or map location"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                      >
+                        <MapPin className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Start Rank
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={newPos}
+                      onChange={(e) => setNewPos(e.target.value)}
+                      placeholder="# or blank"
+                      className="h-8 w-20 rounded-lg border border-slate-200 bg-white px-2 text-xs tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Check Date
+                    </label>
+                    <input
+                      type="date"
+                      value={newAddDate}
+                      onChange={(e) => setNewAddDate(e.target.value)}
+                      className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-0.5 block text-[10px] font-semibold text-slate-500">
+                      Priority
+                    </label>
+                    <select
+                      aria-label="Priority"
+                      value={newPriority}
+                      onChange={(e) => setNewPriority(e.target.value as "Normal" | "High")}
+                      className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                    >
+                      <option value="Normal">Normal</option>
+                      <option value="High">High</option>
+                    </select>
+                  </div>
+
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <button
+                      type="submit"
+                      disabled={saving || !activeAddPid}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      Save Keyword
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddOpen(false)}
+                      title="Collapse panel"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
 
             {bulkOpen && (
               <form
@@ -1945,6 +2085,31 @@ export function RankingsWorkspace({
                     {lbl}
                   </button>
                 ))}
+
+                <button
+                  type="button"
+                  onClick={() => setShowColFilters((v) => !v)}
+                  title="Toggle per-column Excel filters"
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold ${
+                    showColFilters || hasAnyColumnFilter
+                      ? "border-blue-300 bg-blue-50 text-blue-700"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+                  Column Filters
+                </button>
+                {hasAnyColumnFilter && (
+                  <button
+                    type="button"
+                    onClick={clearAllColumnFilters}
+                    title="Clear all column filters"
+                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                  >
+                    <FilterX className="h-3 w-3" aria-hidden="true" />
+                    Reset
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2167,7 +2332,7 @@ export function RankingsWorkspace({
                     </th>
 
                     {selectedPid === 0 && (
-                      <th className="min-w-[100px] px-2 py-2">
+                      <th className="min-w-[90px] px-2 py-2">
                         <button
                           type="button"
                           onClick={() => toggleSort("site")}
@@ -2178,7 +2343,7 @@ export function RankingsWorkspace({
                       </th>
                     )}
 
-                    <th className="min-w-[180px] px-2.5 py-2">
+                    <th className="min-w-[140px] px-2 py-2">
                       <button
                         type="button"
                         onClick={() => toggleSort("keyword")}
@@ -2188,17 +2353,17 @@ export function RankingsWorkspace({
                       </button>
                     </th>
 
-                    <th className="min-w-[150px] px-2.5 py-2">
+                    <th className="min-w-[115px] px-2 py-2">
                       <button
                         type="button"
                         onClick={() => toggleSort("url")}
                         className="inline-flex items-center gap-1 hover:text-slate-900"
                       >
-                        Target URL {renderSortIcon("url")}
+                        Page URL {renderSortIcon("url")}
                       </button>
                     </th>
 
-                    <th className="min-w-[170px] px-2 py-2">
+                    <th className="min-w-[145px] px-2 py-2">
                       <button
                         type="button"
                         onClick={() => toggleSort("channels")}
@@ -2208,7 +2373,7 @@ export function RankingsWorkspace({
                       </button>
                     </th>
 
-                    <th className="min-w-[130px] px-2 py-2">
+                    <th className="min-w-[110px] px-2 py-2">
                       <button
                         type="button"
                         onClick={() => toggleSort("locEng")}
@@ -2218,59 +2383,32 @@ export function RankingsWorkspace({
                       </button>
                     </th>
 
-                    {/* [+] Add new date check column */}
-                    <th className="relative w-10 px-1.5 py-2 text-center">
-                      <button
-                        type="button"
-                        onClick={() => setDateAddOpen((v) => !v)}
-                        title="Add ranking check date column"
-                        aria-label="Add ranking check date column"
-                        className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-900 hover:text-white"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                      {dateAddOpen && (
-                        <form
-                          onSubmit={addCheckDateColumn}
-                          className="absolute left-0 top-full z-30 mt-1 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-2 shadow-xl"
-                        >
-                          <input
-                            type="date"
-                            required
-                            value={newCheckDate}
-                            onChange={(e) => setNewCheckDate(e.target.value)}
-                            className="h-7 rounded border border-slate-200 px-2 text-xs text-slate-800"
-                          />
-                          <button
-                            type="submit"
-                            className="h-7 rounded bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800"
-                          >
-                            Add
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDateAddOpen(false)}
-                            className="rounded p-1 text-slate-400 hover:text-slate-700"
-                          >
-                            <X className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        </form>
-                      )}
-                    </th>
-
-                    {/* Chronological Date Columns: Newest -> Older */}
+                    {/* Chronological Date Columns: Newest -> Older (with inline + Add Date on latest header) */}
                     {dateColumns.map((dStr, idx) => (
-                      <th key={dStr} className="group min-w-[105px] px-2 py-2">
+                      <th key={dStr} className="group relative min-w-[100px] px-2 py-2">
                         <div className="flex items-center justify-between gap-1">
-                          <button
-                            type="button"
-                            onClick={() => toggleSort(`date:${dStr}`)}
-                            title={`${dStr}${idx === 0 ? " (Latest — compares against right col)" : " (Compares against next older col)"}`}
-                            className="inline-flex items-center gap-1 hover:text-slate-900"
-                          >
-                            <span>{formatShortDate(dStr)}</span>
-                            {renderSortIcon(`date:${dStr}`)}
-                          </button>
+                          <div className="flex items-center gap-1">
+                            {idx === 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setDateAddOpen((v) => !v)}
+                                title="Add new check date column"
+                                aria-label="Add ranking check date column"
+                                className="inline-flex h-5 w-5 items-center justify-center rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-900 hover:text-white"
+                              >
+                                <Plus className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleSort(`date:${dStr}`)}
+                              title={`${dStr}${idx === 0 ? " (Latest — compares against right col)" : " (Compares against next older col)"}`}
+                              className="inline-flex items-center gap-1 hover:text-slate-900"
+                            >
+                              <span>{formatShortDate(dStr)}</span>
+                              {renderSortIcon(`date:${dStr}`)}
+                            </button>
+                          </div>
                           {dateColumns.length > 1 && (
                             <button
                               type="button"
@@ -2283,10 +2421,37 @@ export function RankingsWorkspace({
                           )}
                         </div>
                         <div className="text-[9px] font-normal text-slate-400">{dStr}</div>
+                        {idx === 0 && dateAddOpen && (
+                          <form
+                            onSubmit={addCheckDateColumn}
+                            className="absolute left-0 top-full z-30 mt-1 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white p-2 shadow-xl"
+                          >
+                            <input
+                              type="date"
+                              required
+                              value={newCheckDate}
+                              onChange={(e) => setNewCheckDate(e.target.value)}
+                              className="h-7 rounded border border-slate-200 px-2 text-xs text-slate-800"
+                            />
+                            <button
+                              type="submit"
+                              className="h-7 rounded bg-slate-900 px-2.5 text-[11px] font-semibold text-white hover:bg-slate-800"
+                            >
+                              Add
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDateAddOpen(false)}
+                              className="rounded p-1 text-slate-400 hover:text-slate-700"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </form>
+                        )}
                       </th>
                     ))}
 
-                    <th className="min-w-[80px] px-2 py-2">
+                    <th className="w-20 px-2 py-2">
                       <button
                         type="button"
                         onClick={() => toggleSort("priority")}
@@ -2298,128 +2463,128 @@ export function RankingsWorkspace({
                     <th className="w-16 px-2 py-2 text-right">Act</th>
                   </tr>
 
-                  {/* Row 2: Per-Column Filter Inputs */}
-                  <tr className="border-b border-slate-200 bg-slate-50/70">
-                    <td className="px-2 py-1 text-center">
-                      {hasAnyColumnFilter && (
-                        <button
-                          type="button"
-                          onClick={clearAllColumnFilters}
-                          title="Clear column filters"
-                          className="text-rose-600 hover:text-rose-800"
-                        >
-                          <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      )}
-                    </td>
+                  {/* Row 2: Per-Column Filter Inputs (shown when toggled or filter active) */}
+                  {(showColFilters || hasAnyColumnFilter) && (
+                    <tr className="border-b border-slate-200 bg-slate-50/70">
+                      <td className="px-2 py-1 text-center">
+                        {hasAnyColumnFilter && (
+                          <button
+                            type="button"
+                            onClick={clearAllColumnFilters}
+                            title="Clear column filters"
+                            className="text-rose-600 hover:text-rose-800"
+                          >
+                            <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </td>
 
-                    {selectedPid === 0 && (
+                      {selectedPid === 0 && (
+                        <td className="px-2 py-1">
+                          <input
+                            value={colFilterSite}
+                            onChange={(e) => setColFilterSite(e.target.value)}
+                            placeholder="Filter..."
+                            className="h-6 w-full rounded border border-slate-200 bg-white px-1.5 text-[10px] font-normal"
+                          />
+                        </td>
+                      )}
+
                       <td className="px-2 py-1">
                         <input
-                          value={colFilterSite}
-                          onChange={(e) => setColFilterSite(e.target.value)}
-                          placeholder="Filter..."
+                          value={colFilterKw}
+                          onChange={(e) => setColFilterKw(e.target.value)}
+                          placeholder="Filter keyword..."
                           className="h-6 w-full rounded border border-slate-200 bg-white px-1.5 text-[10px] font-normal"
                         />
                       </td>
-                    )}
 
-                    <td className="px-2.5 py-1">
-                      <input
-                        value={colFilterKw}
-                        onChange={(e) => setColFilterKw(e.target.value)}
-                        placeholder="Filter keyword..."
-                        className="h-6 w-full rounded border border-slate-200 bg-white px-1.5 text-[10px] font-normal"
-                      />
-                    </td>
+                      <td className="px-2 py-1">
+                        <input
+                          value={colFilterUrl}
+                          onChange={(e) => setColFilterUrl(e.target.value)}
+                          placeholder="Filter URL..."
+                          className="h-6 w-full rounded border border-slate-200 bg-white px-1.5 text-[10px] font-normal"
+                        />
+                      </td>
 
-                    <td className="px-2.5 py-1">
-                      <input
-                        value={colFilterUrl}
-                        onChange={(e) => setColFilterUrl(e.target.value)}
-                        placeholder="Filter URL..."
-                        className="h-6 w-full rounded border border-slate-200 bg-white px-1.5 text-[10px] font-normal"
-                      />
-                    </td>
-
-                    <td className="px-2 py-1">
-                      <select
-                        aria-label="Filter channel"
-                        value={colFilterCh}
-                        onChange={(e) => setColFilterCh(e.target.value)}
-                        className="h-6 w-full rounded border border-slate-200 bg-white px-1 text-[10px] font-normal"
-                      >
-                        <option value="all">All Channels</option>
-                        {RANKING_CHANNELS.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-
-                    <td className="px-2 py-1">
-                      <input
-                        value={colFilterLocEng}
-                        onChange={(e) => setColFilterLocEng(e.target.value)}
-                        placeholder="Loc / Eng..."
-                        className="h-6 w-full rounded border border-slate-200 bg-white px-1.5 text-[10px] font-normal"
-                      />
-                    </td>
-
-                    <td className="px-1 py-1"></td>
-
-                    {dateColumns.map((dStr) => (
-                      <td key={dStr} className="px-2 py-1">
+                      <td className="px-2 py-1">
                         <select
-                          aria-label={`Filter ${dStr}`}
-                          value={colFilterDates[dStr] ?? "all"}
-                          onChange={(e) =>
-                            setColFilterDates((prev) => ({
-                              ...prev,
-                              [dStr]: e.target.value as DateColFilter,
-                            }))
-                          }
+                          aria-label="Filter channel"
+                          value={colFilterCh}
+                          onChange={(e) => setColFilterCh(e.target.value)}
+                          className="h-6 w-full rounded border border-slate-200 bg-white px-1 text-[10px] font-normal"
+                        >
+                          <option value="all">All Channels</option>
+                          {RANKING_CHANNELS.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+
+                      <td className="px-2 py-1">
+                        <input
+                          value={colFilterLocEng}
+                          onChange={(e) => setColFilterLocEng(e.target.value)}
+                          placeholder="Loc / Eng..."
+                          className="h-6 w-full rounded border border-slate-200 bg-white px-1.5 text-[10px] font-normal"
+                        />
+                      </td>
+
+                      {dateColumns.map((dStr) => (
+                        <td key={dStr} className="px-2 py-1">
+                          <select
+                            aria-label={`Filter ${dStr}`}
+                            value={colFilterDates[dStr] ?? "all"}
+                            onChange={(e) =>
+                              setColFilterDates((prev) => ({
+                                ...prev,
+                                [dStr]: e.target.value as DateColFilter,
+                              }))
+                            }
+                            className="h-6 w-full rounded border border-slate-200 bg-white px-1 text-[10px] font-normal"
+                          >
+                            <option value="all">All</option>
+                            <option value="improved">Improved</option>
+                            <option value="declined">Declined</option>
+                            <option value="same">Same</option>
+                            <option value="na">NA</option>
+                            <option value="top3">Top 3</option>
+                            <option value="top10">Top 10</option>
+                            <option value="11_50">11–50</option>
+                            <option value="51_plus">51+</option>
+                            <option value="cited">Cited</option>
+                          </select>
+                        </td>
+                      ))}
+
+                      <td className="px-2 py-1">
+                        <select
+                          aria-label="Filter priority"
+                          value={colFilterPriority}
+                          onChange={(e) => setColFilterPriority(e.target.value)}
                           className="h-6 w-full rounded border border-slate-200 bg-white px-1 text-[10px] font-normal"
                         >
                           <option value="all">All</option>
-                          <option value="improved">Improved</option>
-                          <option value="declined">Declined</option>
-                          <option value="same">Same</option>
-                          <option value="na">NA</option>
-                          <option value="top3">Top 3</option>
-                          <option value="top10">Top 10</option>
-                          <option value="11_50">11–50</option>
-                          <option value="51_plus">51+</option>
-                          <option value="cited">Cited</option>
+                          <option value="High">High</option>
+                          <option value="Normal">Normal</option>
                         </select>
                       </td>
-                    ))}
-
-                    <td className="px-2 py-1">
-                      <select
-                        aria-label="Filter priority"
-                        value={colFilterPriority}
-                        onChange={(e) => setColFilterPriority(e.target.value)}
-                        className="h-6 w-full rounded border border-slate-200 bg-white px-1 text-[10px] font-normal"
-                      >
-                        <option value="all">All</option>
-                        <option value="High">High</option>
-                        <option value="Normal">Normal</option>
-                      </select>
-                    </td>
-                    <td></td>
-                  </tr>
+                      <td></td>
+                    </tr>
+                  )}
                 </thead>
 
                 <tbody className="divide-y divide-slate-100">
                   {filteredSortedRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={dateColumns.length + (selectedPid === 0 ? 9 : 8)}
+                        colSpan={dateColumns.length + (selectedPid === 0 ? 8 : 7)}
                         className="px-3 py-10 text-center text-xs text-slate-400"
                       >
-                        No keywords found — add a keyword & mark Map / SEO / AEO / GEO / AAO above
+                        No keywords yet — use &quot;Add Keyword&quot; above to start tracking Map, SEO, AEO, GEO & AAO
                       </td>
                     </tr>
                   ) : (
@@ -2580,9 +2745,6 @@ export function RankingsWorkspace({
                               {row.engineLabel}
                             </div>
                           </td>
-
-                          {/* Spacer under [+] col */}
-                          <td className="px-1 py-2 text-center text-[10px] text-slate-300">·</td>
 
                           {/* Editable Rank Date Cells with Next-Col Color Comparison */}
                           {dateColumns.map((dStr, idx) => {
