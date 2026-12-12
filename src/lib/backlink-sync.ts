@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
   backlinkLinkTypes,
@@ -270,7 +270,10 @@ export async function getRecentDomainCooldownsForProjects(
     })
     .from(backlinks)
     .where(
-      sql`${backlinks.projectId} = ANY(${projectIds}) AND ${backlinks.publishDate} >= ${minDateYmd}`
+      and(
+        inArray(backlinks.projectId, projectIds),
+        gte(backlinks.publishDate, minDateYmd)
+      )
     )
     .limit(5000);
   return rows;

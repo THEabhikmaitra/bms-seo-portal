@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   keywordRankDates,
@@ -240,8 +240,8 @@ export async function loadRankingsWorkspaceData(
         .where(
           filterPid
             ? eq(keywordRankDates.projectId, filterPid)
-            : allowedIds
-            ? sql`(${keywordRankDates.projectId} IS NULL OR ${keywordRankDates.projectId} = ANY(${allowedIds}))`
+            : allowedIds && allowedIds.length > 0
+            ? or(isNull(keywordRankDates.projectId), inArray(keywordRankDates.projectId, allowedIds))
             : undefined
         )
         .orderBy(desc(keywordRankDates.checkDate))
