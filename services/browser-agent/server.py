@@ -1,5 +1,5 @@
 """
-BMS Open-Source Browser Agent Sidecar (MIT / browser-use + Playwright + Ollama)
+BMS Open-Source Browser Agent Sidecar (MIT / browser-use 1.0 + Playwright + Ollama)
 Runs locally at http://127.0.0.1:8091 and connects to BMS /agent and /outreach.
 Never bypasses CAPTCHAs or anti-bot walls — escalates cleanly to HITL pause.
 """
@@ -12,9 +12,9 @@ from typing import Any, Optional
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-app = FastAPI(title="BMS Browser-Use RAG Sidecar", version="1.0.0")
+app = FastAPI(title="BMS Browser-Use RAG Sidecar", version="1.1.0")
 
-OLLAMA_BASE = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+OLLAMA_BASE = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("OLLAMA_BROWSER_MODEL", "qwen2.5:3b")
 CHROME_PATH = os.environ.get(
     "CHROME_EXECUTABLE_PATH",
@@ -23,16 +23,58 @@ CHROME_PATH = os.environ.get(
 
 
 def _get_llm():
+    from browser_use import ChatGoogle, ChatOpenAI
+
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if gemini_key:
-        from langchain_google_genai import ChatGoogleGenerativeAI
-        return ChatGoogleGenerativeAI(model="gemini-2.5-flash", api_key=gemini_key)
+        return ChatGoogle(model="gemini-2.5-flash", api_key=gemini_key)
     if groq_key:
-        from langchain_groq import ChatGroq
-        return ChatGroq(model="llama-3.3-70b-versatile", api_key=groq_key)
-    from langchain_ollama import ChatOllama
-    return ChatOllama(model=OLLAMA_MODEL, base_url=OLLAMA_BASE, temperature=0.2)
+        return ChatOpenAI(
+            model="llama-3.3-70b-versatile",
+            api_key=groq_key,
+            base_url="https://api.groq.com/openai/v1",
+            temperature=0.2,
+        )
+    if openrouter_key:
+        return ChatOpenAI(
+            model="meta-llama/llama-3.3-70b-instruct:free",
+            api_key=openrouter_key,
+            base_url="https://openrouter.ai/api/v1",
+            temperature=0.2,
+        )
+    return ChatOpenAI(
+        model=OLLAMA_MODEL,
+        api_key="ollama",
+        base_url=f"{OLLAMA_BASE}/v1",
+        temperature=0.2,
+    )
+
+
+def _make_browser(headless: bool):
+    from browser_use import Browser
+
+    has_chrome = os.path.exists(CHROME_PATH)
+    return Browser(
+        kind="chromium",
+        headless=headless,
+        executable_path=CHROME_PATH if has_chrome else None,
+        block_ip_addresses=True,
+    )
+
+
+async def _close_browser(browser: Any):
+    for method in ("stop", "close", "kill"):
+        fn = getattr(browser, method, None)
+        if fn:
+            try:
+                res = fn()
+                if hasattr(res, "__await__"):
+                    await res
+                return
+            except Exception:
+                continue
 
 
 class ExecuteRequest(BaseModel):
@@ -73,14 +115,7 @@ def health():
 
 @app.post("/execute")
 async def execute_backlink(req: ExecuteRequest):
-    try:
-        from browser_use import Agent, Browser, BrowserConfig
-    except ImportError:
-        return {
-            "status": "failed",
-            "errorSignature": "missing_browser_use_pkg",
-            "message": "Install dependencies in services/browser-agent: pip install -r requirements.txt",
-        }
+    from browser_use import Agent
 
     rag_hints = json.dumps(req.ragPlaybooks[:3], ensure_ascii=False)
     task = f"""
@@ -101,20 +136,14 @@ CRITICAL RULES:
 3. Return strict JSON when done: {{"status":"ok"|"hitl_paused"|"failed","publishedUrl":"https://... or null","errorSignature":"none or error token","learnedFixPatch":"concise reusable fix note","message":"short status"}}.
 """
 
-    browser = Browser(
-        config=BrowserConfig(
-            headless=req.zeroHitl,
-            chrome_instance_path=CHROME_PATH if os.path.exists(CHROME_PATH) else None,
-        )
-    )
+    browser = _make_browser(headless=req.zeroHitl)
     try:
-        agent = Agent(task=task, llm=_get_llm(), browser=browser, max_actions_per_step=5)
+        agent = Agent(task=task, llm=_get_llm(), browser=browser)
         history = await agent.run(max_steps=16)
         raw = str(history.final_result() or "")
         match = re.search(r"\{[\s\S]*\}", raw)
         if match:
-            parsed = json.loads(match.group(0))
-            return parsed
+            return json.loads(match.group(0))
         url_match = re.search(r"https?://[^\s\"'<>]+", raw)
         return {
             "status": "ok" if url_match else "failed",
@@ -130,22 +159,14 @@ CRITICAL RULES:
             "message": str(exc)[:220],
         }
     finally:
-        await browser.close()
+        await _close_browser(browser)
 
 
 @app.post("/discover")
 async def discover_contact(req: DiscoverRequest):
-    try:
-        from browser_use import Agent, Browser, BrowserConfig
-    except ImportError:
-        return {"emails": [], "contactPages": [], "cmsSignature": "generic"}
+    from browser_use import Agent
 
-    browser = Browser(
-        config=BrowserConfig(
-            headless=True,
-            chrome_instance_path=CHROME_PATH if os.path.exists(CHROME_PATH) else None,
-        )
-    )
+    browser = _make_browser(headless=True)
     try:
         agent = Agent(
             task=f'Visit {req.url}, navigate to Contact or Write For Us page, extract public editorial emails and contact page URLs as JSON: {{"emails":[],"contactPages":[]}}.',
@@ -159,22 +180,14 @@ async def discover_contact(req: DiscoverRequest):
     except Exception:
         return {"emails": [], "contactPages": []}
     finally:
-        await browser.close()
+        await _close_browser(browser)
 
 
 @app.post("/submit_form")
 async def submit_outreach_form(req: SubmitFormRequest):
-    try:
-        from browser_use import Agent, Browser, BrowserConfig
-    except ImportError:
-        return {"status": "failed", "message": "browser-use not installed in sidecar."}
+    from browser_use import Agent
 
-    browser = Browser(
-        config=BrowserConfig(
-            headless=False,
-            chrome_instance_path=CHROME_PATH if os.path.exists(CHROME_PATH) else None,
-        )
-    )
+    browser = _make_browser(headless=False)
     try:
         task = f"""
 Visit {req.url} and fill the editorial/contact form cleanly:
@@ -194,9 +207,10 @@ Return JSON: {{"status":"ok"|"hitl_paused"|"failed","message":"..."}}.
     except Exception as exc:
         return {"status": "failed", "message": str(exc)[:200]}
     finally:
-        await browser.close()
+        await _close_browser(browser)
 
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8091")))

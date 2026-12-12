@@ -1,8 +1,5 @@
-browser-use>=0.1.40
+browser-use>=1.0.12
 playwright>=1.50.0
 fastapi>=0.115.0
 uvicorn>=0.34.0
 pydantic>=2.10.0
-langchain-ollama>=0.2.3
-langchain-google-genai>=2.0.9
-langchain-groq>=0.2.4
