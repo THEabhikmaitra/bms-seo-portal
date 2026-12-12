@@ -28,6 +28,7 @@ interface ConnectsOverviewPayload {
     hasOAuthTokens: boolean;
     accountEmail: string | null;
     indexNowKey: string;
+    envProvisioned?: boolean;
   };
   redirectUris: string[];
   ai: {
@@ -96,6 +97,7 @@ export function AdminConnectsTab({
   const [clientSecret, setClientSecret] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [indexNowKey, setIndexNowKey] = useState("");
+  const jsonInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // GSC live test + diagnostic tool
   const [gscSites, setGscSites] = useState<Array<{ siteUrl: string; permissionLevel: string }>>([]);
@@ -160,6 +162,46 @@ export function AdminConnectsTab({
       if (body.google) setIndexNowKey(body.google.indexNowKey || "");
       onNotify(opts?.disconnect ? "Disconnected Google OAuth tokens" : "Saved Google & IndexNow credentials ✓");
       await loadOverview();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleImportClientJson(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      const parsed = JSON.parse(txt) as {
+        web?: { client_id?: string; client_secret?: string };
+        installed?: { client_id?: string; client_secret?: string };
+      };
+      const cfg = parsed.web ?? parsed.installed;
+      if (!cfg?.client_id || !cfg?.client_secret) {
+        onNotify("Invalid Google OAuth JSON (expected web.client_id & client_secret)", true);
+        return;
+      }
+      setClientId(cfg.client_id);
+      setClientSecret(cfg.client_secret);
+      setBusy(true);
+      const res = await fetch("/api/integrations/google", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId: cfg.client_id,
+          clientSecret: cfg.client_secret,
+        }),
+      });
+      if (!res.ok) {
+        onNotify("Could not save imported OAuth JSON", true);
+        return;
+      }
+      setClientSecret("");
+      onNotify("Imported & encrypted GCP OAuth JSON ✓ — click Connect Google Account");
+      await loadOverview();
+    } catch {
+      onNotify("Failed to parse OAuth JSON file", true);
     } finally {
       setBusy(false);
     }
@@ -348,6 +390,20 @@ export function AdminConnectsTab({
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
+            <input
+              ref={jsonInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => void handleImportClientJson(e)}
+            />
+            <button
+              type="button"
+              onClick={() => jsonInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+            >
+              Import GCP client_secret.json
+            </button>
             <a
               href="https://console.cloud.google.com/auth/clients?project=bms-seo-portal-gsc"
               target="_blank"
@@ -372,6 +428,10 @@ export function AdminConnectsTab({
               <RefreshCw className="h-3 w-3" /> Refresh
             </button>
           </div>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+          <strong>New Admin Onboarding:</strong> OpenStreetMap, OpenAlex, Wikidata, RDAP, DNS, Wayback, Bing SERP, IndexNow &amp; local Ollama need <strong>zero keys</strong>. Google OAuth is stored once per workspace (or pre-filled via server <code>.env</code> <code>GOOGLE_OAUTH_CLIENT_ID</code> / <code>GOOGLE_OAUTH_CLIENT_SECRET</code> / <code>GOOGLE_FREE_API_KEY</code>) — {data?.google.envProvisioned ? "Server .env credentials active ✓" : "use Import GCP client_secret.json once so all team admins share it cleanly."}
         </div>
 
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-4 text-xs">

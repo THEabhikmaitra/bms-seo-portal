@@ -36,6 +36,12 @@ interface ReportPayload {
     verifiedCount: number;
     dofollowCount: number;
   };
+  gscSummary?: {
+    trackedKeywords: number;
+    top10Count: number;
+    totalClicks: number;
+    totalImpressions: number;
+  };
   typeBreakdown: Array<{ name: string; color: string; count: number }>;
   rows: Array<{
     id: number;
@@ -278,6 +284,26 @@ export function PublicReportView({
             </div>
           </div>
         </section>
+
+        {/* Search & GSC Performance Banner */}
+        {data.gscSummary && data.gscSummary.trackedKeywords > 0 && (
+          <section className="flex flex-wrap items-center gap-4 rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-2.5 text-xs text-indigo-950 shadow-2xs">
+            <span className="font-bold">Search &amp; Rankings Summary:</span>
+            <span className="tabular-nums">
+              <strong>{data.gscSummary.top10Count}</strong> / {data.gscSummary.trackedKeywords} Keywords Top 10
+            </span>
+            {data.gscSummary.totalClicks > 0 && (
+              <span className="tabular-nums">
+                <strong>{data.gscSummary.totalClicks.toLocaleString()}</strong> GSC Clicks (28d)
+              </span>
+            )}
+            {data.gscSummary.totalImpressions > 0 && (
+              <span className="tabular-nums">
+                <strong>{data.gscSummary.totalImpressions.toLocaleString()}</strong> Impressions (28d)
+              </span>
+            )}
+          </section>
+        )}
 
         {/* Link Types Breakdown */}
         {data.typeBreakdown.length > 0 && (

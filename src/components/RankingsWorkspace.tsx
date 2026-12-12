@@ -13,6 +13,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -175,6 +176,7 @@ export function RankingsWorkspace({
   } | null>(null);
 
   const [saving, setSaving] = useState(false);
+  const [syncingGsc, setSyncingGsc] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [fullUrlModal, setFullUrlModal] = useState<{ keyword: string; url: string } | null>(null);
@@ -1263,6 +1265,49 @@ export function RankingsWorkspace({
     }
   }
 
+  async function syncFromGsc() {
+    if (!activeAddPid || syncingGsc) return;
+    setSyncingGsc(true);
+    try {
+      const res = await fetch("/api/modules/rankings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "sync_gsc",
+          projectId: activeAddPid,
+          rowLimit: 30,
+        }),
+      });
+      const body = (await res.json()) as {
+        syncedCount?: number;
+        matchedSiteUrl?: string;
+        workspace?: {
+          projects: RankingProjectRow[];
+          locations: RankingLocationRow[];
+          rankDates: RankingDateRow[];
+          keywords: RankingKeywordRow[];
+          rankings: RankingSlotRow[];
+          history: RankingHistoryRow[];
+        };
+        error?: string;
+      };
+      if (!res.ok) {
+        showNotice(body.error || "GSC sync failed");
+        return;
+      }
+      if (body.workspace) {
+        setLocations(body.workspace.locations);
+        setRankDates(body.workspace.rankDates);
+        setKeywords(body.workspace.keywords);
+        setRankings(body.workspace.rankings);
+        setHistory(body.workspace.history);
+      }
+      showNotice(`Synced ${body.syncedCount ?? 0} GSC queries (${body.matchedSiteUrl || "live"}) ✓`);
+    } finally {
+      setSyncingGsc(false);
+    }
+  }
+
   // Matrix view fallback helper
   const matrixKeywords = useMemo(() => {
     const base = selectedPid ? keywords.filter((k) => k.projectId === selectedPid) : keywords;
@@ -1614,6 +1659,17 @@ export function RankingsWorkspace({
                 >
                   <MapPin className="h-3 w-3" aria-hidden="true" />
                   Locations ({activeLocations.length})
+                </button>
+
+                <button
+                  type="button"
+                  disabled={syncingGsc || !activeAddPid}
+                  onClick={() => void syncFromGsc()}
+                  title="Sync real 28d queries, clicks, impressions & Google positions from connected Search Console"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${syncingGsc ? "animate-spin" : ""}`} aria-hidden="true" />
+                  {syncingGsc ? "Syncing..." : "Sync GSC (28d)"}
                 </button>
 
                 {canExport && (
@@ -2160,7 +2216,18 @@ export function RankingsWorkspace({
                   >
                     Set Rank
                   </button>
-                  {canExport && (
+                  <button
+                  type="button"
+                  disabled={syncingGsc || !activeAddPid}
+                  onClick={() => void syncFromGsc()}
+                  title="Sync real 28d queries, clicks, impressions & Google positions from connected Search Console"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${syncingGsc ? "animate-spin" : ""}`} aria-hidden="true" />
+                  {syncingGsc ? "Syncing..." : "Sync GSC (28d)"}
+                </button>
+
+                {canExport && (
                     <>
                       <button
                         type="button"

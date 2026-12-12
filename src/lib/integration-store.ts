@@ -77,21 +77,45 @@ export async function getGoogleIntegrationRow() {
 
 export async function getGoogleSafeSnapshot() {
   const row = await getGoogleIntegrationRow();
+  const envClientId = process.env.GOOGLE_OAUTH_CLIENT_ID?.trim();
+  const envSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim();
+  const envApiKey =
+    process.env.GOOGLE_FREE_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
+  const envIndexNow = process.env.BMS_INDEXNOW_KEY?.trim();
+
   return {
     projectId: "bms-seo-portal-gsc",
-    clientId: row?.clientId || DEFAULT_GOOGLE_GSC_CLIENT_ID,
-    hasClientSecret: Boolean(row?.clientSecretEnc),
-    hasApiKey: Boolean(row?.apiKeyEnc || process.env.GEMINI_API_KEY),
+    clientId: row?.clientId || envClientId || DEFAULT_GOOGLE_GSC_CLIENT_ID,
+    hasClientSecret: Boolean(row?.clientSecretEnc || envSecret),
+    hasApiKey: Boolean(row?.apiKeyEnc || envApiKey),
     hasOAuthTokens: Boolean(row?.accessTokenEnc || row?.refreshTokenEnc),
     accountEmail: row?.accountEmail ?? null,
-    indexNowKey: row?.indexNowKey ?? "",
+    indexNowKey: row?.indexNowKey || envIndexNow || "",
+    envProvisioned: Boolean(envSecret && envApiKey),
+  };
+}
+
+export async function getStoredGoogleClientCreds(): Promise<{
+  clientId: string;
+  clientSecret: string;
+}> {
+  const row = await getGoogleIntegrationRow();
+  return {
+    clientId:
+      row?.clientId ||
+      process.env.GOOGLE_OAUTH_CLIENT_ID?.trim() ||
+      DEFAULT_GOOGLE_GSC_CLIENT_ID,
+    clientSecret:
+      (row?.clientSecretEnc ? decryptSecret(row.clientSecretEnc) : "") ||
+      process.env.GOOGLE_OAUTH_CLIENT_SECRET?.trim() ||
+      "",
   };
 }
 
 export async function getStoredGoogleApiKey(): Promise<string | null> {
   const row = await getGoogleIntegrationRow();
   if (row?.apiKeyEnc) return decryptSecret(row.apiKeyEnc);
-  return null;
+  return process.env.GOOGLE_FREE_API_KEY?.trim() || null;
 }
 
 export async function getValidGoogleAccessToken(): Promise<string | null> {
@@ -105,8 +129,7 @@ export async function getValidGoogleAccessToken(): Promise<string | null> {
   }
 
   const refreshToken = row.refreshTokenEnc ? decryptSecret(row.refreshTokenEnc) : "";
-  const clientId = row.clientId || DEFAULT_GOOGLE_GSC_CLIENT_ID;
-  const clientSecret = row.clientSecretEnc ? decryptSecret(row.clientSecretEnc) : "";
+  const { clientId, clientSecret } = await getStoredGoogleClientCreds();
   if (!refreshToken || !clientId || !clientSecret) {
     return currentToken || null;
   }

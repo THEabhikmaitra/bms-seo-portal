@@ -37,6 +37,8 @@ export interface OverviewSiteRow {
   kwTotal: number;
   kwTop10: number;
   kwDrops: number;
+  gscClicks?: number;
+  gscImpressions?: number;
   contentPending: number;
   contentPublished: number;
   setupDone: number;
@@ -448,6 +450,11 @@ export function OverviewWorkspace({
                         <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
                           -{s.kwDrops}
                         </span>
+                      )}
+                      {(s.gscClicks ?? 0) > 0 && (
+                        <div className="text-[10px] text-indigo-700">
+                          {s.gscClicks} clicks · {s.gscImpressions ?? 0} impr
+                        </div>
                       )}
                     </td>
                     <td className="px-3 py-2 tabular-nums">

@@ -9,6 +9,7 @@ import {
   backlinkTypes,
   backlinks,
   domainMetadata,
+  projectKeywords,
   projects,
   targetLinks,
 } from "@/db/schema";
@@ -304,6 +305,16 @@ export async function GET(
     }
   }
 
+  const [kwAgg] = await db
+    .select({
+      trackedKeywords: sql<number>`COUNT(*)::int`,
+      top10Count: sql<number>`COUNT(*) FILTER (WHERE ${projectKeywords.currentPos} IS NOT NULL AND ${projectKeywords.currentPos} <= 10)::int`,
+      totalClicks: sql<number>`COALESCE(SUM(${projectKeywords.gscClicks}), 0)::int`,
+      totalImpressions: sql<number>`COALESCE(SUM(${projectKeywords.gscImpressions}), 0)::int`,
+    })
+    .from(projectKeywords)
+    .where(eq(projectKeywords.projectId, project.id));
+
   return NextResponse.json({
     project: {
       name: project.name,
@@ -319,6 +330,12 @@ export async function GET(
       uniqueTargets: uniqueTargets.size,
       verifiedCount,
       dofollowCount,
+    },
+    gscSummary: kwAgg ?? {
+      trackedKeywords: 0,
+      top10Count: 0,
+      totalClicks: 0,
+      totalImpressions: 0,
     },
     typeBreakdown: Array.from(typeCounts.values()).sort((a, b) => b.count - a.count),
     rows: enriched,

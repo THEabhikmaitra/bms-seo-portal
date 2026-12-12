@@ -6,6 +6,7 @@ import {
   backlinks,
   contentItems,
   projectKeywords,
+  projectLocations,
   projectProfiles,
   projects,
   targetLinks,
@@ -13,6 +14,14 @@ import {
 } from "@/db/schema";
 import { discoverProjectTargetUrls } from "@/lib/backlink-sync";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { resolveOsmLocationContext } from "@/lib/free-geo-osm";
+import {
+  fetchFreeCruxMetrics,
+  fetchFreePageSpeedInsights,
+  fetchGscSites,
+  inspectFreeDomainSignals,
+} from "@/lib/free-seo-apis";
+import { getStoredGoogleApiKey, getValidGoogleAccessToken } from "@/lib/integration-store";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { normalizeProjectGroup, parseProjectTags } from "@/lib/project-tags";
@@ -78,6 +87,15 @@ const keywordActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("import_sitemap_targets"),
     projectId: z.coerce.number().int().positive(),
+  }),
+  z.object({
+    action: z.literal("free_site_audit"),
+    projectId: z.coerce.number().int().positive(),
+  }),
+  z.object({
+    action: z.literal("add_osm_location"),
+    projectId: z.coerce.number().int().positive(),
+    query: z.string().trim().min(2).max(120),
   }),
 ]);
 
@@ -440,6 +458,116 @@ export async function POST(request: Request) {
   );
   if (!allowed) {
     return NextResponse.json({ error: "Forbidden project access" }, { status: 403 });
+  }
+
+  if (d.action === "free_site_audit") {
+    const [proj] = await db
+      .select()
+      .from(projects)
+      .where(eq(projects.id, d.projectId))
+      .limit(1);
+    if (!proj) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+
+    const cleanDomain = proj.domain.toLowerCase().replace(/^www\./, "");
+    const homeUrl = `https://${proj.domain}/`;
+    const [apiKey, gToken, psi, crux, intel, sitemapUrls] = await Promise.all([
+      getStoredGoogleApiKey(),
+      getValidGoogleAccessToken(),
+      fetchFreePageSpeedInsights(homeUrl, null, "mobile").catch(() => null),
+      fetchFreeCruxMetrics(homeUrl, null).catch(() => null),
+      inspectFreeDomainSignals(proj.domain),
+      discoverProjectTargetUrls(proj.domain).catch(() => []),
+    ]);
+    const finalPsi =
+      psi && (!psi.error || !apiKey)
+        ? psi
+        : apiKey
+        ? await fetchFreePageSpeedInsights(homeUrl, apiKey, "mobile").catch(() => psi)
+        : psi;
+    const finalCrux = apiKey
+      ? await fetchFreeCruxMetrics(homeUrl, apiKey).catch(() => crux)
+      : crux;
+
+    let gscMatched = false;
+    if (gToken) {
+      try {
+        const gSites = await fetchGscSites(gToken);
+        gscMatched = gSites.some((s) => {
+          const su = s.siteUrl.toLowerCase();
+          return su === `sc-domain:${cleanDomain}` || su.includes(`://${cleanDomain}`);
+        });
+      } catch {
+        // Ignore non-fatal GSC check
+      }
+    }
+
+    const [curProf] = await db
+      .select()
+      .from(projectProfiles)
+      .where(eq(projectProfiles.projectId, d.projectId))
+      .limit(1);
+    const curCheck = curProf?.checklist ?? {
+      gsc: false,
+      ga4: false,
+      sitemap: false,
+      meta: false,
+      schema: false,
+    };
+    const nextChecklist = {
+      ...curCheck,
+      gsc: Boolean(curCheck.gsc || gscMatched),
+      sitemap: Boolean(curCheck.sitemap || sitemapUrls.length > 0),
+      meta: Boolean(curCheck.meta || ((finalPsi?.seoScore ?? 0) >= 80)),
+    };
+
+    if (curProf) {
+      await db
+        .update(projectProfiles)
+        .set({ checklist: nextChecklist, updatedAt: new Date() })
+        .where(eq(projectProfiles.projectId, d.projectId));
+    } else {
+      await db.insert(projectProfiles).values({
+        projectId: d.projectId,
+        checklist: nextChecklist,
+      });
+    }
+
+    return NextResponse.json({
+      audit: {
+        domain: proj.domain,
+        gscVerified: gscMatched,
+        sitemapUrlsFound: sitemapUrls.length,
+        pageSpeed: finalPsi,
+        crux: finalCrux,
+        domainSignals: intel,
+      },
+      checklist: nextChecklist,
+    });
+  }
+
+  if (d.action === "add_osm_location") {
+    const osm = await resolveOsmLocationContext({ keyword: d.query, forceRefresh: true });
+    if (!osm.city && !osm.locality && !osm.stateName) {
+      return NextResponse.json(
+        { error: osm.errorNote || "Location not found in OpenStreetMap" },
+        { status: 404 }
+      );
+    }
+    const label = [osm.locality, osm.city, osm.stateCode || osm.stateName]
+      .filter(Boolean)
+      .join(", ")
+      .slice(0, 120);
+    const [loc] = await db
+      .insert(projectLocations)
+      .values({
+        projectId: d.projectId,
+        label,
+        city: (osm.city || osm.locality || null)?.slice(0, 80) ?? null,
+        country: osm.countryCode === "GLOBAL" ? "US" : osm.countryCode,
+      })
+      .onConflictDoNothing()
+      .returning();
+    return NextResponse.json({ location: loc ?? { label, city: osm.city }, osm }, { status: 201 });
   }
 
   if (d.action === "import_sitemap_targets") {

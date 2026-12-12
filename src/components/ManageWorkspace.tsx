@@ -138,6 +138,14 @@ export function ManageWorkspace({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [tab, setTab] = useState<DetailTab>("overview");
   const [saving, setSaving] = useState(false);
+  const [auditing, setAuditing] = useState(false);
+  const [freeAuditData, setFreeAuditData] = useState<{
+    gscVerified?: boolean;
+    sitemapUrlsFound?: number;
+    pageSpeed?: { seoScore?: number; performanceScore?: number; lcpMs?: number; cls?: number; error?: string };
+    domainSignals?: { registeredAt?: string; hasMx?: boolean; hasSpf?: boolean; hasDmarc?: boolean; waybackSnapshots?: number };
+  } | null>(null);
+  const [osmLocInput, setOsmLocInput] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [groupFilter, setGroupFilter] = useState<string>("__all__");
   const [tagFilter, setTagFilter] = useState<string>("");
@@ -1049,7 +1057,132 @@ export function ManageWorkspace({
                 )}
 
                 {tab === "checklist" && (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5">
+                      <span className="text-[11px] font-semibold text-indigo-950">
+                        Auto-Check Free Google Search Console, PageSpeed CWV, Sitemap, RDAP &amp; DNS
+                      </span>
+                      <button
+                        type="button"
+                        disabled={auditing}
+                        onClick={async () => {
+                          setAuditing(true);
+                          setNotice(null);
+                          try {
+                            const r = await fetch("/api/modules/manage", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "free_site_audit",
+                                projectId: detail.project.id,
+                              }),
+                            });
+                            const d = (await r.json()) as {
+                              audit?: typeof freeAuditData;
+                              checklist?: Record<string, boolean>;
+                              error?: string;
+                            };
+                            if (!r.ok) {
+                              setNotice(d.error || "Audit failed");
+                              return;
+                            }
+                            if (d.audit) setFreeAuditData(d.audit);
+                            if (d.checklist) {
+                              setDetail({
+                                ...detail,
+                                profile: { ...detail.profile, checklist: d.checklist },
+                              });
+                            }
+                            setNotice("Free Technical SEO & Domain Audit complete ✓");
+                          } finally {
+                            setAuditing(false);
+                          }
+                        }}
+                        className="inline-flex h-7 items-center gap-1 rounded-md bg-indigo-600 px-3 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        {auditing && <Loader2 className="h-3 w-3 animate-spin" />}
+                        {auditing ? "Auditing..." : "Run Free Audit"}
+                      </button>
+                    </div>
+
+                    {freeAuditData && (
+                      <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] sm:grid-cols-4">
+                        <div>
+                          <div className="text-slate-500">GSC Verified</div>
+                          <div className="font-bold text-slate-900">{freeAuditData.gscVerified ? "Yes ✓" : "No"}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Mobile SEO / Perf</div>
+                          <div className="font-bold text-slate-900">
+                            {freeAuditData.pageSpeed?.error
+                              ? "Quota/Error"
+                              : `${freeAuditData.pageSpeed?.seoScore ?? 0}% / ${freeAuditData.pageSpeed?.performanceScore ?? 0}%`}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">DNS (MX/SPF/DMARC)</div>
+                          <div className="font-bold text-slate-900">
+                            {[
+                              freeAuditData.domainSignals?.hasMx ? "MX" : null,
+                              freeAuditData.domainSignals?.hasSpf ? "SPF" : null,
+                              freeAuditData.domainSignals?.hasDmarc ? "DMARC" : null,
+                            ]
+                              .filter(Boolean)
+                              .join("·") || "None"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Sitemap / Wayback</div>
+                          <div className="font-bold text-slate-900">
+                            {freeAuditData.sitemapUrlsFound ?? 0} URLs · {freeAuditData.domainSignals?.waybackSnapshots ?? 0} snaps
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!osmLocInput.trim() || saving) return;
+                        setSaving(true);
+                        try {
+                          const r = await fetch("/api/modules/manage", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "add_osm_location",
+                              projectId: detail.project.id,
+                              query: osmLocInput.trim(),
+                            }),
+                          });
+                          const d = (await r.json()) as { location?: { label: string }; error?: string };
+                          if (r.ok) {
+                            setOsmLocInput("");
+                            setNotice(`Added Map/Ranking Location: ${d.location?.label || "OSM"} ✓`);
+                          } else {
+                            setNotice(d.error || "OSM lookup failed");
+                          }
+                        } finally {
+                          setSaving(false);
+                        }
+                      }}
+                      className="flex flex-wrap gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/40 p-2 text-xs"
+                    >
+                      <input
+                        value={osmLocInput}
+                        onChange={(e) => setOsmLocInput(e.target.value)}
+                        placeholder="Add Map/Rankings Location via OpenStreetMap (e.g. Texas City, TX or Salt Lake, Kolkata)..."
+                        className="h-7 flex-1 rounded border border-emerald-200 bg-white px-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={saving || !osmLocInput.trim()}
+                        className="h-7 rounded bg-emerald-700 px-3 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                      >
+                        + Add OSM Location
+                      </button>
+                    </form>
+
                     {CHECKLIST_ITEMS.map((item) => {
                       const done = Boolean(detail.profile.checklist[item.key]);
                       return (

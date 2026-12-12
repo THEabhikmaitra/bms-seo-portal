@@ -61,6 +61,8 @@ export async function loadOverviewSites(user: SessionUser): Promise<{
           kwTotal: sql<number>`COUNT(*)::int`,
           kwTop10: sql<number>`COUNT(*) FILTER (WHERE ${projectKeywords.currentPos} IS NOT NULL AND ${projectKeywords.currentPos} <= 10)::int`,
           kwDrops: sql<number>`COUNT(*) FILTER (WHERE ${projectKeywords.previousPos} IS NOT NULL AND ${projectKeywords.currentPos} > ${projectKeywords.previousPos} + 5)::int`,
+          gscClicksTotal: sql<number>`COALESCE(SUM(${projectKeywords.gscClicks}), 0)::int`,
+          gscImpressionsTotal: sql<number>`COALESCE(SUM(${projectKeywords.gscImpressions}), 0)::int`,
         })
         .from(projectKeywords)
         .groupBy(projectKeywords.projectId),
@@ -124,6 +126,8 @@ export async function loadOverviewSites(user: SessionUser): Promise<{
       kwTotal: k?.kwTotal ?? 0,
       kwTop10: k?.kwTop10 ?? 0,
       kwDrops,
+      gscClicks: k?.gscClicksTotal ?? 0,
+      gscImpressions: k?.gscImpressionsTotal ?? 0,
       contentPending: c?.contentPending ?? 0,
       contentPublished: c?.contentPublished ?? 0,
       setupDone,

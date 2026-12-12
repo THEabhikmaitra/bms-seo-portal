@@ -12,6 +12,8 @@ import {
 } from "@/db/schema";
 import { requireModuleApi } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
+import { fetchGscSearchAnalytics, fetchGscSites } from "@/lib/free-seo-apis";
+import { getValidGoogleAccessToken } from "@/lib/integration-store";
 import {
   computeNextRankTransition,
   getDefaultEngineForChannel,
@@ -167,6 +169,11 @@ const rankingsActionSchema = z.discriminatedUnion("action", [
       )
       .min(1)
       .max(500),
+  }),
+  z.object({
+    action: z.literal("sync_gsc"),
+    projectId: z.coerce.number().int().positive(),
+    rowLimit: z.coerce.number().int().min(5).max(100).default(30),
   }),
 ]);
 
@@ -459,6 +466,159 @@ export async function POST(request: Request) {
 
   const d = parsed.data;
   const todayStr = new Date().toISOString().slice(0, 10);
+
+  if (d.action === "sync_gsc") {
+    const allowed = await checkProjectsAllowed(
+      auth.user.id,
+      auth.user.role,
+      auth.user.permissions?.strictProjectIsolation,
+      [d.projectId]
+    );
+    if (!allowed) {
+      return NextResponse.json({ error: "Forbidden project access" }, { status: 403 });
+    }
+    const [proj] = await db
+      .select({ id: projects.id, name: projects.name, domain: projects.domain })
+      .from(projects)
+      .where(eq(projects.id, d.projectId))
+      .limit(1);
+    if (!proj) {
+      return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+    const token = await getValidGoogleAccessToken();
+    if (!token) {
+      return NextResponse.json(
+        { error: "Connect Google Search Console first in Admin -> Connects." },
+        { status: 400 }
+      );
+    }
+    const sites = await fetchGscSites(token);
+    const cleanDomain = proj.domain.toLowerCase().replace(/^www\./, "");
+    const matched = sites.find((s) => {
+      const su = s.siteUrl.toLowerCase();
+      return (
+        su === `sc-domain:${cleanDomain}` ||
+        su.includes(`://${cleanDomain}`) ||
+        su.includes(`://www.${cleanDomain}`)
+      );
+    });
+    if (!matched) {
+      return NextResponse.json(
+        {
+          error: `Property ${cleanDomain} not found in connected GSC (${sites.map((s) => s.siteUrl).join(", ") || "0 properties"})`,
+        },
+        { status: 404 }
+      );
+    }
+    const gscRows = await fetchGscSearchAnalytics({
+      accessToken: token,
+      siteUrl: matched.siteUrl,
+      days: 28,
+      rowLimit: d.rowLimit * 2,
+    });
+    const byQuery = new Map<
+      string,
+      { query: string; page: string; clicks: number; impressions: number; weightedPos: number }
+    >();
+    for (const r of gscRows) {
+      const q = r.query.trim();
+      if (!q) continue;
+      const key = q.toLowerCase();
+      const cur = byQuery.get(key) ?? {
+        query: q,
+        page: r.page,
+        clicks: 0,
+        impressions: 0,
+        weightedPos: 0,
+      };
+      const weight = Math.max(1, r.impressions);
+      cur.weightedPos += r.position * weight;
+      cur.clicks += r.clicks;
+      cur.impressions += r.impressions;
+      if (!cur.page && r.page) cur.page = r.page;
+      byQuery.set(key, cur);
+    }
+    const topQueries = Array.from(byQuery.values())
+      .sort((a, b) => b.impressions - a.impressions)
+      .slice(0, d.rowLimit);
+
+    const existingKws = await db
+      .select()
+      .from(projectKeywords)
+      .where(eq(projectKeywords.projectId, d.projectId));
+    const existingByKw = new Map(existingKws.map((k) => [k.keyword.toLowerCase(), k]));
+
+    let syncedCount = 0;
+    for (const item of topQueries) {
+      const avgPosRaw = Math.round(item.weightedPos / Math.max(1, item.impressions));
+      const avgPos = Math.max(1, Math.min(200, avgPosRaw));
+      let kwId: number;
+      const prevRow = existingByKw.get(item.query.toLowerCase());
+      if (prevRow) {
+        kwId = prevRow.id;
+        const mergedChannels = normalizeRankingChannels(prevRow.channels, ["seo"]);
+        if (!mergedChannels.includes("seo")) mergedChannels.unshift("seo");
+        await db
+          .update(projectKeywords)
+          .set({
+            gscClicks: item.clicks,
+            gscImpressions: item.impressions,
+            previousPos:
+              prevRow.currentPos !== null && prevRow.currentPos !== avgPos
+                ? prevRow.currentPos
+                : prevRow.previousPos,
+            currentPos: avgPos,
+            bestPos: prevRow.bestPos !== null ? Math.min(prevRow.bestPos, avgPos) : avgPos,
+            channels: mergedChannels,
+            lastCheckedAt: new Date(),
+            updatedAt: new Date(),
+          })
+          .where(eq(projectKeywords.id, prevRow.id));
+      } else {
+        const [inserted] = await db
+          .insert(projectKeywords)
+          .values({
+            projectId: d.projectId,
+            keyword: item.query.slice(0, 200),
+            targetUrl: (item.page || `https://${proj.domain}/`).slice(0, 500),
+            country: "US",
+            channels: ["seo"],
+            currentPos: avgPos,
+            bestPos: avgPos,
+            gscClicks: item.clicks,
+            gscImpressions: item.impressions,
+            priority: "Normal",
+            lastCheckedAt: new Date(),
+          })
+          .returning({ id: projectKeywords.id });
+        kwId = inserted.id;
+      }
+      await upsertHistoryCell({
+        keywordId: kwId,
+        projectId: d.projectId,
+        locationId: null,
+        channel: "seo",
+        engine: "google",
+        checkDate: todayStr,
+        pos: avgPos,
+      });
+      await syncSlotSummaryFromHistory({
+        keywordId: kwId,
+        projectId: d.projectId,
+        locationId: null,
+        channel: "seo",
+        engine: "google",
+      });
+      syncedCount += 1;
+    }
+
+    const workspace = await loadRankingsWorkspaceData(auth.user, d.projectId);
+    return NextResponse.json({
+      syncedCount,
+      matchedSiteUrl: matched.siteUrl,
+      workspace,
+    });
+  }
 
   if (d.action === "add_check_date") {
     if (d.projectId !== null) {

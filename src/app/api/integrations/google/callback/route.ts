@@ -12,6 +12,7 @@ import {
 } from "@/lib/free-seo-apis";
 import {
   getGoogleIntegrationRow,
+  getStoredGoogleClientCreds,
   GOOGLE_PROVIDER_KEY,
   verifyOAuthStateToken,
 } from "@/lib/integration-store";
@@ -55,10 +56,7 @@ export async function GET(request: Request) {
   }
 
   const existing = await getGoogleIntegrationRow();
-  const clientId = existing?.clientId || DEFAULT_GOOGLE_GSC_CLIENT_ID;
-  const clientSecret = existing?.clientSecretEnc
-    ? decryptSecret(existing.clientSecretEnc)
-    : "";
+  const { clientId, clientSecret } = await getStoredGoogleClientCreds();
 
   if (!clientSecret) {
     return NextResponse.redirect(
@@ -76,18 +74,25 @@ export async function GET(request: Request) {
     const accountEmail = await fetchGoogleAccountEmail(tokens.accessToken);
     const expiresAt = new Date(Date.now() + tokens.expiresInSec * 1000);
 
-    await db
-      .update(integrationConfigs)
-      .set({
-        accessTokenEnc: encryptSecret(tokens.accessToken),
-        refreshTokenEnc: tokens.refreshToken
-          ? encryptSecret(tokens.refreshToken)
-          : existing?.refreshTokenEnc ?? null,
-        tokenExpiresAt: expiresAt,
-        accountEmail: accountEmail || existing?.accountEmail || null,
-        updatedAt: new Date(),
-      })
-      .where(eq(integrationConfigs.provider, GOOGLE_PROVIDER_KEY));
+    const tokenPayload = {
+      provider: GOOGLE_PROVIDER_KEY,
+      clientId,
+      accessTokenEnc: encryptSecret(tokens.accessToken),
+      refreshTokenEnc: tokens.refreshToken
+        ? encryptSecret(tokens.refreshToken)
+        : existing?.refreshTokenEnc ?? null,
+      tokenExpiresAt: expiresAt,
+      accountEmail: accountEmail || existing?.accountEmail || null,
+      updatedAt: new Date(),
+    };
+    if (existing) {
+      await db
+        .update(integrationConfigs)
+        .set(tokenPayload)
+        .where(eq(integrationConfigs.provider, GOOGLE_PROVIDER_KEY));
+    } else {
+      await db.insert(integrationConfigs).values(tokenPayload);
+    }
 
     const originBase = new URL(stateData.redirectUri).origin;
     const baseReturn =
