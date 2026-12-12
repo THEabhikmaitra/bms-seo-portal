@@ -1,13 +1,14 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   agentLogs,
   agentRagPlaybooks,
+  agentSiteAccounts,
   outreachMailboxes,
   outreachProspects,
   userAiConfigs,
 } from "@/db/schema";
-import { decryptSecret } from "./crypto";
+import { decryptSecret, encryptSecret } from "./crypto";
 import {
   type AgentPlaybookStep,
   type BlockerClassification,
@@ -16,6 +17,7 @@ import {
   detectCmsSignature,
   extractContactAndFormsFromHtml,
   normalizeErrorSignature,
+  pickBestSiteAccount,
   rankPlaybookLessons,
   shouldCommitRagLesson,
 } from "./agent-rag";
@@ -378,15 +380,188 @@ async function publishViaTelegraphApi(params: {
   }
 }
 
-export async function openLoginBrowserOnSidecar(rawUrl: string) {
+export interface SafeAgentSiteAccount {
+  id: number;
+  projectId: number | null;
+  domain: string;
+  loginUrl: string | null;
+  label: string;
+  username: string;
+  sessionKey: string;
+  status: string;
+  lastLoginAt: string | null;
+}
+
+export async function listAgentSiteAccounts(userId: number): Promise<SafeAgentSiteAccount[]> {
+  const rows = await db
+    .select({
+      id: agentSiteAccounts.id,
+      projectId: agentSiteAccounts.projectId,
+      domain: agentSiteAccounts.domain,
+      loginUrl: agentSiteAccounts.loginUrl,
+      label: agentSiteAccounts.label,
+      username: agentSiteAccounts.username,
+      sessionKey: agentSiteAccounts.sessionKey,
+      status: agentSiteAccounts.status,
+      lastLoginAt: agentSiteAccounts.lastLoginAt,
+    })
+    .from(agentSiteAccounts)
+    .where(eq(agentSiteAccounts.userId, userId))
+    .orderBy(desc(agentSiteAccounts.updatedAt));
+
+  return rows.map((r) => ({
+    ...r,
+    lastLoginAt: r.lastLoginAt ? r.lastLoginAt.toISOString() : null,
+  }));
+}
+
+export async function saveAgentSiteAccount(params: {
+  userId: number;
+  id?: number;
+  projectId?: number | null;
+  domain: string;
+  loginUrl?: string | null;
+  label?: string | null;
+  username: string;
+  password?: string;
+}): Promise<SafeAgentSiteAccount> {
+  const cleanDomain = params.domain
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .split("/")[0]
+    .toLowerCase()
+    .replace(/^www\./, "");
+  const projId = params.projectId && params.projectId > 0 ? params.projectId : null;
+  const label = params.label?.trim() || `${cleanDomain} (${params.username.split("@")[0]})`;
+  const cleanLoginUrl = params.loginUrl?.trim() || null;
+
+  const existing = params.id
+    ? (
+        await db
+          .select()
+          .from(agentSiteAccounts)
+          .where(and(eq(agentSiteAccounts.id, params.id), eq(agentSiteAccounts.userId, params.userId)))
+          .limit(1)
+      )[0]
+    : (
+        await db
+          .select()
+          .from(agentSiteAccounts)
+          .where(
+            and(
+              eq(agentSiteAccounts.userId, params.userId),
+              eq(agentSiteAccounts.domain, cleanDomain),
+              eq(agentSiteAccounts.username, params.username.trim()),
+              projId ? eq(agentSiteAccounts.projectId, projId) : isNull(agentSiteAccounts.projectId)
+            )
+          )
+          .limit(1)
+      )[0];
+
+  if (existing) {
+    const encPass = params.password?.trim()
+      ? encryptSecret(params.password.trim()) ?? existing.encryptedPassword
+      : existing.encryptedPassword;
+    const [updated] = await db
+      .update(agentSiteAccounts)
+      .set({
+        projectId: projId,
+        domain: cleanDomain,
+        loginUrl: cleanLoginUrl,
+        label: label.slice(0, 100),
+        username: params.username.trim(),
+        encryptedPassword: encPass,
+        sessionKey: existing.sessionKey || `acct_${existing.id}`,
+        updatedAt: new Date(),
+      })
+      .where(eq(agentSiteAccounts.id, existing.id))
+      .returning();
+    return {
+      id: updated.id,
+      projectId: updated.projectId,
+      domain: updated.domain,
+      loginUrl: updated.loginUrl,
+      label: updated.label,
+      username: updated.username,
+      sessionKey: updated.sessionKey,
+      status: updated.status,
+      lastLoginAt: updated.lastLoginAt ? updated.lastLoginAt.toISOString() : null,
+    };
+  }
+
+  const encNew = encryptSecret(params.password?.trim() || "") || "";
+  if (!encNew) {
+    throw new Error("Password is required for a new site login.");
+  }
+  const [inserted] = await db
+    .insert(agentSiteAccounts)
+    .values({
+      userId: params.userId,
+      projectId: projId,
+      domain: cleanDomain,
+      loginUrl: cleanLoginUrl,
+      label: label.slice(0, 100),
+      username: params.username.trim(),
+      encryptedPassword: encNew,
+      sessionKey: `acct_tmp_${Date.now()}`,
+      status: "ready",
+    })
+    .returning();
+
+  const finalKey = `acct_${inserted.id}`;
+  const [finalRow] = await db
+    .update(agentSiteAccounts)
+    .set({ sessionKey: finalKey })
+    .where(eq(agentSiteAccounts.id, inserted.id))
+    .returning();
+
+  return {
+    id: finalRow.id,
+    projectId: finalRow.projectId,
+    domain: finalRow.domain,
+    loginUrl: finalRow.loginUrl,
+    label: finalRow.label,
+    username: finalRow.username,
+    sessionKey: finalRow.sessionKey,
+    status: finalRow.status,
+    lastLoginAt: finalRow.lastLoginAt ? finalRow.lastLoginAt.toISOString() : null,
+  };
+}
+
+export async function deleteAgentSiteAccount(userId: number, accountId: number): Promise<void> {
+  await db
+    .delete(agentSiteAccounts)
+    .where(and(eq(agentSiteAccounts.id, accountId), eq(agentSiteAccounts.userId, userId)));
+}
+
+export async function openLoginBrowserOnSidecar(
+  rawUrl: string,
+  opts?: { userId?: number; projectId?: number | null; siteAccountId?: number | null }
+) {
   const cleanUrl = /^https?:\/\//i.test(rawUrl.trim())
     ? rawUrl.trim()
     : `https://${rawUrl.trim()}`;
+  let sessionKey = "default";
+  if (opts?.userId) {
+    let dom = "";
+    try {
+      dom = extractDomain(cleanUrl);
+    } catch {
+      dom = cleanUrl.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
+    }
+    const accts = await listAgentSiteAccounts(opts.userId);
+    const resolved = pickBestSiteAccount(accts, {
+      domain: dom,
+      projectId: opts.projectId ?? null,
+      accountId: opts.siteAccountId ?? null,
+    });
+    sessionKey = resolved.sessionKey;
+  }
   const res = await callSidecarEndpoint<{
     ok?: boolean;
     openedUrl?: string;
     message?: string;
-  }>("/open_login", { url: cleanUrl }, 8000);
+  }>("/open_login", { url: cleanUrl, sessionKey }, 8000);
   if (!res.online || !res.data) {
     return {
       ok: false,
@@ -395,13 +570,15 @@ export async function openLoginBrowserOnSidecar(rawUrl: string) {
   }
   return {
     ok: Boolean(res.data.ok),
-    message: res.data.message || `Opened login Chrome for ${cleanUrl}.`,
+    message: res.data.message || `Opened login Chrome (${sessionKey}) for ${cleanUrl}.`,
   };
 }
 
 export async function runAutonomousBacklinkTask(params: {
   userId: number;
   username: string;
+  projectId?: number | null;
+  siteAccountId?: number | null;
   targetSiteUrl: string;
   clientTargetUrl: string;
   anchorText?: string;
@@ -532,17 +709,37 @@ export async function runAutonomousBacklinkTask(params: {
     };
   }
 
-  // Query Outreach mailbox + user free open-source/open-weight AI keys
-  const [[mailbox], aiKeys] = await Promise.all([
+  // Query Outreach mailbox + user AI keys + project/account-isolated credentials
+  const [[mailbox], aiKeys, rawSiteAccts] = await Promise.all([
     db
       .select({ email: outreachMailboxes.email })
       .from(outreachMailboxes)
       .where(eq(outreachMailboxes.userId, params.userId))
       .limit(1),
     getUserAiKeysForSidecar(params.userId),
+    db
+      .select()
+      .from(agentSiteAccounts)
+      .where(eq(agentSiteAccounts.userId, params.userId)),
   ]);
 
-  // Try Python Playwright + browser-use sidecar if online
+  const picked = pickBestSiteAccount(rawSiteAccts, {
+    domain: siteDomain,
+    projectId: params.projectId ?? null,
+    accountId: params.siteAccountId ?? null,
+  });
+
+  const credentials =
+    picked.account && picked.account.encryptedPassword
+      ? {
+          accountId: picked.account.id,
+          loginUrl: picked.account.loginUrl || "",
+          username: picked.account.username,
+          password: decryptSecret(picked.account.encryptedPassword),
+        }
+      : undefined;
+
+  // Try Python Playwright + browser-use sidecar with isolated sessionKey
   const sidecarCall = await callSidecarEndpoint<{
     status: "ok" | "hitl_paused" | "failed";
     publishedUrl?: string;
@@ -561,6 +758,8 @@ export async function runAutonomousBacklinkTask(params: {
       backlinkType,
       cmsSignature,
       zeroHitl: params.zeroHitl,
+      sessionKey: picked.sessionKey,
+      credentials,
       aiKeys,
       ragPlaybooks: ragLessons.map((l) => ({
         id: l.id,

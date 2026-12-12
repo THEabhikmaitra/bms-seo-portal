@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
-import { desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { agentLogs, agentRagPlaybooks, agentWorkers, backlinks } from "@/db/schema";
+import { agentLogs, agentRagPlaybooks, agentWorkers, backlinks, projects } from "@/db/schema";
 import {
   checkBrowserSidecarHealth,
+  deleteAgentSiteAccount,
   getBrowserSidecarLogs,
   listAgentRagPlaybooks,
+  listAgentSiteAccounts,
   openLoginBrowserOnSidecar,
   runAutonomousBacklinkTask,
+  saveAgentSiteAccount,
   teachAgentRagPatch,
 } from "@/lib/agent-runtime";
 import { logBacklinkFromModule } from "@/lib/backlink-sync";
@@ -49,6 +52,8 @@ const agentLogBacklinkSchema = z.object({
 
 const executeTargetSchema = z.object({
   action: z.literal("execute_target"),
+  projectId: z.coerce.number().int().positive().nullable().optional(),
+  siteAccountId: z.coerce.number().int().positive().nullable().optional(),
   targetSiteUrl: z.string().trim().min(4).max(800),
   clientTargetUrl: z.string().trim().min(2).max(500),
   anchorText: z.string().trim().max(200).optional(),
@@ -56,6 +61,17 @@ const executeTargetSchema = z.object({
   bioText: z.string().trim().max(1000).optional(),
   backlinkType: z.string().trim().max(48).default("citation"),
   zeroHitl: z.boolean().default(true),
+});
+
+const saveSiteAccountSchema = z.object({
+  action: z.literal("save_site_account"),
+  id: z.coerce.number().int().positive().optional(),
+  projectId: z.coerce.number().int().positive().nullable().optional(),
+  domain: z.string().trim().min(3).max(255),
+  loginUrl: z.string().trim().max(500).nullable().optional(),
+  label: z.string().trim().max(100).nullable().optional(),
+  username: z.string().trim().min(1).max(255),
+  password: z.string().max(300).optional(),
 });
 
 const teachPatchSchema = z.object({
@@ -114,7 +130,7 @@ export async function GET(request: Request) {
     });
   }
 
-  const [workers, logs, [qaSummary], ragPlaybooks, sidecar, sidecarLogs] = await Promise.all([
+  const [workers, logs, [qaSummary], ragPlaybooks, sidecar, sidecarLogs, siteAccounts, projectRows] = await Promise.all([
     db.select().from(agentWorkers),
     db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50),
     db
@@ -127,6 +143,11 @@ export async function GET(request: Request) {
     listAgentRagPlaybooks(30),
     checkBrowserSidecarHealth(),
     getBrowserSidecarLogs(40),
+    listAgentSiteAccounts(auth.user.id),
+    db
+      .select({ id: projects.id, name: projects.name, domain: projects.domain })
+      .from(projects)
+      .orderBy(asc(projects.name)),
   ]);
 
   const data = {
@@ -140,6 +161,8 @@ export async function GET(request: Request) {
     ragPlaybooks,
     sidecar,
     sidecarLogs,
+    siteAccounts,
+    projects: projectRows,
   };
 
   if (format === "msgpack") {
@@ -211,13 +234,42 @@ export async function POST(request: Request) {
   if (
     typeof body === "object" &&
     body !== null &&
+    (body as { action?: string }).action === "save_site_account"
+  ) {
+    const sp = saveSiteAccountSchema.safeParse(body);
+    if (!sp.success) {
+      return NextResponse.json({ error: "Enter valid domain, username and password" }, { status: 400 });
+    }
+    try {
+      const saved = await saveAgentSiteAccount({
+        userId: auth.user.id,
+        ...sp.data,
+      });
+      const siteAccounts = await listAgentSiteAccounts(auth.user.id);
+      return NextResponse.json({ account: saved, siteAccounts }, { status: 201 });
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Could not save login" },
+        { status: 400 }
+      );
+    }
+  }
+
+  if (
+    typeof body === "object" &&
+    body !== null &&
     (body as { action?: string }).action === "open_login"
   ) {
-    const rawUrl = String((body as { url?: string }).url || "").trim();
+    const payload = body as { url?: string; projectId?: number | null; siteAccountId?: number | null };
+    const rawUrl = String(payload.url || "").trim();
     if (!rawUrl || rawUrl.length < 3) {
       return NextResponse.json({ error: "Enter site URL first" }, { status: 400 });
     }
-    const res = await openLoginBrowserOnSidecar(rawUrl);
+    const res = await openLoginBrowserOnSidecar(rawUrl, {
+      userId: auth.user.id,
+      projectId: payload.projectId ? Number(payload.projectId) : null,
+      siteAccountId: payload.siteAccountId ? Number(payload.siteAccountId) : null,
+    });
     return NextResponse.json(res, { status: res.ok ? 200 : 400 });
   }
 
@@ -426,6 +478,12 @@ export async function DELETE(request: Request) {
 
   await ensureModulesReady();
   const { searchParams } = new URL(request.url);
+  const accountId = Number(searchParams.get("accountId"));
+  if (Number.isInteger(accountId) && accountId > 0) {
+    await deleteAgentSiteAccount(auth.user.id, accountId);
+    const siteAccounts = await listAgentSiteAccounts(auth.user.id);
+    return NextResponse.json({ siteAccounts });
+  }
   const playbookId = Number(searchParams.get("playbookId"));
   if (Number.isInteger(playbookId) && playbookId > 0) {
     await db.delete(agentRagPlaybooks).where(eq(agentRagPlaybooks.id, playbookId));

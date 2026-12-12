@@ -364,3 +364,79 @@ export function extractContactAndFormsFromHtml(html: string, baseUrl: string): {
     forms: forms.slice(0, 6),
   };
 }
+
+export interface SiteAccountLike {
+  id: number;
+  projectId: number | null;
+  domain: string;
+  loginUrl: string | null;
+  label: string;
+  username: string;
+  sessionKey: string;
+}
+
+export function resolveSessionProfileKey(params: {
+  accountId?: number | null;
+  projectId?: number | null;
+}): string {
+  if (params.accountId && params.accountId > 0) return `acct_${params.accountId}`;
+  if (params.projectId && params.projectId > 0) return `proj_${params.projectId}`;
+  return "default";
+}
+
+export function pickBestSiteAccount<T extends SiteAccountLike>(
+  accounts: T[],
+  query: {
+    domain: string;
+    projectId?: number | null;
+    accountId?: number | null;
+  }
+): { account: T | null; sessionKey: string } {
+  const dom = query.domain.trim().toLowerCase().replace(/^www\./, "");
+  const pid = query.projectId ?? null;
+
+  if (query.accountId && query.accountId > 0) {
+    const explicit = accounts.find((a) => a.id === query.accountId) ?? null;
+    if (explicit) {
+      return {
+        account: explicit,
+        sessionKey: explicit.sessionKey || resolveSessionProfileKey({ accountId: explicit.id }),
+      };
+    }
+  }
+
+  const domainMatches = accounts.filter((a) => {
+    const ad = a.domain.trim().toLowerCase().replace(/^www\./, "");
+    return Boolean(ad) && (dom === ad || dom.endsWith(`.${ad}`) || ad.endsWith(`.${dom}`));
+  });
+
+  if (domainMatches.length === 0) {
+    return {
+      account: null,
+      sessionKey: resolveSessionProfileKey({ projectId: pid }),
+    };
+  }
+
+  // Project-specific credential strictly wins over shared/global (projectId === null)
+  const exactProj = pid ? domainMatches.find((a) => a.projectId === pid) : null;
+  if (exactProj) {
+    return {
+      account: exactProj,
+      sessionKey: exactProj.sessionKey || resolveSessionProfileKey({ accountId: exactProj.id }),
+    };
+  }
+
+  const globalFallback = domainMatches.find((a) => a.projectId === null) ?? null;
+  if (globalFallback) {
+    return {
+      account: globalFallback,
+      sessionKey: globalFallback.sessionKey || resolveSessionProfileKey({ accountId: globalFallback.id }),
+    };
+  }
+
+  // Never cross-contaminate Project A's account onto Project B when Project B lacks an account!
+  return {
+    account: null,
+    sessionKey: resolveSessionProfileKey({ projectId: pid }),
+  };
+}

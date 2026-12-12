@@ -10,10 +10,12 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
+  Folder,
   Globe,
   KeyRound,
   Link2,
   Loader2,
+  Lock,
   MessageCircle,
   Pause,
   Play,
@@ -28,6 +30,7 @@ import {
   Zap,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
+import { pickBestSiteAccount } from "@/lib/agent-rag";
 import { ModuleHeader } from "./ModuleHeader";
 
 export interface AgentWorkerRow {
@@ -66,6 +69,24 @@ export interface AgentRagPlaybookRow {
   verifiedLive200: boolean;
 }
 
+export interface SafeSiteAccountOption {
+  id: number;
+  projectId: number | null;
+  domain: string;
+  loginUrl: string | null;
+  label: string;
+  username: string;
+  sessionKey: string;
+  status: string;
+  lastLoginAt: string | null;
+}
+
+export interface AgentProjectOption {
+  id: number;
+  name: string;
+  domain: string;
+}
+
 const LINK_TYPES = [
   { id: "telegraph", label: "Telegraph", Icon: Zap },
   { id: "citation", label: "Directory", Icon: Building2 },
@@ -83,6 +104,8 @@ export function AgentWorkspace({
   initialRagPlaybooks = [],
   initialSidecar = { online: false, url: "http://127.0.0.1:8091", engine: "ts-http-rag" },
   initialSidecarLogs = [],
+  initialSiteAccounts = [],
+  initialProjects = [],
 }: {
   user: SessionUser;
   initialWorkers: AgentWorkerRow[];
@@ -91,6 +114,8 @@ export function AgentWorkspace({
   initialRagPlaybooks?: AgentRagPlaybookRow[];
   initialSidecar?: { online: boolean; url: string; engine: string };
   initialSidecarLogs?: Array<{ ts: string; level: string; msg: string }>;
+  initialSiteAccounts?: SafeSiteAccountOption[];
+  initialProjects?: AgentProjectOption[];
 }) {
   const [nodes, setNodes] = useState<AgentWorkerRow[]>(initialWorkers);
   const [zeroHitl, setZeroHitl] = useState(initialWorkers[0]?.zeroHitl ?? true);
@@ -99,18 +124,34 @@ export function AgentWorkspace({
   const [sidecar, setSidecar] = useState(initialSidecar);
   const [sidecarLogs, setSidecarLogs] = useState(initialSidecarLogs);
   const [qaSummary, setQaSummary] = useState(initialQaSummary);
+  const [siteAccounts, setSiteAccounts] = useState<SafeSiteAccountOption[]>(initialSiteAccounts);
+  const [projects, setProjects] = useState<AgentProjectOption[]>(initialProjects);
 
-  // Simple 2-box Create Backlink state
+  // Create Backlink state + strict per-project session selection
+  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(
+    initialProjects[0]?.id ?? null
+  );
+  const [selectedSiteAccountId, setSelectedSiteAccountId] = useState<number | null>(null);
   const [targetSiteUrl, setTargetSiteUrl] = useState("");
-  const [clientTargetUrl, setClientTargetUrl] = useState("");
+  const [clientTargetUrl, setClientTargetUrl] = useState(
+    initialProjects[0]?.domain ? `https://${initialProjects[0].domain}/` : ""
+  );
   const [backlinkType, setBacklinkType] = useState("citation");
   const [anchorText, setAnchorText] = useState("");
   const [showOptional, setShowOptional] = useState(false);
 
   // Clean right-pane tab state + collapsible advanced tools
-  const [rightTab, setRightTab] = useState<"activity" | "fixes" | "console">("activity");
+  const [rightTab, setRightTab] = useState<"activity" | "fixes" | "logins" | "console">("activity");
   const [showTools, setShowTools] = useState(false);
   const [showTeach, setShowTeach] = useState(false);
+  const [showAddLogin, setShowAddLogin] = useState(false);
+  const [acctProjectId, setAcctProjectId] = useState<string>(
+    initialProjects[0]?.id ? String(initialProjects[0].id) : ""
+  );
+  const [acctDomain, setAcctDomain] = useState("");
+  const [acctUsername, setAcctUsername] = useState("");
+  const [acctPassword, setAcctPassword] = useState("");
+  const [acctLoginUrl, setAcctLoginUrl] = useState("");
 
   // Quick tools state
   const [quickUrl, setQuickUrl] = useState("");
@@ -124,6 +165,54 @@ export function AgentWorkspace({
   const hasActiveJob = logs.some((l) => l.level === "running");
   const latestRun = logs[0] ?? null;
 
+  const parsedDomain = (() => {
+    const raw = targetSiteUrl.trim();
+    if (!raw) return "";
+    try {
+      const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+      return u.hostname.replace(/^www\./i, "").toLowerCase();
+    } catch {
+      return raw.replace(/^https?:\/\//i, "").split("/")[0].replace(/^www\./i, "").toLowerCase();
+    }
+  })();
+
+  const resolvedAccount = pickBestSiteAccount(siteAccounts, {
+    domain: parsedDomain,
+    projectId: selectedProjectId,
+    accountId: selectedSiteAccountId,
+  });
+
+  const matchingAccounts = siteAccounts.filter((a) => {
+    const ad = a.domain.trim().toLowerCase().replace(/^www\./, "");
+    const domainOk =
+      !parsedDomain ||
+      (Boolean(ad) &&
+        (parsedDomain === ad ||
+          parsedDomain.endsWith(`.${ad}`) ||
+          ad.endsWith(`.${parsedDomain}`)));
+    const projOk =
+      a.projectId === null || selectedProjectId === null || a.projectId === selectedProjectId;
+    return domainOk && projOk;
+  });
+
+  function applyAgentPollPayload(data: {
+    logs?: AgentLogRow[];
+    ragPlaybooks?: AgentRagPlaybookRow[];
+    sidecar?: typeof initialSidecar;
+    sidecarLogs?: Array<{ ts: string; level: string; msg: string }>;
+    qaSummary?: typeof initialQaSummary;
+    siteAccounts?: SafeSiteAccountOption[];
+    projects?: AgentProjectOption[];
+  }) {
+    if (data.logs) setLogs(data.logs);
+    if (data.ragPlaybooks) setRagPlaybooks(data.ragPlaybooks);
+    if (data.sidecar) setSidecar(data.sidecar);
+    if (data.sidecarLogs) setSidecarLogs(data.sidecarLogs);
+    if (data.qaSummary) setQaSummary(data.qaSummary);
+    if (data.siteAccounts) setSiteAccounts(data.siteAccounts);
+    if (data.projects) setProjects(data.projects);
+  }
+
   // Live poll while bot is running so Chrome progress updates without page reload
   useEffect(() => {
     if (!hasActiveJob) return;
@@ -131,18 +220,8 @@ export function AgentWorkspace({
       try {
         const res = await fetch("/api/modules/agent");
         if (!res.ok) return;
-        const data = (await res.json()) as {
-          logs?: AgentLogRow[];
-          ragPlaybooks?: AgentRagPlaybookRow[];
-          sidecar?: typeof initialSidecar;
-          sidecarLogs?: Array<{ ts: string; level: string; msg: string }>;
-          qaSummary?: typeof initialQaSummary;
-        };
-        if (data.logs) setLogs(data.logs);
-        if (data.ragPlaybooks) setRagPlaybooks(data.ragPlaybooks);
-        if (data.sidecar) setSidecar(data.sidecar);
-        if (data.sidecarLogs) setSidecarLogs(data.sidecarLogs);
-        if (data.qaSummary) setQaSummary(data.qaSummary);
+        const data = (await res.json()) as Parameters<typeof applyAgentPollPayload>[0];
+        applyAgentPollPayload(data);
       } catch {
         // Ignore transient poll error
       }
@@ -154,18 +233,8 @@ export function AgentWorkspace({
     try {
       const res = await fetch("/api/modules/agent");
       if (!res.ok) return;
-      const data = (await res.json()) as {
-        logs?: AgentLogRow[];
-        ragPlaybooks?: AgentRagPlaybookRow[];
-        sidecar?: typeof initialSidecar;
-        sidecarLogs?: Array<{ ts: string; level: string; msg: string }>;
-        qaSummary?: typeof initialQaSummary;
-      };
-      if (data.logs) setLogs(data.logs);
-      if (data.ragPlaybooks) setRagPlaybooks(data.ragPlaybooks);
-      if (data.sidecar) setSidecar(data.sidecar);
-      if (data.sidecarLogs) setSidecarLogs(data.sidecarLogs);
-      if (data.qaSummary) setQaSummary(data.qaSummary);
+      const data = (await res.json()) as Parameters<typeof applyAgentPollPayload>[0];
+      applyAgentPollPayload(data);
     } catch {
       // Ignore network hiccup
     }
@@ -198,15 +267,28 @@ export function AgentWorkspace({
     }
   }
 
-  async function openLoginChrome() {
-    if (!targetSiteUrl.trim() || busy) return;
+  async function openLoginChrome(opts?: {
+    url?: string;
+    projectId?: number | null;
+    siteAccountId?: number | null;
+  }) {
+    const rawUrl = (opts?.url ?? targetSiteUrl).trim();
+    if (!rawUrl || busy) return;
     setBusy(true);
     setNotice(null);
     try {
       const res = await fetch("/api/modules/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "open_login", url: targetSiteUrl.trim() }),
+        body: JSON.stringify({
+          action: "open_login",
+          url: rawUrl,
+          projectId: opts?.projectId !== undefined ? opts.projectId : selectedProjectId,
+          siteAccountId:
+            opts?.siteAccountId !== undefined
+              ? opts.siteAccountId
+              : selectedSiteAccountId || resolvedAccount.account?.id || null,
+        }),
       });
       const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
       setNotice(data.message || data.error || "Check Chrome window");
@@ -229,6 +311,8 @@ export function AgentWorkspace({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "execute_target",
+          projectId: selectedProjectId,
+          siteAccountId: selectedSiteAccountId || resolvedAccount.account?.id || null,
           targetSiteUrl: targetSiteUrl.trim(),
           clientTargetUrl: clientTargetUrl.trim(),
           backlinkType,
@@ -339,6 +423,56 @@ export function AgentWorkspace({
     if (res.ok) {
       const data = (await res.json()) as { ragPlaybooks?: AgentRagPlaybookRow[] };
       if (data.ragPlaybooks) setRagPlaybooks(data.ragPlaybooks);
+    }
+  }
+
+  async function saveSiteAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (!acctDomain.trim() || !acctUsername.trim() || !acctPassword.trim() || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_site_account",
+          projectId: acctProjectId ? Number(acctProjectId) : null,
+          domain: acctDomain.trim(),
+          loginUrl: acctLoginUrl.trim() || null,
+          username: acctUsername.trim(),
+          password: acctPassword,
+        }),
+      });
+      const data = (await res.json()) as {
+        siteAccounts?: SafeSiteAccountOption[];
+        account?: SafeSiteAccountOption;
+        error?: string;
+      };
+      if (res.ok && data.siteAccounts) {
+        setSiteAccounts(data.siteAccounts);
+        if (data.account) {
+          setSelectedSiteAccountId(data.account.id);
+        }
+        setAcctUsername("");
+        setAcctPassword("");
+        setAcctLoginUrl("");
+        setShowAddLogin(false);
+        setNotice("Login saved (AES-256 encrypted)");
+      } else {
+        setNotice(data.error || "Could not save login");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeSiteAccount(accountId: number) {
+    const res = await fetch(`/api/modules/agent?accountId=${accountId}`, { method: "DELETE" });
+    if (res.ok) {
+      const data = (await res.json()) as { siteAccounts?: SafeSiteAccountOption[] };
+      if (data.siteAccounts) setSiteAccounts(data.siteAccounts);
+      if (selectedSiteAccountId === accountId) setSelectedSiteAccountId(null);
     }
   }
 
@@ -493,6 +627,60 @@ export function AgentWorkspace({
               </div>
 
               <form onSubmit={startBot} className="space-y-2.5">
+                {/* Project & Isolated Account Bar */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="relative">
+                    <Folder className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <select
+                      value={selectedProjectId ?? ""}
+                      onChange={(e) => {
+                        const nextId = e.target.value ? Number(e.target.value) : null;
+                        setSelectedProjectId(nextId);
+                        setSelectedSiteAccountId(null);
+                        const proj = projects.find((p) => p.id === nextId);
+                        if (proj?.domain) {
+                          setClientTargetUrl(`https://${proj.domain.replace(/^https?:\/\//i, "")}/`);
+                        }
+                      }}
+                      title="Select project (isolates browser profile & logins per project)"
+                      className="h-8.5 w-full rounded-lg border border-slate-200 bg-slate-50/70 pr-2 pl-8 text-[11px] font-semibold text-slate-700 outline-none focus:border-indigo-400 focus:bg-white"
+                    >
+                      <option value="">All Projects</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="relative">
+                    <KeyRound className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-amber-600" />
+                    <select
+                      value={selectedSiteAccountId ?? resolvedAccount.account?.id ?? ""}
+                      onChange={(e) =>
+                        setSelectedSiteAccountId(e.target.value ? Number(e.target.value) : null)
+                      }
+                      title={`Chrome session: ${resolvedAccount.sessionKey}`}
+                      className="h-8.5 w-full rounded-lg border border-slate-200 bg-slate-50/70 pr-2 pl-8 text-[11px] font-semibold text-slate-700 outline-none focus:border-indigo-400 focus:bg-white"
+                    >
+                      <option value="">
+                        {resolvedAccount.account
+                          ? `${resolvedAccount.account.username} (Auto)`
+                          : `Session: ${resolvedAccount.sessionKey}`}
+                      </option>
+                      {matchingAccounts.map((a) => {
+                        const pName = projects.find((p) => p.id === a.projectId)?.name ?? "Shared";
+                        return (
+                          <option key={a.id} value={a.id}>
+                            {a.domain} · {a.username} ({pName})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                </div>
+
                 <div className="flex items-center gap-1.5">
                   <div className="relative min-w-0 flex-1">
                     <Globe className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
@@ -508,11 +696,24 @@ export function AgentWorkspace({
                     type="button"
                     disabled={busy || !targetSiteUrl.trim()}
                     onClick={() => void openLoginChrome()}
-                    title="Open Chrome to log in once (saves cookies for bot)"
+                    title={`Open isolated Chrome (${resolvedAccount.sessionKey})`}
                     className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
                   >
                     <KeyRound className="h-3.5 w-3.5 text-amber-600" />
                     <span>Log In</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRightTab("logins");
+                      setShowAddLogin(true);
+                      if (parsedDomain) setAcctDomain(parsedDomain);
+                      setAcctProjectId(selectedProjectId ? String(selectedProjectId) : "");
+                    }}
+                    title="Save username/password for auto-login"
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  >
+                    <Lock className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
@@ -710,6 +911,19 @@ export function AgentWorkspace({
                 </button>
                 <button
                   type="button"
+                  onClick={() => setRightTab("logins")}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-semibold ${
+                    rightTab === "logins"
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Logins</span>
+                  <span className="opacity-70">{siteAccounts.length}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setRightTab("console");
                     void refreshAgentState();
@@ -743,6 +957,18 @@ export function AgentWorkspace({
                   className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
+                </button>
+              ) : rightTab === "logins" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddLogin((v) => !v);
+                    if (parsedDomain && !acctDomain) setAcctDomain(parsedDomain);
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-md bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add Login</span>
                 </button>
               ) : (
                 <button
@@ -814,6 +1040,126 @@ export function AgentWorkspace({
                     </div>
                   );
                 })}
+              </div>
+            ) : rightTab === "logins" ? (
+              <div className="max-h-[540px] space-y-2 overflow-y-auto p-3">
+                {showAddLogin && (
+                  <form
+                    onSubmit={saveSiteAccount}
+                    className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50/50 p-2.5"
+                  >
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        value={acctProjectId}
+                        onChange={(e) => setAcctProjectId(e.target.value)}
+                        className="h-7.5 rounded border border-slate-200 bg-white px-2 text-xs"
+                      >
+                        <option value="">All Projects (Shared)</option>
+                        {projects.map((p) => (
+                          <option key={p.id} value={String(p.id)}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        required
+                        value={acctDomain}
+                        onChange={(e) => setAcctDomain(e.target.value)}
+                        placeholder="Site domain (plurk.com)"
+                        className="h-7.5 rounded border border-slate-200 bg-white px-2 text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        required
+                        value={acctUsername}
+                        onChange={(e) => setAcctUsername(e.target.value)}
+                        placeholder="Username or email"
+                        className="h-7.5 rounded border border-slate-200 bg-white px-2 text-xs"
+                      />
+                      <input
+                        required
+                        type="password"
+                        value={acctPassword}
+                        onChange={(e) => setAcctPassword(e.target.value)}
+                        placeholder="Password (AES encrypted)"
+                        className="h-7.5 rounded border border-slate-200 bg-white px-2 text-xs"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={acctLoginUrl}
+                        onChange={(e) => setAcctLoginUrl(e.target.value)}
+                        placeholder="Login page URL (optional, e.g. https://plurk.com/login)"
+                        className="h-7.5 min-w-0 flex-1 rounded border border-slate-200 bg-white px-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="h-7.5 rounded bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {siteAccounts.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-400">
+                    No saved site logins yet. Click + Add Login to save per-project credentials & isolate Chrome cookies.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {siteAccounts.map((acct) => {
+                      const projName = acct.projectId
+                        ? projects.find((p) => p.id === acct.projectId)?.name ?? `Project #${acct.projectId}`
+                        : "Shared";
+                      return (
+                        <div key={acct.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                              <span className="truncate font-semibold text-slate-900">
+                                {acct.domain}
+                              </span>
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                                {projName}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 truncate pl-5 text-[11px] text-slate-500">
+                              {acct.username} · {acct.sessionKey}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void openLoginChrome({
+                                  url: acct.loginUrl || `https://${acct.domain}`,
+                                  projectId: acct.projectId,
+                                  siteAccountId: acct.id,
+                                })
+                              }
+                              title={`Open Chrome (${acct.sessionKey})`}
+                              className="inline-flex h-7 items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              <KeyRound className="h-3 w-3 text-amber-600" />
+                              <span>Chrome</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void removeSiteAccount(acct.id)}
+                              title="Delete"
+                              className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="max-h-[540px] space-y-2 overflow-y-auto p-3">

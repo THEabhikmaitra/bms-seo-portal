@@ -12,7 +12,7 @@ import {
 } from "@/db/schema";
 
 const globalModules = globalThis as unknown as {
-  bmsModulesSchemaV12Ready?: boolean;
+  bmsModulesSchemaV13Ready?: boolean;
   bmsModulesInitPromise?: Promise<void>;
 };
 
@@ -334,6 +334,23 @@ CREATE TABLE IF NOT EXISTS agent_rag_playbooks (
 CREATE INDEX IF NOT EXISTS idx_agent_rag_cms_scope ON agent_rag_playbooks (cms_signature, module_scope);
 CREATE INDEX IF NOT EXISTS idx_agent_rag_domain_type ON agent_rag_playbooks (domain_pattern, backlink_type);
 
+CREATE TABLE IF NOT EXISTS agent_site_accounts (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  domain VARCHAR(255) NOT NULL,
+  login_url TEXT,
+  label VARCHAR(100) NOT NULL,
+  username VARCHAR(255) NOT NULL,
+  encrypted_password TEXT NOT NULL,
+  session_key VARCHAR(64) NOT NULL,
+  status VARCHAR(24) NOT NULL DEFAULT 'ready',
+  last_login_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_agent_site_accts_lookup ON agent_site_accounts (user_id, domain, project_id);
+
 CREATE TABLE IF NOT EXISTS integration_configs (
   id SERIAL PRIMARY KEY,
   provider VARCHAR(32) NOT NULL UNIQUE,
@@ -638,13 +655,13 @@ async function seedIfEmpty(): Promise<void> {
 }
 
 export async function ensureModulesReady(): Promise<void> {
-  if (globalModules.bmsModulesSchemaV12Ready) return;
+  if (globalModules.bmsModulesSchemaV13Ready) return;
   if (!globalModules.bmsModulesInitPromise) {
     globalModules.bmsModulesInitPromise = (async () => {
       try {
         await pool.query(MODULES_MIGRATION_SQL);
         await seedIfEmpty();
-        globalModules.bmsModulesSchemaV12Ready = true;
+        globalModules.bmsModulesSchemaV13Ready = true;
       } finally {
         globalModules.bmsModulesInitPromise = undefined;
       }

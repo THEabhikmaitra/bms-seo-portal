@@ -5,7 +5,9 @@ import {
   detectCmsSignature,
   extractContactAndFormsFromHtml,
   normalizeErrorSignature,
+  pickBestSiteAccount,
   rankPlaybookLessons,
+  resolveSessionProfileKey,
   shouldCommitRagLesson,
 } from "./agent-rag";
 
@@ -122,4 +124,55 @@ test("extractContactAndFormsFromHtml extracts clean emails, write-for-us links, 
   assert.equal(parsed.forms.length, 1);
   assert.equal(parsed.forms[0].actionUrl, "https://techsite.io/submit-pitch");
   assert.equal(parsed.forms[0].fields.length, 3);
+});
+
+test("pickBestSiteAccount enforces strict per-project credential isolation without cross-project leak", () => {
+  const accounts = [
+    {
+      id: 1,
+      projectId: 10,
+      domain: "plurk.com",
+      loginUrl: null,
+      label: "Zelmu Plurk",
+      username: "zelmu@example.com",
+      sessionKey: "acct_1",
+    },
+    {
+      id: 2,
+      projectId: 20,
+      domain: "plurk.com",
+      loginUrl: null,
+      label: "Client B Plurk",
+      username: "clientb@example.com",
+      sessionKey: "acct_2",
+    },
+    {
+      id: 3,
+      projectId: null,
+      domain: "medium.com",
+      loginUrl: null,
+      label: "Shared Medium",
+      username: "shared@agency.com",
+      sessionKey: "acct_3",
+    },
+  ];
+
+  const projA = pickBestSiteAccount(accounts, { domain: "www.plurk.com", projectId: 10 });
+  assert.equal(projA.account?.id, 1);
+  assert.equal(projA.sessionKey, "acct_1");
+
+  const projB = pickBestSiteAccount(accounts, { domain: "plurk.com", projectId: 20 });
+  assert.equal(projB.account?.id, 2);
+  assert.equal(projB.sessionKey, "acct_2");
+
+  // Project 30 has NO plurk login -> MUST NOT leak Project 10/20 credentials!
+  const projC = pickBestSiteAccount(accounts, { domain: "plurk.com", projectId: 30 });
+  assert.equal(projC.account, null);
+  assert.equal(projC.sessionKey, "proj_30");
+
+  // Project 30 falls back to global shared Medium account cleanly
+  const projCMedium = pickBestSiteAccount(accounts, { domain: "medium.com", projectId: 30 });
+  assert.equal(projCMedium.account?.id, 3);
+  assert.equal(projCMedium.sessionKey, "acct_3");
+  assert.equal(resolveSessionProfileKey({ projectId: 99 }), "proj_99");
 });

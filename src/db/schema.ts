@@ -521,6 +521,32 @@ export const agentRagPlaybooks = pgTable(
   ]
 );
 
+export const agentSiteAccounts = pgTable(
+  "agent_site_accounts",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    projectId: integer("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    domain: varchar("domain", { length: 255 }).notNull(),
+    loginUrl: text("login_url"),
+    label: varchar("label", { length: 100 }).notNull(),
+    username: varchar("username", { length: 255 }).notNull(),
+    encryptedPassword: text("encrypted_password").notNull(),
+    sessionKey: varchar("session_key", { length: 64 }).notNull(),
+    status: varchar("status", { length: 24 }).notNull().default("ready"),
+    lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_agent_site_accts_lookup").on(table.userId, table.domain, table.projectId),
+  ]
+);
+
 export const exchangeListings = pgTable("exchange_listings", {
   id: serial("id").primaryKey(),
   domain: varchar("domain", { length: 255 }).notNull().unique(),

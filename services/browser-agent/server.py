@@ -1,12 +1,13 @@
 """
 BMS Open-Source Browser Agent Sidecar (MIT / Playwright + browser-use 1.0 + Ollama / Llama)
 Runs locally at http://127.0.0.1:8091 and connects to BMS /agent and /outreach.
-Uses persistent .chrome-profile so site logins (Plurk, Substack, Medium) persist across runs.
+Supports isolated per-project / per-account Chrome profiles (.chrome-profiles/<sessionKey>)
+plus AES-decrypted auto-login credentials without logging secrets.
 Never bypasses CAPTCHAs or anti-bot walls — escalates cleanly to HITL pause.
 """
 
 import asyncio
-from collections import deque
+from collections import defaultdict, deque
 from datetime import datetime
 import json
 import logging
@@ -20,11 +21,11 @@ os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-app = FastAPI(title="BMS Browser-Use RAG Sidecar", version="1.4.0")
+app = FastAPI(title="BMS Browser-Use RAG Sidecar", version="1.5.0")
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PROFILE_DIR = os.path.join(BASE_DIR, ".chrome-profile")
-os.makedirs(PROFILE_DIR, exist_ok=True)
+PROFILES_ROOT = os.path.join(BASE_DIR, ".chrome-profiles")
+os.makedirs(PROFILES_ROOT, exist_ok=True)
 
 OLLAMA_BASE = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("OLLAMA_BROWSER_MODEL", "qwen2.5:3b")
@@ -33,8 +34,7 @@ CHROME_PATH = os.environ.get(
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
 )
 
-# Serialize persistent Chrome profile access so concurrent requests don't hit SingletonLock collisions
-CHROME_LOCK = asyncio.Lock()
+CHROME_LOCKS: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 LOG_RING: deque[dict[str, str]] = deque(maxlen=120)
 
 
@@ -46,6 +46,13 @@ def _push_log(level: str, msg: str) -> None:
             "msg": str(msg or "").strip()[:300],
         }
     )
+
+
+def _resolve_profile_dir(session_key: str) -> tuple[str, str]:
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", str(session_key or "default"))[:32] or "default"
+    p = os.path.join(PROFILES_ROOT, safe)
+    os.makedirs(p, exist_ok=True)
+    return safe, p
 
 
 class _RingHandler(logging.Handler):
@@ -77,6 +84,13 @@ class AiKeysPayload(BaseModel):
     gemini: str = ""
 
 
+class CredentialsPayload(BaseModel):
+    accountId: Optional[int] = None
+    loginUrl: str = ""
+    username: str = ""
+    password: str = ""
+
+
 class ExecuteRequest(BaseModel):
     targetSiteUrl: str
     clientTargetUrl: str
@@ -87,6 +101,8 @@ class ExecuteRequest(BaseModel):
     backlinkType: str = "citation"
     cmsSignature: str = "generic"
     zeroHitl: bool = True
+    sessionKey: str = "default"
+    credentials: Optional[CredentialsPayload] = None
     ragPlaybooks: list[dict[str, Any]] = []
     aiKeys: Optional[AiKeysPayload] = None
 
@@ -98,6 +114,7 @@ class DiscoverRequest(BaseModel):
 
 class OpenLoginRequest(BaseModel):
     url: str
+    sessionKey: str = "default"
 
 
 class SubmitFormRequest(BaseModel):
@@ -107,6 +124,7 @@ class SubmitFormRequest(BaseModel):
     message: str = ""
     name: str = ""
     targetUrl: str = ""
+    sessionKey: str = "default"
     ragPlaybooks: list[dict[str, Any]] = []
     aiKeys: Optional[AiKeysPayload] = None
 
@@ -139,14 +157,14 @@ def _get_llm(ai_keys: Optional[AiKeysPayload] = None):
     return ChatOpenAI(model=model, api_key="ollama", base_url=f"{OLLAMA_BASE}/v1", temperature=0.2), False, f"ollama:{model}", True
 
 
-def _make_browser(headless: bool):
+def _make_browser(headless: bool, profile_dir: str):
     from browser_use import Browser
 
     has_chrome = os.path.exists(CHROME_PATH)
     return Browser(
         kind="chromium",
         headless=headless,
-        user_data_dir=PROFILE_DIR,
+        user_data_dir=profile_dir,
         executable_path=CHROME_PATH if has_chrome else None,
         block_ip_addresses=True,
     )
@@ -165,7 +183,7 @@ async def _close_browser(browser: Any):
                 continue
 
 
-async def _launch_playwright_context(p: Any, headless: bool):
+async def _launch_playwright_context(p: Any, headless: bool, profile_dir: str):
     kwargs: dict[str, Any] = {
         "headless": headless,
         "viewport": {"width": 1280, "height": 840},
@@ -173,11 +191,75 @@ async def _launch_playwright_context(p: Any, headless: bool):
     if os.path.exists(CHROME_PATH):
         kwargs["executable_path"] = CHROME_PATH
     try:
-        return await p.chromium.launch_persistent_context(PROFILE_DIR, **kwargs), True
+        return await p.chromium.launch_persistent_context(profile_dir, **kwargs), True
     except Exception as lock_err:
-        _push_log("warn", f"Persistent profile locked ({str(lock_err)[:60]}); close Login window first or using temp browser")
+        _push_log("warn", f"Profile locked ({str(lock_err)[:55]}); close Login window or using temp browser")
         browser = await p.chromium.launch(**{k: v for k, v in kwargs.items() if k != "viewport"})
         return browser, False
+
+
+async def _try_auto_login(page: Any, creds: CredentialsPayload, return_url: str) -> dict[str, Any]:
+    """Safely attempts login using BMS-encrypted credentials without ever logging secrets or bypassing CAPTCHA."""
+    if not creds.username or not creds.password:
+        return {"ok": False, "reason": "Empty login credentials"}
+
+    _push_log("info", f"Auto-login attempt on saved account #{creds.accountId or 'vault'}")
+
+    # Navigate to loginUrl if specified, else click Sign In / Log In link when password input missing
+    has_pw = await page.locator("input[type='password']").count() > 0
+    if not has_pw and creds.loginUrl:
+        target_login = creds.loginUrl if creds.loginUrl.startswith(("http://", "https://")) else f"https://{creds.loginUrl}"
+        await page.goto(target_login, wait_until="domcontentloaded", timeout=18000)
+        await page.wait_for_timeout(1200)
+        has_pw = await page.locator("input[type='password']").count() > 0
+
+    if not has_pw:
+        sign_btn = page.locator("a:has-text('Sign in'), a:has-text('Log in'), a:has-text('Login'), button:has-text('Sign in'), button:has-text('Log in')").first
+        if await sign_btn.count() > 0 and await sign_btn.is_visible():
+            await sign_btn.click(timeout=5000)
+            await page.wait_for_timeout(1500)
+            has_pw = await page.locator("input[type='password']").count() > 0
+
+    if not has_pw:
+        return {"ok": False, "reason": "Could not find login password form."}
+
+    html_low = (await page.content() or "").lower()
+    if re.search(r"g-recaptcha|h-captcha|cf-turnstile|challenges\.cloudflare\.com", html_low):
+        return {"ok": False, "hitl": True, "reason": "CAPTCHA on login page — use 'Log In' button once to save session."}
+
+    # Fill username/email + password (NEVER log credential values)
+    user_sel = "input[type='email'], input[name*='email' i], input[name*='user' i], input[name*='login' i], input[name='nick_name'], input[type='text']"
+    u_loc = page.locator(user_sel).first
+    p_loc = page.locator("input[type='password']").first
+    if await u_loc.count() == 0 or await p_loc.count() == 0:
+        return {"ok": False, "reason": "Username or password input hidden."}
+
+    await u_loc.fill(creds.username, timeout=3500)
+    await p_loc.fill(creds.password, timeout=3500)
+
+    sub = page.locator("button[type='submit'], input[type='submit'], button:has-text('Log in'), button:has-text('Sign in'), #login_submit").first
+    if await sub.count() > 0 and await sub.is_visible():
+        await sub.click(timeout=5000)
+    else:
+        await p_loc.press("Enter")
+
+    await page.wait_for_timeout(3200)
+    still_pw = await page.locator("input[type='password']").count() > 0
+    post_text = (await page.inner_text("body") or "")[:2000].lower()
+
+    if re.search(r"two[- ]factor|2fa|verification code|enter otp|captcha", post_text):
+        return {"ok": False, "hitl": True, "reason": "2FA / OTP or CAPTCHA appeared after login — use 'Log In' button once."}
+
+    if still_pw and re.search(r"incorrect|invalid|wrong password|failed", post_text):
+        return {"ok": False, "reason": "Saved username or password rejected by site."}
+
+    if still_pw:
+        return {"ok": False, "reason": "Login did not redirect — site may need manual 'Log In' check."}
+
+    _push_log("info", "Auto-login succeeded; cookies saved in isolated session -> returning to target page")
+    await page.goto(return_url, wait_until="domcontentloaded", timeout=18000)
+    await page.wait_for_timeout(1500)
+    return {"ok": True}
 
 
 async def _try_composer_post(page: Any, req: ExecuteRequest) -> Optional[dict[str, Any]]:
@@ -185,7 +267,6 @@ async def _try_composer_post(page: Any, req: ExecuteRequest) -> Optional[dict[st
     url_low = page.url.lower()
     post_text = f"{req.anchorText or req.companyName} - {req.bioText or 'Verified resource'}: {req.clientTargetUrl}".strip()
 
-    # 1. Plurk timeline / profile composer (#input_big + .submit_img / button "Plurk")
     if "plurk.com" in url_low:
         plurk_box = page.locator("textarea#input_big, .plurk_box textarea").first
         if await plurk_box.count() > 0 and await plurk_box.is_visible():
@@ -210,7 +291,6 @@ async def _try_composer_post(page: Any, req: ExecuteRequest) -> Optional[dict[st
                     "message": msg,
                 }
 
-    # 2. Telegra.ph live web editor fallback
     if "telegra.ph" in url_low:
         title_box = page.locator("h1[data-placeholder], [data-placeholder='Title']").first
         story_box = page.locator("[data-placeholder='Your story...'], .ql-editor, article [contenteditable='true']").last
@@ -237,7 +317,6 @@ async def _try_composer_post(page: Any, req: ExecuteRequest) -> Optional[dict[st
                         "message": msg,
                     }
 
-    # 3. Generic standalone [contenteditable="true"] or textarea composer + Post/Publish button
     ce = page.locator("[contenteditable='true'], textarea[placeholder*='Post'], textarea[placeholder*='Write'], textarea[placeholder*='Share']").first
     if await ce.count() > 0 and await ce.is_visible():
         btn = page.locator("button:has-text('Publish'), button:has-text('Post'), button:has-text('Submit'), button[type='submit']").first
@@ -263,13 +342,15 @@ async def _try_composer_post(page: Any, req: ExecuteRequest) -> Optional[dict[st
 
 
 async def _playwright_fast_submit(req: ExecuteRequest) -> dict[str, Any]:
-    """Fast deterministic Playwright pass (<8s, 0 LLM calls) using persistent .chrome-profile cookies."""
+    """Fast deterministic Playwright pass (<12s, 0 LLM calls) using isolated per-project/account profile."""
     from playwright.async_api import async_playwright
 
-    _push_log("info", f"Playwright opening {req.targetSiteUrl} ({req.backlinkType})")
-    async with CHROME_LOCK:
+    safe_key, profile_dir = _resolve_profile_dir(req.sessionKey)
+    _push_log("info", f"Playwright opening {req.targetSiteUrl} (session={safe_key})")
+
+    async with CHROME_LOCKS[safe_key]:
         async with async_playwright() as p:
-            ctx_or_browser, is_persistent = await _launch_playwright_context(p, headless=req.zeroHitl)
+            ctx_or_browser, is_persistent = await _launch_playwright_context(p, headless=req.zeroHitl, profile_dir=profile_dir)
             try:
                 page = ctx_or_browser.pages[0] if (is_persistent and ctx_or_browser.pages) else await ctx_or_browser.new_page()
                 resp = await page.goto(req.targetSiteUrl, wait_until="domcontentloaded", timeout=20000)
@@ -278,7 +359,7 @@ async def _playwright_fast_submit(req: ExecuteRequest) -> dict[str, Any]:
                 title = (await page.title() or "").strip()
                 html = (await page.content() or "")[:180000]
                 low_html = html.lower()
-                _push_log("info", f"Loaded HTTP {status_code} | {title[:70] or req.targetSiteUrl} ({'saved-session' if is_persistent else 'temp'})")
+                _push_log("info", f"Loaded HTTP {status_code} | {title[:60] or req.targetSiteUrl} (session={safe_key})")
 
                 if status_code in (403, 429) or re.search(r"just a moment|cf-chl-|access denied", low_html):
                     msg = f"Site blocked automation (HTTP {status_code}) — open manually."
@@ -290,36 +371,51 @@ async def _playwright_fast_submit(req: ExecuteRequest) -> dict[str, Any]:
                     _push_log("warn", msg)
                     return {"done": True, "result": {"status": "hitl_paused", "errorSignature": "captcha_hitl", "message": msg}}
 
-                # Try modern standalone / logged-in composers first (Plurk, Telegraph, Medium/Web2.0)
+                # 1. Try modern logged-in / JS composers directly
                 composer_hit = await _try_composer_post(page, req)
                 if composer_hit:
                     return {"done": True, "result": composer_hit}
 
-                # Inspect visible non-search <form> elements
-                form_info = await page.evaluate("""() => {
-                    const forms = Array.from(document.querySelectorAll('form'));
-                    return forms.map((f, idx) => {
-                        const cls = (f.className || '') + ' ' + (f.id || '') + ' ' + (f.action || '');
-                        const inputs = Array.from(f.querySelectorAll('input, textarea, select')).map(el => ({
-                            tag: el.tagName.toLowerCase(),
-                            type: (el.getAttribute('type') || '').toLowerCase(),
-                            name: el.getAttribute('name') || '',
-                            id: el.getAttribute('id') || '',
-                            placeholder: el.getAttribute('placeholder') || '',
-                            visible: el.offsetParent !== null
-                        })).filter(i => i.visible && i.type !== 'hidden' && i.type !== 'submit' && i.type !== 'button' && i.type !== 'search');
-                        const hasPassword = inputs.some(i => i.type === 'password');
-                        const isSearch = /search/i.test(cls) && inputs.length <= 1;
-                        return { idx, inputs, hasPassword, isSearch };
-                    }).filter(f => !f.isSearch && f.inputs.length > 0);
-                }""")
+                # Inspect forms + check whether login is needed
+                async def _inspect_dom():
+                    forms = await page.evaluate("""() => {
+                        const list = Array.from(document.querySelectorAll('form'));
+                        return list.map((f, idx) => {
+                            const cls = (f.className || '') + ' ' + (f.id || '') + ' ' + (f.action || '');
+                            const inputs = Array.from(f.querySelectorAll('input, textarea, select')).map(el => ({
+                                tag: el.tagName.toLowerCase(),
+                                type: (el.getAttribute('type') || '').toLowerCase(),
+                                name: el.getAttribute('name') || '',
+                                id: el.getAttribute('id') || '',
+                                placeholder: el.getAttribute('placeholder') || '',
+                                visible: el.offsetParent !== null
+                            })).filter(i => i.visible && i.type !== 'hidden' && i.type !== 'submit' && i.type !== 'button' && i.type !== 'search');
+                            const hasPassword = inputs.some(i => i.type === 'password');
+                            const isSearch = /search/i.test(cls) && inputs.length <= 1;
+                            return { idx, inputs, hasPassword, isSearch };
+                        }).filter(f => !f.isSearch && f.inputs.length > 0);
+                    }""")
+                    body_txt = (await page.inner_text("body") or "")[:3000]
+                    gate = bool(re.search(r"\b(sign in|log in|create an account|join to post)\b", body_txt, re.I))
+                    return [f for f in forms if not f["hasPassword"]], [f for f in forms if f["hasPassword"]], gate
 
-                public_forms = [f for f in form_info if not f["hasPassword"]]
-                login_forms = [f for f in form_info if f["hasPassword"]]
-                has_signin_gate = bool(re.search(r"\b(sign in|log in|create an account|join to post)\b", (await page.inner_text("body") or "")[:3000], re.I))
+                public_forms, login_forms, has_signin_gate = await _inspect_dom()
+
+                # Auto-login with site vault credentials if no open public form yet and credentials provided
+                if not public_forms and (login_forms or has_signin_gate) and req.credentials and req.credentials.username:
+                    login_res = await _try_auto_login(page, req.credentials, req.targetSiteUrl)
+                    if not login_res.get("ok"):
+                        reason = str(login_res.get("reason") or "Login failed")
+                        _push_log("warn", reason)
+                        return {"done": True, "result": {"status": "hitl_paused", "errorSignature": "auto_login_failed", "message": reason}}
+                    # Retry composer & form inspect after successful login!
+                    composer_hit = await _try_composer_post(page, req)
+                    if composer_hit:
+                        return {"done": True, "result": composer_hit}
+                    public_forms, login_forms, has_signin_gate = await _inspect_dom()
 
                 if not public_forms and (login_forms or has_signin_gate):
-                    msg = f"Click 'Log In' button first to sign into {title[:35] or req.targetSiteUrl} once — Chrome saves cookies for future auto runs."
+                    msg = f"Login required for session '{safe_key}'. Save credentials under Logins or click 'Log In'."
                     _push_log("warn", msg)
                     return {"done": True, "result": {"status": "hitl_paused", "errorSignature": "login_required", "message": msg}}
 
@@ -334,7 +430,7 @@ async def _playwright_fast_submit(req: ExecuteRequest) -> dict[str, Any]:
                     "companyName": req.companyName or "BMS Client",
                     "anchorText": req.anchorText or req.companyName or "Resource",
                     "clientTargetUrl": req.clientTargetUrl,
-                    "outreachEmail": req.outreachEmail or "hello@example.com",
+                    "outreachEmail": req.outreachEmail or (req.credentials.username if req.credentials else "") or "hello@example.com",
                     "bioText": req.bioText or f"Helpful guide at {req.clientTargetUrl}",
                 }
 
@@ -362,7 +458,7 @@ async def _playwright_fast_submit(req: ExecuteRequest) -> dict[str, Any]:
                         if fld["type"] == "url" or re.search(r"url|website|homepage|link", attr_str):
                             val = req.clientTargetUrl
                         elif fld["type"] == "email" or "email" in attr_str:
-                            val = req.outreachEmail or None
+                            val = value_map["outreachEmail"] if "@" in value_map["outreachEmail"] else None
                         elif fld["tag"] == "textarea" or re.search(r"comment|message|bio|desc|body|summary", attr_str):
                             val = f"{req.bioText} ({req.clientTargetUrl})".strip()
                         elif re.search(r"author|name|company|business|title", attr_str):
@@ -414,11 +510,11 @@ async def _playwright_fast_submit(req: ExecuteRequest) -> dict[str, Any]:
                     for fld in f["inputs"]
                 )
                 if not has_target_inputs and (has_signin_gate or not public_forms):
-                    msg = f"No open form found on {title[:40] or req.targetSiteUrl}. Click 'Log In' if account needed, or pick an open Submit/Telegraph page."
+                    msg = f"No open form found on {title[:40] or req.targetSiteUrl} (session={safe_key})."
                     _push_log("warn", msg)
                     return {"done": True, "result": {"status": "hitl_paused", "errorSignature": "no_open_submission_form", "message": msg}}
 
-                _push_log("info", f"Handing {len(public_forms)} form(s) to AI browser agent")
+                _push_log("info", f"Handing {len(public_forms)} form(s) to AI browser agent (session={safe_key})")
                 return {"done": False, "publicForms": len(public_forms), "pageTitle": title}
             finally:
                 await ctx_or_browser.close()
@@ -430,7 +526,7 @@ def health():
         "ok": True,
         "engine": f"playwright+browser-use+ollama:{OLLAMA_MODEL}",
         "chromeFound": os.path.exists(CHROME_PATH),
-        "profileDir": PROFILE_DIR,
+        "profilesRoot": PROFILES_ROOT,
     }
 
 
@@ -442,22 +538,23 @@ def get_logs(limit: int = 40):
 
 @app.post("/open_login")
 def open_login_browser(req: OpenLoginRequest):
-    """Launches Chrome pointing at persistent .chrome-profile so user can sign in once cleanly."""
+    """Launches Chrome pointing at isolated .chrome-profiles/<sessionKey> so multiple project logins never collide."""
     clean_url = req.url.strip()
     if not clean_url.startswith(("http://", "https://")):
         clean_url = f"https://{clean_url}"
     exe = CHROME_PATH if os.path.exists(CHROME_PATH) else None
     if not exe:
         return {"ok": False, "message": "Google Chrome binary not found at CHROME_PATH."}
+    safe_key, profile_dir = _resolve_profile_dir(req.sessionKey)
     try:
         subprocess.Popen(
-            [exe, f"--user-data-dir={PROFILE_DIR}", "--no-first-run", clean_url],
+            [exe, f"--user-data-dir={profile_dir}", "--no-first-run", clean_url],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        msg = f"Opened persistent Chrome login window for {clean_url}. Sign in, close that window, then click Start Bot."
+        msg = f"Opened Chrome login ({safe_key}) for {clean_url}. Sign in, close Chrome window, then click Start Bot."
         _push_log("info", msg)
-        return {"ok": True, "openedUrl": clean_url, "message": msg}
+        return {"ok": True, "openedUrl": clean_url, "sessionKey": safe_key, "message": msg}
     except Exception as exc:
         return {"ok": False, "message": str(exc)[:160]}
 
@@ -474,7 +571,8 @@ async def execute_backlink(req: ExecuteRequest):
         _push_log("warn", f"Playwright pre-pass skipped: {str(pw_err)[:100]}")
 
     llm, use_vision, engine_label, is_local = _get_llm(req.aiKeys)
-    _push_log("info", f"Starting browser-use ({engine_label}) on {req.targetSiteUrl}")
+    safe_key, profile_dir = _resolve_profile_dir(req.sessionKey)
+    _push_log("info", f"Starting browser-use ({engine_label}, session={safe_key}) on {req.targetSiteUrl}")
 
     rag_hints = json.dumps(req.ragPlaybooks[:2], ensure_ascii=False)
     task = f"""Submit a {req.backlinkType} link on {req.targetSiteUrl} -> {req.clientTargetUrl}.
@@ -482,8 +580,8 @@ Name={req.companyName} | Anchor={req.anchorText or req.companyName} | Email={req
 PastFixes={rag_hints}
 Rules: If login/OTP/CAPTCHA blocks you, STOP & return {{"status":"hitl_paused","message":"Requires manual login or CAPTCHA"}}. Else return {{"status":"ok"|"hitl_paused"|"failed","publishedUrl":"https://... or null","learnedFixPatch":"short fix","message":"short status"}}."""
 
-    async with CHROME_LOCK:
-        browser = _make_browser(headless=req.zeroHitl)
+    async with CHROME_LOCKS[safe_key]:
+        browser = _make_browser(headless=req.zeroHitl, profile_dir=profile_dir)
         try:
             agent = Agent(
                 task=task,
@@ -538,9 +636,10 @@ async def discover_contact(req: DiscoverRequest):
     from browser_use import Agent
 
     llm, use_vision, engine_label, is_local = _get_llm(req.aiKeys)
+    safe_key, profile_dir = _resolve_profile_dir("default")
     _push_log("info", f"Discovering contact/forms ({engine_label}) on {req.url}")
-    async with CHROME_LOCK:
-        browser = _make_browser(headless=True)
+    async with CHROME_LOCKS[safe_key]:
+        browser = _make_browser(headless=True, profile_dir=profile_dir)
         try:
             agent = Agent(
                 task=f'Visit {req.url}, check Contact or Write For Us page, return JSON {{"emails":[],"contactPages":[]}}.',
@@ -565,9 +664,10 @@ async def submit_outreach_form(req: SubmitFormRequest):
     from browser_use import Agent
 
     llm, use_vision, engine_label, is_local = _get_llm(req.aiKeys)
-    _push_log("info", f"Submitting outreach form ({engine_label}) at {req.url}")
-    async with CHROME_LOCK:
-        browser = _make_browser(headless=False)
+    safe_key, profile_dir = _resolve_profile_dir(req.sessionKey)
+    _push_log("info", f"Submitting outreach form ({engine_label}, session={safe_key}) at {req.url}")
+    async with CHROME_LOCKS[safe_key]:
+        browser = _make_browser(headless=False, profile_dir=profile_dir)
         try:
             task = f"""Open {req.url} and fill contact form cleanly:
 Name={req.name} | Subject={req.subject} | Link={req.targetUrl} | Message={req.message}
