@@ -78,8 +78,8 @@ export const FREE_PROVIDER_CATALOG: Array<{
     defaultModel: "nvidia/nemotron-3.5-super-vl:free",
     models: [
       "nvidia/nemotron-3.5-super-vl:free",
-      "openrouter/free",
       "google/gemma-4-31b-it:free",
+      "openrouter/free",
       "google/gemma-4-26b-a4b-it:free",
       "nvidia/nemotron-3.5-lightning:free",
       "nvidia/nemotron-3-ultra-550b-a55b:free",
@@ -90,11 +90,11 @@ export const FREE_PROVIDER_CATALOG: Array<{
     id: "nvidia_nim",
     label: "NVIDIA NIM Free Credits",
     costNote: "Free Developer API",
-    defaultModel: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    defaultModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
     models: [
-      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "nvidia/nemotron-3.5-super-vl-120b-a12b",
       "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
       "nvidia/nemotron-3-ultra-550b-a55b",
     ],
     keyUrl: "https://build.nvidia.com/explore/discover",
@@ -286,17 +286,19 @@ async function callOpenAiCompatible(
   model: string,
   system: string,
   user: string,
-  timeoutMs = 75_000
+  timeoutMs = 28_000
 ): Promise<string> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const isOpenRouter = endpoint.includes("openrouter.ai");
+  const isNvidiaNim = endpoint.includes("integrate.api.nvidia.com");
   try {
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
-        ...(endpoint.includes("openrouter.ai")
+        ...(isOpenRouter
           ? {
               "HTTP-Referer": "https://bms.local",
               "X-Title": "BMS Content Studio",
@@ -306,7 +308,9 @@ async function callOpenAiCompatible(
       body: JSON.stringify({
         model,
         temperature: 0.5,
-        max_tokens: 4096,
+        max_tokens: 6000,
+        ...(isOpenRouter ? { reasoning: { effort: "minimal" } } : {}),
+        ...(isNvidiaNim ? { chat_template_kwargs: { enable_thinking: false } } : {}),
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -424,8 +428,8 @@ const RETIRED_FREE_MODELS: Record<string, string> = {
   "meta-llama/llama-3.3-70b-instruct:free": "openrouter/free",
   "qwen/qwen-2.5-72b-instruct:free": "nvidia/nemotron-3.5-super-vl:free",
   "mistralai/mistral-small-3.1-24b-instruct:free": "openrouter/free",
-  "meta/llama-3.3-70b-instruct": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-  "qwen/qwen2.5-72b-instruct": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "meta/llama-3.3-70b-instruct": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "qwen/qwen2.5-72b-instruct": "nvidia/nemotron-3.5-super-vl-120b-a12b",
 };
 
 export function resolveActiveFreeModel(
@@ -506,8 +510,9 @@ export async function generateWithFreeBestModel(params: {
     const catModels = FREE_PROVIDER_CATALOG.find((x) => x.id === p)?.models ?? [];
     const candidateModels = Array.from(
       new Set([primaryModel, ...catModels.filter((m) => resolveActiveFreeModel(p, m) === m)])
-    ).slice(0, 3);
+    ).slice(0, 2);
 
+    let authInvalid = false;
     for (const model of candidateModels) {
       try {
         const sem = getProviderSemaphore(p, key.slice(-8));
@@ -548,15 +553,15 @@ export async function generateWithFreeBestModel(params: {
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         errorTrail.push(`${p}:${model}: ${msg.slice(0, 90)}`);
-        if (/\b429\b|rate|quota|timeout/i.test(msg)) {
-          // Try next fallback model unless all models rate-limited
-          continue;
-        }
         if (/API key not valid|Unauthorized|\b401\b|\b403\b/i.test(msg)) {
           markCooldown(cooldownKey, 45_000);
+          authInvalid = true;
           break;
         }
       }
+    }
+    if (!authInvalid) {
+      markCooldown(cooldownKey, 20_000);
     }
   }
 
@@ -767,7 +772,7 @@ Demography & Location: ${ctx.geography.displayPlace} — ${ctx.demographyNote}
 Reader Use Case: ${ctx.useCaseSummary}
 YMYL Level: ${ctx.ymylLevel} (include clear verification guidance citing ${ctx.authorityReference.title})
 Verified Provider Facts to weave naturally: ${factsLines || "Only refer to facts you can verify from the project page."}
-Target Length: write rich, non-repetitive guidance aiming toward ${req.wordFloor} words (never pad with duplicate text).
+Target Length: write rich, non-repetitive prose (~${Math.min(1300, req.wordFloor)} words for this initial pass; never pad with filler).
 Required H2 Headings:
 ${headings.map((h) => (h.startsWith("## ") ? `- ${h}` : `- ## ${h}`)).join("\n")}
 
@@ -779,10 +784,19 @@ ${req.includeTables ? "- At least 2 structured Markdown comparison tables releva
 - MULTI-ENGINE RULE: Serve Google SEO + Maps (local NAP/corridor), AEO (concise direct Q&A blocks), GEO (structured Markdown tables + verifiable entities/authority sources for ChatGPT/Perplexity/Google AIO), and AAO (unambiguous hours/pricing/booking CTA).${ctx.seasonality.enabled ? `\n- LOCAL SEASONALITY: Highlight ${ctx.seasonality.angleTitle} (${ctx.seasonality.seasonWindow}) — ${ctx.seasonality.readerImpact}` : ""}${ctx.brandRules.bannedTerms.length > 0 ? `\n- HARD BANNED TERMS (NEVER USE): ${ctx.brandRules.bannedTerms.join(", ")}` : ""}${input.clusterLinksMarkdown ? `\n- TOPIC CLUSTER INTERNAL LINKS (weave naturally):\n${input.clusterLinksMarkdown}` : ""}${serp ? `\n- COMPETITOR GAP TARGET: Beat SERP median ${serp.medianWordCount}w with tone matching "${serp.dominantTone}" (Grade ~${serp.targetReadingGrade}), and solve these uncontested gaps: ${serp.uncontestedGaps.slice(0, 4).join(" | ")}` : ""}${osm && (osm.nearbyNeighborhoods.length || osm.majorRoads.length || osm.nearbyLandmarks.length) ? `\n- OPENSTREETMAP LOCALIZATION: Naturally mention nearby communities (${osm.nearbyNeighborhoods.slice(0, 4).join(", ")}) and corridors/landmarks (${[...osm.majorRoads, ...osm.nearbyLandmarks].slice(0, 5).join(", ")}) as real local context.` : ""}
 ${input.projectCompetitors ? `Differentiate cleanly without praising competitors: ${input.projectCompetitors}` : ""}`;
 
+    const pickWinnerCfg = (engineUsed?: string): FreeAiRuntimeConfig | undefined => {
+      if (!engineUsed || !engineUsed.includes(":")) return input.aiConfig;
+      const idx = engineUsed.indexOf(":");
+      const prov = engineUsed.slice(0, idx) as FreeAiProvider;
+      const mod = engineUsed.slice(idx + 1);
+      if (!prov || !mod || prov === "deterministic") return input.aiConfig;
+      return { ...input.aiConfig, provider: prov, model: mod };
+    };
+
     const bodyRes = await generateWithFreeBestModel({
       system: bodySystem,
       user: bodyUser,
-      cfg: input.aiConfig,
+      cfg: metaRes.ok ? pickWinnerCfg(metaRes.engineUsed) : input.aiConfig,
       jsonMode: false,
     });
     if (bodyRes.ok && bodyRes.text.trim().length > 400) {
@@ -791,14 +805,17 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
       lastAiError = "";
 
       // Multi-turn LLM expansion when target wordFloor > initial draft (e.g. 2500w-4000w briefs)
+      const expandCfg = pickWinnerCfg(bodyRes.engineUsed);
       let passCount = 0;
       while (countWordsClean(bodyRaw) < Math.round(req.wordFloor * 0.85) && passCount < 2) {
-        const remaining = req.wordFloor - countWordsClean(bodyRaw);
+        const currentWords = countWordsClean(bodyRaw);
+        await input.onProgress?.(68 + passCount * 8, `Expanding article depth (${currentWords}/${req.wordFloor}w via ${bodyRes.engineUsed})`);
+        const remaining = req.wordFloor - currentWords;
         const existingHeadings = Array.from(bodyRaw.matchAll(/^##\s+(.+)$/gm)).map((m) => m[1].trim());
         const expandRes = await generateWithFreeBestModel({
           system: bodySystem,
           user: `Continue expanding this "${input.title}" guide (${input.targetKeyword}) for ${ctx.customerPersona} in ${ctx.geography.displayPlace}. Write ${Math.min(1800, Math.max(600, remaining))} additional words using NEW non-repeating ## H2 chapters (patient/buyer scenarios, realistic procedure/service cost ranges, appointment prep, follow-up expectations). Do NOT repeat these existing headings: ${existingHeadings.join(" | ")}. Never add SEO meta advice or conclusion filler.`,
-          cfg: input.aiConfig,
+          cfg: expandCfg,
           jsonMode: false,
         });
         if (!expandRes.ok || expandRes.text.trim().length < 200) break;
