@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, eq, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, lt, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -9,6 +9,7 @@ import {
   targetLinks,
   userAiConfigs,
 } from "@/db/schema";
+import { buildClusterInternalLinks, type ClusterRole } from "@/lib/content-cluster";
 import { normalizeContentRequirements } from "@/lib/content-engine";
 import {
   type FreeAiProvider,
@@ -155,6 +156,53 @@ async function executeGenerationWorker(params: {
       }
     }
 
+    const siblingRows = await db
+      .select({
+        id: contentItems.id,
+        projectId: contentItems.projectId,
+        title: contentItems.title,
+        targetKeyword: contentItems.targetKeyword,
+        liveUrl: contentItems.liveUrl,
+        bodyText: contentItems.bodyText,
+        requirementsJson: contentItems.requirementsJson,
+      })
+      .from(contentItems)
+      .where(eq(contentItems.projectId, params.projectId))
+      .orderBy(desc(contentItems.updatedAt))
+      .limit(40);
+
+    const siblingCorpus = siblingRows
+      .filter((s) => s.id !== params.itemId)
+      .map((s) => ({ id: s.id, title: s.title, bodyText: s.bodyText }));
+
+    const clusterPlan = buildClusterInternalLinks(
+      {
+        id: params.itemId,
+        projectId: params.projectId,
+        title: params.title,
+        targetKeyword: params.targetKeyword,
+        targetUrl: params.requirements.targetUrl,
+        clusterRole: (params.requirements.clusterRole ?? "standalone") as ClusterRole,
+        hubItemId: params.requirements.hubItemId ?? null,
+        pillarTag: params.requirements.pillarTag ?? "",
+      },
+      siblingRows.map((s) => {
+        const sr = normalizeContentRequirements(s.requirementsJson);
+        return {
+          id: s.id,
+          projectId: s.projectId,
+          title: s.title,
+          targetKeyword: s.targetKeyword,
+          liveUrl: s.liveUrl,
+          targetUrl: sr.targetUrl,
+          clusterRole: (sr.clusterRole ?? "standalone") as ClusterRole,
+          hubItemId: sr.hubItemId ?? null,
+          pillarTag: sr.pillarTag ?? "",
+        };
+      }),
+      params.projectDomain
+    );
+
     const result = await runFullFreeContentPipeline({
       projectName: params.projectName,
       projectDomain: params.projectDomain,
@@ -172,6 +220,8 @@ async function executeGenerationWorker(params: {
       osmData,
       openAlexCitations,
       wikidataSameAs,
+      clusterLinksMarkdown: clusterPlan.recommendedLinksMarkdown,
+      siblingCorpus,
       onProgress: async (pct, step) => {
         try {
           await db

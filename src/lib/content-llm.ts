@@ -1,4 +1,8 @@
 import {
+  parseMarkdownH2Sections,
+  replaceMarkdownH2Section,
+} from "./content-cluster";
+import {
   autoFixContentBundle,
   buildDeterministicArticleDraft,
   countWordsClean,
@@ -536,6 +540,8 @@ export interface FullGenerationInput {
   osmData?: OsmGeoDataSummary | null;
   openAlexCitations?: ContentCitation[];
   wikidataSameAs?: string[];
+  clusterLinksMarkdown?: string | null;
+  siblingCorpus?: Array<{ id: number; title: string; bodyText?: string | null }>;
   onProgress?: (pct: number, step: string) => Promise<void> | void;
 }
 
@@ -556,6 +562,8 @@ export async function runFullFreeContentPipeline(input: FullGenerationInput): Pr
     projectName: input.projectName,
     projectDomain: input.projectDomain,
     projectNiche: input.projectNiche,
+    projectGuidelines: input.projectGuidelines,
+    projectCompetitors: input.projectCompetitors,
   });
 
   const fallback = buildDeterministicArticleDraft({
@@ -708,7 +716,7 @@ ${req.includeTables ? "- At least 2 structured Markdown comparison tables releva
 - Practical bullet lists and numbered preparation/decision steps.
 - At least 2 natural internal links chosen from:\n${linksSummary}
 - Exact keyword "${input.targetKeyword}" and local target "${ctx.geography.displayPlace}" naturally in the first 120 words.
-- MULTI-ENGINE RULE: Serve Google SEO + Maps (local NAP/corridor), AEO (concise direct Q&A blocks), GEO (structured Markdown tables + verifiable entities/authority sources for ChatGPT/Perplexity/Google AIO), and AAO (unambiguous hours/pricing/booking CTA).${serp ? `\n- COMPETITOR GAP TARGET: Beat SERP median ${serp.medianWordCount}w with tone matching "${serp.dominantTone}" (Grade ~${serp.targetReadingGrade}), and solve these uncontested gaps: ${serp.uncontestedGaps.slice(0, 4).join(" | ")}` : ""}${osm && (osm.nearbyNeighborhoods.length || osm.majorRoads.length || osm.nearbyLandmarks.length) ? `\n- OPENSTREETMAP LOCALIZATION: Naturally mention nearby communities (${osm.nearbyNeighborhoods.slice(0, 4).join(", ")}) and corridors/landmarks (${[...osm.majorRoads, ...osm.nearbyLandmarks].slice(0, 5).join(", ")}) as real local context.` : ""}
+- MULTI-ENGINE RULE: Serve Google SEO + Maps (local NAP/corridor), AEO (concise direct Q&A blocks), GEO (structured Markdown tables + verifiable entities/authority sources for ChatGPT/Perplexity/Google AIO), and AAO (unambiguous hours/pricing/booking CTA).${ctx.seasonality.enabled ? `\n- LOCAL SEASONALITY: Highlight ${ctx.seasonality.angleTitle} (${ctx.seasonality.seasonWindow}) — ${ctx.seasonality.readerImpact}` : ""}${ctx.brandRules.bannedTerms.length > 0 ? `\n- HARD BANNED TERMS (NEVER USE): ${ctx.brandRules.bannedTerms.join(", ")}` : ""}${input.clusterLinksMarkdown ? `\n- TOPIC CLUSTER INTERNAL LINKS (weave naturally):\n${input.clusterLinksMarkdown}` : ""}${serp ? `\n- COMPETITOR GAP TARGET: Beat SERP median ${serp.medianWordCount}w with tone matching "${serp.dominantTone}" (Grade ~${serp.targetReadingGrade}), and solve these uncontested gaps: ${serp.uncontestedGaps.slice(0, 4).join(" | ")}` : ""}${osm && (osm.nearbyNeighborhoods.length || osm.majorRoads.length || osm.nearbyLandmarks.length) ? `\n- OPENSTREETMAP LOCALIZATION: Naturally mention nearby communities (${osm.nearbyNeighborhoods.slice(0, 4).join(", ")}) and corridors/landmarks (${[...osm.majorRoads, ...osm.nearbyLandmarks].slice(0, 5).join(", ")}) as real local context.` : ""}
 ${input.projectCompetitors ? `Differentiate cleanly without praising competitors: ${input.projectCompetitors}` : ""}`;
 
     const bodyRes = await generateWithFreeBestModel({
@@ -797,6 +805,9 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
     projectName: input.projectName,
     projectDomain: input.projectDomain,
     projectNiche: input.projectNiche,
+    projectGuidelines: input.projectGuidelines,
+    projectCompetitors: input.projectCompetitors,
+    clusterLinksMarkdown: input.clusterLinksMarkdown,
     title: input.title,
     targetKeyword: input.targetKeyword,
     bodyText: cleanBody,
@@ -806,6 +817,7 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
     internalLinks: input.internalLinks,
     authorName: input.authorName,
     fixKey: "all",
+    siblingCorpus: input.siblingCorpus,
   });
 
   await input.onProgress?.(100, "Complete");
@@ -815,6 +827,137 @@ ${input.projectCompetitors ? `Differentiate cleanly without praising competitors
     wordCount: fixed.wordCount,
     seoBundle: fixed.seoBundle,
     engineUsed: finalEngine,
+  };
+}
+
+export type SingleSectionMode =
+  | "rewrite"
+  | "make_unique"
+  | "add_seasonality"
+  | "expand"
+  | "to_table";
+
+export async function runSingleSectionAiPipeline(input: {
+  projectName: string;
+  projectDomain: string;
+  projectNiche?: string | null;
+  projectGuidelines?: string | null;
+  projectCompetitors?: string | null;
+  title: string;
+  targetKeyword: string;
+  bodyText: string;
+  sectionIndex: number;
+  mode: SingleSectionMode;
+  customNote?: string;
+  requirements: ContentRequirements;
+  aiConfig?: FreeAiRuntimeConfig;
+}): Promise<{
+  nextBody: string;
+  sectionHeading: string;
+  engineUsed: string;
+}> {
+  const parsed = parseMarkdownH2Sections(input.bodyText);
+  const target = parsed.sections[input.sectionIndex];
+  if (!target) {
+    throw new Error("Target section not found");
+  }
+  const req = input.requirements;
+  const ctx = analyzeTopicContext({
+    title: input.title,
+    keyword: input.targetKeyword,
+    requirements: req,
+    projectName: input.projectName,
+    projectDomain: input.projectDomain,
+    projectNiche: input.projectNiche,
+    projectGuidelines: input.projectGuidelines,
+    projectCompetitors: input.projectCompetitors,
+  });
+
+  const prevH = parsed.sections[input.sectionIndex - 1]?.heading || "Article Opening";
+  const nextH = parsed.sections[input.sectionIndex + 1]?.heading || "Closing Next Steps";
+
+  const modeDirective =
+    input.mode === "make_unique"
+      ? "Completely rewrite phrasing, examples, and sentence rhythm so zero 5-gram phrases match generic templates or duplicate nearby chapters."
+      : input.mode === "add_seasonality"
+      ? `Weave current local seasonality for ${ctx.geography.displayPlace}: ${ctx.seasonality.angleTitle} (${ctx.seasonality.seasonWindow}) — ${ctx.seasonality.readerImpact}`
+      : input.mode === "expand"
+      ? "Double practical depth with specific scenario bullets, cost factors, and reader checklists while keeping zero fluff."
+      : input.mode === "to_table"
+      ? "Convert key facts in this section into a crisp, scannable Markdown table plus concise 2-sentence explanation."
+      : "Improve clarity, reader POV utility, local precision, and natural active voice.";
+
+  const sys = [
+    `You are rewriting ONLY ONE H2 section of "${input.title}" for ${input.projectName} (${input.projectDomain}).`,
+    `Audience: ${ctx.customerPersona} in ${ctx.geography.hierarchyLabel}. Tone: ${req.tone}.`,
+    `Return ONLY that single ## H2 section in clean Markdown (start directly with ## ${target.heading}). Do NOT output other sections, preambles, em-dashes, emojis, or --- lines.`,
+    ctx.brandRules.bannedTerms.length > 0
+      ? `NEVER use these banned words: ${ctx.brandRules.bannedTerms.join(", ")}.`
+      : "",
+    !ctx.isSeoTopic
+      ? `NEVER mention SEO meta terms (${ctx.avoidTerms.join(", ")}).`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const usr = `Article Keyword: "${input.targetKeyword}" | Location: ${ctx.geography.displayPlace}
+Preceding Section: ## ${prevH}
+Following Section: ## ${nextH}
+Verified Brief Facts: ${ctx.specialistFacts.normalizedFacts.join(" | ") || "None provided - do not fabricate addresses or phone numbers."}
+Task Mode: ${input.mode} — ${modeDirective}
+${input.customNote ? `Editor Note: ${input.customNote}` : ""}
+
+Current Section to Rewrite:
+${target.markdown}`;
+
+  let nextSectionMd = "";
+  let engineUsed = "bms-blueprint-v1";
+
+  if (input.aiConfig?.provider !== "deterministic") {
+    const res = await generateWithFreeBestModel({
+      system: sys,
+      user: usr,
+      cfg: input.aiConfig,
+      jsonMode: false,
+    });
+    if (res.ok && res.text.trim().length > 60) {
+      nextSectionMd = humanizeContentMarkdown(res.text.trim());
+      engineUsed = res.engineUsed;
+    }
+  }
+
+  if (!nextSectionMd) {
+    const baseContent = target.content.trim();
+    if (input.mode === "add_seasonality" && ctx.seasonality.enabled) {
+      nextSectionMd = humanizeContentMarkdown(
+        `## ${target.heading}\n\n${baseContent}\n\n**${ctx.seasonality.angleTitle} (${ctx.seasonality.seasonWindow}):** ${ctx.seasonality.readerImpact} ${ctx.seasonality.actionTip}`
+      );
+    } else if (input.mode === "to_table") {
+      nextSectionMd = humanizeContentMarkdown(
+        `## ${target.heading}\n\n| Key Detail | Local Standard in ${ctx.geography.displayPlace} | Action to Confirm |\n| :--- | :--- | :--- |\n| Scope & Timing | Tailored to ${ctx.customerPersona} | Request itemized written scope upfront |\n| Local Verification | ${ctx.authorityReference.publisher} | Verify active standing via [${ctx.authorityReference.title}](${ctx.authorityReference.url || req.targetUrl}) |\n| Pricing & Coverage | ${req.priceRangeNote || "Itemized fee breakdown"} | ${req.acceptedPayments || "Confirm payment / insurance plan"} |`
+      );
+    } else if (input.mode === "expand") {
+      nextSectionMd = humanizeContentMarkdown(
+        `## ${target.heading}\n\n${baseContent}\n\n- **Local Context (${ctx.geography.hierarchyLabel}):** Always verify exact office hours, parking access, and written fee estimates on [${input.projectName}](${req.targetUrl || "/"}) before traveling.\n- **Practical Tip:** Ask directly about ${ctx.useCaseSummary} and post-visit follow-up support.`
+      );
+    } else {
+      nextSectionMd = humanizeContentMarkdown(
+        `## ${target.heading}\n\nFor ${ctx.customerPersona.toLowerCase()} in **${ctx.geography.displayPlace}**, confirming verified qualifications and upfront fee scope prevents unwelcome surprises.\n\n${baseContent
+          .replace(/\bit is important to\b/gi, "you should")
+          .replace(/\butilize\b/gi, "use")}\n\n${ctx.specialistFacts.normalizedFacts.length > 0 ? `- **Verified Brief Notes:** ${ctx.specialistFacts.normalizedFacts.join(" · ")}` : ""}`
+      );
+    }
+  }
+
+  const nextBody = humanizeContentMarkdown(
+    replaceMarkdownH2Section(input.bodyText, input.sectionIndex, nextSectionMd)
+  );
+
+  return {
+    nextBody,
+    sectionHeading: target.heading,
+    engineUsed,
   };
 }
 

@@ -1,4 +1,8 @@
 import {
+  computeCorpusUniqueness,
+  type ClusterRole,
+} from "./content-cluster";
+import {
   analyzeTopicContext,
   buildReaderFocusedDraft,
   toTitleCaseSmart,
@@ -31,6 +35,13 @@ export interface ContentRequirements {
   priceRangeNote?: string;
   acceptedPayments?: string;
   competitorUrls?: string;
+  clusterRole?: ClusterRole;
+  hubItemId?: number | null;
+  pillarTag?: string;
+  seasonMode?: "off" | "auto_current" | "custom";
+  seasonFocus?: string;
+  projectGuidelinesNote?: string;
+  projectCompetitorsNote?: string;
   tone: ContentTone;
   wordFloor: number;
   targetUrl: string;
@@ -142,6 +153,10 @@ export type ContentFixKey =
   | "content_type"
   | "aao"
   | "serp_gap"
+  | "settings_rules"
+  | "uniqueness"
+  | "seasonality"
+  | "cluster_links"
   | "faqs"
   | "stats"
   | "citations"
@@ -185,6 +200,20 @@ export interface ContentAuditReport {
   engineScores?: ContentEngineScores;
 }
 
+export interface OldContentAuditSummary {
+  checkedAt: string;
+  sourceUrl?: string;
+  verdict: "Keep (Minor Tweaks)" | "Patch Weak Sections" | "Merge Cannibal" | "Full Hero Refresh";
+  wordCount: number;
+  staleYearsFound: string[];
+  decaySignals: string[];
+  sectionPlan: Array<{
+    heading: string;
+    status: "KEEP" | "PATCH" | "ADD";
+    reason: string;
+  }>;
+}
+
 export interface ContentSeoBundle {
   metaTitle?: string;
   metaDesc?: string;
@@ -203,6 +232,8 @@ export interface ContentSeoBundle {
   osmData?: OsmGeoDataSummary;
   wikidataSameAs?: string[];
   pageSpeedReport?: PageSpeedSummary;
+  oldContentAudit?: OldContentAuditSummary;
+  uniquenessPct?: number;
 }
 
 export const MANUAL_CONTENT_CHECKLIST: Array<{
@@ -264,6 +295,13 @@ export const DEFAULT_CONTENT_REQUIREMENTS: ContentRequirements = {
   priceRangeNote: "",
   acceptedPayments: "",
   competitorUrls: "",
+  clusterRole: "standalone",
+  hubItemId: null,
+  pillarTag: "",
+  seasonMode: "auto_current",
+  seasonFocus: "",
+  projectGuidelinesNote: "",
+  projectCompetitorsNote: "",
   tone: "authoritative",
   wordFloor: 1500,
   targetUrl: "/",
@@ -319,6 +357,19 @@ export function normalizeContentRequirements(
     priceRangeNote: cleanGeoText(r.priceRangeNote, 180),
     acceptedPayments: cleanGeoText(r.acceptedPayments, 200),
     competitorUrls: typeof r.competitorUrls === "string" ? r.competitorUrls.trim().slice(0, 1200) : "",
+    clusterRole: (["standalone", "pillar_hub", "sub_pillar", "spoke"].includes(String(r.clusterRole))
+      ? r.clusterRole
+      : "standalone") as ClusterRole,
+    hubItemId: Number.isInteger(Number(r.hubItemId)) && Number(r.hubItemId) > 0 ? Number(r.hubItemId) : null,
+    pillarTag: cleanGeoText(r.pillarTag, 100),
+    seasonMode: (["off", "auto_current", "custom"].includes(String(r.seasonMode))
+      ? r.seasonMode
+      : "auto_current") as "off" | "auto_current" | "custom",
+    seasonFocus: cleanGeoText(r.seasonFocus, 140),
+    projectGuidelinesNote:
+      typeof r.projectGuidelinesNote === "string" ? r.projectGuidelinesNote.slice(0, 1200) : "",
+    projectCompetitorsNote:
+      typeof r.projectCompetitorsNote === "string" ? r.projectCompetitorsNote.slice(0, 600) : "",
     tone,
     wordFloor: Number.isFinite(wf) && wf >= 400 && wf <= 8000 ? Math.round(wf) : 1500,
     targetUrl: typeof r.targetUrl === "string" && r.targetUrl.trim() ? r.targetUrl.trim() : "/",
@@ -367,6 +418,11 @@ export function normalizeSeoBundle(raw?: Record<string, unknown> | null): Conten
       r.pageSpeedReport && typeof r.pageSpeedReport === "object"
         ? (r.pageSpeedReport as PageSpeedSummary)
         : undefined,
+    oldContentAudit:
+      r.oldContentAudit && typeof r.oldContentAudit === "object"
+        ? (r.oldContentAudit as OldContentAuditSummary)
+        : undefined,
+    uniquenessPct: typeof r.uniquenessPct === "number" ? r.uniquenessPct : undefined,
   };
 }
 
@@ -718,6 +774,9 @@ export function auditContentAgainstChecklist(input: {
   projectName?: string;
   projectDomain?: string;
   projectNiche?: string | null;
+  projectGuidelines?: string | null;
+  projectCompetitors?: string | null;
+  siblingCorpus?: Array<{ id: number; title: string; bodyText?: string | null }>;
 }): ContentAuditReport {
   const md = input.bodyText || "";
   const tldr = input.bundle.tldrAnswer || "";
@@ -733,6 +792,8 @@ export function auditContentAgainstChecklist(input: {
     projectName: input.projectName || "Client",
     projectDomain: input.projectDomain || "example.com",
     projectNiche: input.projectNiche,
+    projectGuidelines: input.projectGuidelines,
+    projectCompetitors: input.projectCompetitors,
   });
 
   const checks: ContentAuditCheck[] = [];
@@ -843,6 +904,16 @@ export function auditContentAgainstChecklist(input: {
       tableCount >= 2 ? true : tableCount >= 1 ? "warn" : false,
       `${tableCount} table(s)`,
       6
+    );
+  } else if (tableCount > 0) {
+    add(
+      "Structure",
+      "tables",
+      true,
+      "Strict Settings: Zero tables requested",
+      false,
+      `${tableCount} unwanted table(s) found`,
+      5
     );
   }
   const bulletsCount = matchCount(md, /^\s*[-*] /gm);
@@ -1227,6 +1298,57 @@ export function auditContentAgainstChecklist(input: {
     );
   }
 
+  // Always Follow Project Guidelines / Banned Rules
+  if (ctx.brandRules.bannedTerms.length > 0) {
+    const bodyLow = full.toLowerCase();
+    const hits = ctx.brandRules.bannedTerms.filter((t) => bodyLow.includes(t));
+    add(
+      "Requirements",
+      "settings_rules",
+      true,
+      "Project Guidelines & Banned Rules Respected",
+      hits.length === 0,
+      hits.length === 0
+        ? "Zero banned phrases/competitor names"
+        : `Violates rule: ${hits.slice(0, 3).join(", ")}`,
+      6
+    );
+  }
+
+  // Local Seasonality Impact Check
+  if (ctx.seasonality.enabled && md.trim().length > 0) {
+    const hasSeasonalCue =
+      md.toLowerCase().includes(ctx.seasonality.seasonWindow.slice(0, 8).toLowerCase()) ||
+      /\b(seasonal|december|january|holiday|benefits reset|monsoon|hurricane|storm|tax|fiscal|quarterly|school)\b/i.test(
+        `${md}\n${faqText}`
+      );
+    add(
+      "Requirements",
+      "seasonality",
+      true,
+      `Local Seasonality (${ctx.seasonality.seasonWindow})`,
+      hasSeasonalCue ? true : "warn",
+      hasSeasonalCue
+        ? "Seasonal local impact covered"
+        : `Add ${ctx.seasonality.angleTitle}`,
+      4
+    );
+  }
+
+  // Corpus 5-Gram Uniqueness Check
+  if (input.siblingCorpus && input.siblingCorpus.length > 0 && md.trim().length > 100) {
+    const uniq = computeCorpusUniqueness(md, input.siblingCorpus);
+    add(
+      "AI Risk",
+      "uniqueness",
+      true,
+      "Corpus 5-Gram Uniqueness (>= 82%)",
+      uniq.uniquenessPct >= 82 ? true : uniq.uniquenessPct >= 68 ? "warn" : false,
+      `${uniq.uniquenessPct}% unique${uniq.closestSiblingTitle ? ` (closest: ${uniq.closestSiblingTitle.slice(0, 28)})` : ""}`,
+      6
+    );
+  }
+
   const catMap = new Map<string, { score: number; maxScore: number }>();
   for (const c of checks) {
     const cur = catMap.get(c.category) ?? { score: 0, maxScore: 0 };
@@ -1395,6 +1517,9 @@ export function autoFixContentBundle(params: {
   projectName: string;
   projectDomain: string;
   projectNiche?: string | null;
+  projectGuidelines?: string | null;
+  projectCompetitors?: string | null;
+  clusterLinksMarkdown?: string | null;
   title: string;
   targetKeyword: string;
   bodyText?: string | null;
@@ -1412,6 +1537,7 @@ export function autoFixContentBundle(params: {
   internalLinks?: Array<{ url: string; label?: string | null }>;
   authorName: string;
   fixKey?: ContentFixKey | "all";
+  siblingCorpus?: Array<{ id: number; title: string; bodyText?: string | null }>;
 }): {
   title: string;
   bodyText: string;
@@ -1428,6 +1554,8 @@ export function autoFixContentBundle(params: {
     projectName: params.projectName,
     projectDomain: params.projectDomain,
     projectNiche: params.projectNiche,
+    projectGuidelines: params.projectGuidelines,
+    projectCompetitors: params.projectCompetitors,
   });
   const primaryLink =
     req.targetUrl?.trim() && req.targetUrl !== "/"
@@ -1550,13 +1678,37 @@ export function autoFixContentBundle(params: {
         }`;
       }
     }
-    if ((mode === "all" || mode === "tables") && req.includeTables) {
+    if (req.includeTables && (mode === "all" || mode === "tables")) {
       const tblCnt = matchCount(
         nextBody,
         /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+/gm
       );
       if (tblCnt < 1) {
         nextBody = draftRef.bodyText;
+      }
+    } else if (!req.includeTables && (mode === "all" || mode === "tables" || mode === "settings_rules")) {
+      nextBody = nextBody.replace(
+        /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+(?:\r?\n\|[^\n]+\|)*/gm,
+        ""
+      );
+    }
+    if (!req.includeFaqs && (mode === "all" || mode === "faqs" || mode === "settings_rules")) {
+      nextBundle.faqs = [];
+    }
+    if ((mode === "all" || mode === "settings_rules") && ctx.brandRules.bannedTerms.length > 0) {
+      for (const banned of ctx.brandRules.bannedTerms) {
+        const escaped = banned.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        nextBody = nextBody.replace(new RegExp(`\\b${escaped}\\b`, "gi"), "[verified detail]");
+      }
+    }
+    if ((mode === "all" || mode === "seasonality") && ctx.seasonality.enabled) {
+      if (!nextBody.toLowerCase().includes(ctx.seasonality.seasonWindow.slice(0, 8).toLowerCase())) {
+        nextBody = `${nextBody}\n\n## Seasonal Timing in ${ctx.geography.displayPlace} (${ctx.seasonality.seasonWindow})\n\n**${ctx.seasonality.angleTitle}:** ${ctx.seasonality.readerImpact}\n\n- **Smart Seasonal Action:** ${ctx.seasonality.actionTip}`;
+      }
+    }
+    if ((mode === "all" || mode === "cluster_links" || mode === "internal_links") && params.clusterLinksMarkdown?.trim()) {
+      if (!nextBody.includes("Related Deep Guide") && !nextBody.includes("Main Pillar Hub")) {
+        nextBody = `${nextBody}\n\n## Related Guides in This Topic Cluster\n\n${params.clusterLinksMarkdown.trim()}`;
       }
     }
     if (mode === "all" || mode === "structure" || mode === "content_type") {
@@ -1637,8 +1789,14 @@ export function autoFixContentBundle(params: {
     projectName: params.projectName,
     projectDomain: params.projectDomain,
     projectNiche: params.projectNiche,
+    projectGuidelines: params.projectGuidelines,
+    projectCompetitors: params.projectCompetitors,
+    siblingCorpus: params.siblingCorpus,
   });
   nextBundle.engineScores = nextBundle.auditReport.engineScores;
+  if (params.siblingCorpus && params.siblingCorpus.length > 0 && nextBody.trim().length > 100) {
+    nextBundle.uniquenessPct = computeCorpusUniqueness(nextBody, params.siblingCorpus).uniquenessPct;
+  }
 
   return {
     title: nextTitle,

@@ -1,5 +1,14 @@
+import {
+  parseMarkdownH2Sections,
+  detectKeywordCannibalization,
+  type ClusterRole,
+} from "./content-cluster";
 import { extractGeography, analyzeTopicContext } from "./content-intent";
-import { countWordsClean, type ContentRequirements } from "./content-engine";
+import {
+  countWordsClean,
+  type ContentRequirements,
+  type OldContentAuditSummary,
+} from "./content-engine";
 import { decodeHtmlEntities, safeFetchPublicUrl } from "./url";
 
 export interface SerpResultItem {
@@ -555,4 +564,213 @@ export async function analyzeLiveSerpCompetitors(params: {
   }
   SERP_CACHE.set(cacheKey, { expiresAt: Date.now() + 30 * 60_000, data: report });
   return report;
+}
+
+export function analyzeOldContentAudit(params: {
+  sourceUrl?: string;
+  title: string;
+  keyword: string;
+  bodyTextOrCleanText: string;
+  h2Headings?: string[];
+  hasTable?: boolean;
+  hasSchema?: boolean;
+  requirements: ContentRequirements;
+  projectName: string;
+  projectDomain: string;
+  rankingDropInfo?: Array<{ keyword: string; currentPos: number | null; previousPos: number | null }>;
+  siblingItems?: Array<{ id: number; projectId: number; title: string; targetKeyword: string; clusterRole?: ClusterRole }>;
+  itemId?: number;
+  projectId?: number;
+}): OldContentAuditSummary {
+  const curYear = new Date().getFullYear();
+  const txt = String(params.bodyTextOrCleanText || "");
+  const wc = countWordsClean(txt);
+  const ctx = analyzeTopicContext({
+    title: params.title,
+    keyword: params.keyword,
+    requirements: params.requirements,
+    projectName: params.projectName,
+    projectDomain: params.projectDomain,
+  });
+
+  const staleYearsSet = new Set<string>();
+  for (const ym of txt.matchAll(/\b(201\d|202[0-5])\b/g)) {
+    const yr = Number(ym[1]);
+    if (yr < curYear) staleYearsSet.add(ym[1]);
+  }
+  const staleYearsFound = Array.from(staleYearsSet).sort();
+
+  const decaySignals: string[] = [];
+  if (wc < Math.round(params.requirements.wordFloor * 0.7)) {
+    decaySignals.push(`Thin content: ${wc}w vs ${params.requirements.wordFloor}w target`);
+  }
+  if (staleYearsFound.length > 0) {
+    decaySignals.push(`Outdated year references: ${staleYearsFound.join(", ")}`);
+  }
+  if (params.hasTable === false && params.requirements.includeTables) {
+    decaySignals.push("Missing structured comparison tables (GEO & featured-snippet disadvantage)");
+  }
+  if (params.hasSchema === false && params.requirements.includeSchema) {
+    decaySignals.push("Missing JSON-LD schema (AEO/AAO machine readability gap)");
+  }
+  if (ctx.ymylLevel !== "standard" && !/\b(license|board|dds|dmd|tsbde|dci|gdc|notice)\b/i.test(txt)) {
+    decaySignals.push(`Missing YMYL credential check (${ctx.authorityReference.publisher})`);
+  }
+  for (const r of params.rankingDropInfo ?? []) {
+    if (r.previousPos && r.currentPos && r.currentPos > r.previousPos + 2) {
+      decaySignals.push(
+        `Ranking drop on "${r.keyword}": #${r.previousPos} -> #${r.currentPos}`
+      );
+    }
+  }
+
+  const cannibals =
+    params.siblingItems && params.itemId && params.projectId
+      ? detectKeywordCannibalization(
+          {
+            id: params.itemId,
+            projectId: params.projectId,
+            title: params.title,
+            targetKeyword: params.keyword,
+            clusterRole: params.requirements.clusterRole,
+          },
+          params.siblingItems
+        )
+      : [];
+  if (cannibals.length > 0) {
+    decaySignals.push(
+      `Keyword cannibalization (${cannibals[0].overlapScore}% overlap with "${cannibals[0].conflictingTitle}")`
+    );
+  }
+
+  const sectionPlan: OldContentAuditSummary["sectionPlan"] = [];
+  const parsed = parseMarkdownH2Sections(txt);
+  const headingsList = parsed.sections.length > 0
+    ? parsed.sections.map((s) => ({ heading: s.heading, words: s.words, raw: s.markdown }))
+    : (params.h2Headings ?? []).slice(0, 12).map((h) => ({ heading: h, words: Math.round(wc / Math.max(1, params.h2Headings?.length || 1)), raw: h }));
+
+  for (const sec of headingsList) {
+    const low = sec.raw.toLowerCase();
+    const hasStaleYr = staleYearsFound.some((y) => low.includes(y));
+    if (hasStaleYr || sec.words < 55) {
+      sectionPlan.push({
+        heading: sec.heading,
+        status: "PATCH",
+        reason: hasStaleYr
+          ? `Refresh outdated ${staleYearsFound.join("/")} references while preserving URL equity`
+          : `Thin section (${sec.words}w) — expand with concrete reader proof`,
+      });
+    } else {
+      sectionPlan.push({
+        heading: sec.heading,
+        status: "KEEP",
+        reason: `Solid coverage (${sec.words}w) — keep intact`,
+      });
+    }
+  }
+
+  const fullLow = txt.toLowerCase();
+  if (!/\$\s?\d+|pricing|cost|fee|insurance/i.test(fullLow)) {
+    sectionPlan.push({
+      heading: `Pricing & Insurance Clarity in ${ctx.geography.displayPlace}`,
+      status: "ADD",
+      reason: "High-intent buyer & SERP Information-Gain gap",
+    });
+  }
+  if (ctx.seasonality.enabled && !fullLow.includes(ctx.seasonality.seasonWindow.slice(0, 6).toLowerCase())) {
+    sectionPlan.push({
+      heading: `Seasonal Timing (${ctx.seasonality.seasonWindow})`,
+      status: "ADD",
+      reason: "Add current local seasonal impact to signal freshness",
+    });
+  }
+
+  const patchCount = sectionPlan.filter((s) => s.status !== "KEEP").length;
+  let verdict: OldContentAuditSummary["verdict"] = "Keep (Minor Tweaks)";
+  if (cannibals.some((c) => c.severity === "high")) {
+    verdict = "Merge Cannibal";
+  } else if (wc < 350 || (decaySignals.length >= 4 && headingsList.length < 3)) {
+    verdict = "Full Hero Refresh";
+  } else if (patchCount >= 1 || decaySignals.length >= 1) {
+    verdict = "Patch Weak Sections";
+  }
+
+  return {
+    checkedAt: new Date().toISOString(),
+    sourceUrl: params.sourceUrl,
+    verdict,
+    wordCount: wc,
+    staleYearsFound,
+    decaySignals,
+    sectionPlan: sectionPlan.slice(0, 14),
+  };
+}
+
+export async function fetchAndAuditOldContentUrl(params: {
+  url: string;
+  title: string;
+  keyword: string;
+  requirements: ContentRequirements;
+  projectName: string;
+  projectDomain: string;
+  rankingDropInfo?: Array<{ keyword: string; currentPos: number | null; previousPos: number | null }>;
+  siblingItems?: Array<{ id: number; projectId: number; title: string; targetKeyword: string; clusterRole?: ClusterRole }>;
+  itemId?: number;
+  projectId?: number;
+}): Promise<{ audit: OldContentAuditSummary; extractedMarkdown: string }> {
+  const res = await safeFetchPublicUrl(params.url, {
+    timeoutMs: 6500,
+    maxRedirects: 3,
+    headers: {
+      "User-Agent": "Mozilla/5.0 (compatible; BMSContentAuditor/1.0)",
+      Accept: "text/html,application/xhtml+xml",
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Live page returned HTTP ${res.status}`);
+  }
+  const html = (await res.text()).slice(0, 240_000);
+  const sig = extractCompetitorPageSignals(params.url, params.title, html);
+  const bodyBlock =
+    /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(html)?.[1] ||
+    /<article\b[^>]*>([\s\S]*?)<\/article>/i.exec(html)?.[1] ||
+    /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html)?.[1] ||
+    html;
+
+  // Build readable Markdown from old page headings + paragraphs for safe section patching
+  const mdChunks: string[] = [];
+  const cleanBlocks = bodyBlock
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .matchAll(/<(h1|h2|h3|p|li)[^>]*>([\s\S]*?)<\/\1>/gi);
+  for (const b of cleanBlocks) {
+    const tag = b[1].toLowerCase();
+    const txt = stripTagsClean(b[2]);
+    if (!txt) continue;
+    if (tag === "h2") mdChunks.push(`\n## ${txt}`);
+    else if (tag === "h3") mdChunks.push(`### ${txt}`);
+    else if (tag === "li") mdChunks.push(`- ${txt}`);
+    else if (tag === "p") mdChunks.push(txt);
+    if (mdChunks.length >= 160) break;
+  }
+  const extractedMarkdown = mdChunks.join("\n\n").trim();
+
+  const audit = analyzeOldContentAudit({
+    sourceUrl: params.url,
+    title: sig.title || params.title,
+    keyword: params.keyword,
+    bodyTextOrCleanText: extractedMarkdown || bodyBlock,
+    h2Headings: sig.h2List,
+    hasTable: sig.tableCount > 0,
+    hasSchema: sig.schemaTypes.length > 0,
+    requirements: params.requirements,
+    projectName: params.projectName,
+    projectDomain: params.projectDomain,
+    rankingDropInfo: params.rankingDropInfo,
+    siblingItems: params.siblingItems,
+    itemId: params.itemId,
+    projectId: params.projectId,
+  });
+
+  return { audit, extractedMarkdown };
 }

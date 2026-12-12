@@ -2,20 +2,45 @@ import { NextResponse } from "next/server";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { contentItems, projectProfiles, projects, targetLinks, users } from "@/db/schema";
+import {
+  contentItems,
+  projectKeywords,
+  projectProfiles,
+  projects,
+  targetLinks,
+  userAiConfigs,
+  users,
+} from "@/db/schema";
+import {
+  buildClusterInternalLinks,
+  generateHubAndSpokePlan,
+  type ClusterRole,
+} from "@/lib/content-cluster";
 import {
   auditContentAgainstChecklist,
   autoFixContentBundle,
   buildContentJsonLd,
   type ContentFixKey,
+  type ContentGeoTarget,
+  type ContentRequirements,
   countWordsClean,
   humanizeContentMarkdown,
   humanizePlainText,
   normalizeContentRequirements,
   normalizeSeoBundle,
 } from "@/lib/content-engine";
-import { discoverFreeKeywordTopics } from "@/lib/content-llm";
-import { analyzeLiveSerpCompetitors } from "@/lib/content-serp";
+import {
+  discoverFreeKeywordTopics,
+  runSingleSectionAiPipeline,
+  type FreeAiProvider,
+  type SingleSectionMode,
+} from "@/lib/content-llm";
+import {
+  analyzeLiveSerpCompetitors,
+  analyzeOldContentAudit,
+  fetchAndAuditOldContentUrl,
+} from "@/lib/content-serp";
+import { decryptSecret } from "@/lib/crypto";
 import { resolveOsmLocationContext } from "@/lib/free-geo-osm";
 import {
   fetchFreeOpenAlexAndWikidata,
@@ -46,6 +71,13 @@ const requirementsSchema = z
     priceRangeNote: z.string().trim().max(180).optional(),
     acceptedPayments: z.string().trim().max(200).optional(),
     competitorUrls: z.string().max(1200).optional(),
+    clusterRole: z.enum(["standalone", "pillar_hub", "sub_pillar", "spoke"]).optional(),
+    hubItemId: z.coerce.number().int().positive().nullable().optional(),
+    pillarTag: z.string().trim().max(100).optional(),
+    seasonMode: z.enum(["off", "auto_current", "custom"]).optional(),
+    seasonFocus: z.string().trim().max(140).optional(),
+    projectGuidelinesNote: z.string().max(1200).optional(),
+    projectCompetitorsNote: z.string().max(600).optional(),
     tone: z
       .enum(["authoritative", "conversational", "technical", "executive"])
       .optional(),
@@ -100,6 +132,65 @@ const runFreeQaSchema = z.object({
   contentItemId: z.coerce.number().int().positive(),
   pingIndexNow: z.boolean().optional(),
 });
+
+const createClusterSchema = z.object({
+  action: z.literal("create_cluster"),
+  projectId: z.coerce.number().int().positive(),
+  seedKeyword: z.string().trim().min(2).max(160),
+  requirements: requirementsSchema,
+});
+
+const auditOldContentSchema = z.object({
+  action: z.literal("audit_old_content"),
+  contentItemId: z.coerce.number().int().positive(),
+  liveUrl: z.string().trim().max(500).optional(),
+  importBody: z.boolean().optional(),
+});
+
+const rewriteSectionSchema = z.object({
+  action: z.literal("rewrite_section"),
+  contentItemId: z.coerce.number().int().positive(),
+  sectionIndex: z.coerce.number().int().min(0).max(40),
+  mode: z.enum(["rewrite", "make_unique", "add_seasonality", "expand", "to_table"]),
+  customNote: z.string().trim().max(300).optional(),
+  bodyText: z.string().max(80000).optional(),
+});
+
+async function inheritProjectContextForCreation(
+  projectId: number,
+  reqObj: ContentRequirements
+) {
+  const [[proj], [prof]] = await Promise.all([
+    db
+      .select({ name: projects.name, domain: projects.domain })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1),
+    db
+      .select({
+        country: projectProfiles.country,
+        niche: projectProfiles.niche,
+        guidelines: projectProfiles.guidelines,
+        competitors: projectProfiles.competitors,
+      })
+      .from(projectProfiles)
+      .where(eq(projectProfiles.projectId, projectId))
+      .limit(1),
+  ]);
+
+  const validGeos: ContentGeoTarget[] = ["GLOBAL", "US", "UK", "IN", "AU", "EU"];
+  const mappedCountry = prof?.country?.toUpperCase() as ContentGeoTarget | undefined;
+  const nextReq: ContentRequirements = {
+    ...reqObj,
+    geoTarget:
+      reqObj.geoTarget === "GLOBAL" && mappedCountry && validGeos.includes(mappedCountry)
+        ? mappedCountry
+        : reqObj.geoTarget,
+    projectGuidelinesNote: reqObj.projectGuidelinesNote || prof?.guidelines || "",
+    projectCompetitorsNote: reqObj.projectCompetitorsNote || prof?.competitors || "",
+  };
+  return { proj, prof, reqObj: nextReq };
+}
 
 const patchContentSchema = z.object({
   id: z.coerce.number().int().positive(),
@@ -470,6 +561,312 @@ export async function POST(request: Request) {
     });
   }
 
+  if (rawAction === "create_cluster") {
+    const cp = createClusterSchema.safeParse(body);
+    if (!cp.success) {
+      return NextResponse.json({ error: "Enter valid pillar topic keyword" }, { status: 400 });
+    }
+    if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
+      const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+      if (!assigned.includes(cp.data.projectId)) {
+        return NextResponse.json({ error: "Forbidden project" }, { status: 403 });
+      }
+    }
+    const baseReq = normalizeContentRequirements((cp.data.requirements as Record<string, unknown>) ?? {});
+    const { proj, prof, reqObj } = await inheritProjectContextForCreation(cp.data.projectId, baseReq);
+    const placeLabel = [reqObj.geoLocality, reqObj.geoCity, reqObj.geoState]
+      .filter(Boolean)
+      .join(", ");
+    const plan = generateHubAndSpokePlan({
+      seedKeyword: cp.data.seedKeyword,
+      placeLabel: placeLabel || undefined,
+    });
+    const pillarTag = cp.data.seedKeyword.trim().slice(0, 90);
+
+    const hubSeed = plan[0];
+    const hubReq: ContentRequirements = {
+      ...reqObj,
+      contentType: hubSeed.contentType,
+      clusterRole: "pillar_hub",
+      pillarTag,
+      wordFloor: hubSeed.wordFloor,
+    };
+    const [hubRow] = await db
+      .insert(contentItems)
+      .values({
+        projectId: cp.data.projectId,
+        authorUserId: auth.user.id,
+        title: hubSeed.title,
+        targetKeyword: hubSeed.keyword,
+        stage: "brief",
+        wordCount: 0,
+        requirementsJson: hubReq as unknown as Record<string, unknown>,
+        seoBundleJson: {
+          authorName: auth.user.displayName,
+          auditReport: auditContentAgainstChecklist({
+            title: hubSeed.title,
+            targetKeyword: hubSeed.keyword,
+            bodyText: "",
+            requirements: hubReq,
+            bundle: { authorName: auth.user.displayName },
+            customChecklist: {},
+            projectName: proj?.name,
+            projectDomain: proj?.domain,
+            projectNiche: prof?.niche,
+            projectGuidelines: prof?.guidelines,
+            projectCompetitors: prof?.competitors,
+          }),
+        } as unknown as Record<string, unknown>,
+      })
+      .returning();
+
+    const childRows = await db
+      .insert(contentItems)
+      .values(
+        plan.slice(1).map((seed) => {
+          const cReq: ContentRequirements = {
+            ...reqObj,
+            contentType: seed.contentType,
+            clusterRole: seed.clusterRole,
+            hubItemId: hubRow.id,
+            pillarTag,
+            wordFloor: seed.wordFloor,
+          };
+          return {
+            projectId: cp.data.projectId,
+            authorUserId: auth.user.id,
+            title: seed.title,
+            targetKeyword: seed.keyword,
+            stage: "brief",
+            wordCount: 0,
+            requirementsJson: cReq as unknown as Record<string, unknown>,
+            seoBundleJson: {
+              authorName: auth.user.displayName,
+              auditReport: auditContentAgainstChecklist({
+                title: seed.title,
+                targetKeyword: seed.keyword,
+                bodyText: "",
+                requirements: cReq,
+                bundle: { authorName: auth.user.displayName },
+                customChecklist: {},
+                projectName: proj?.name,
+                projectDomain: proj?.domain,
+                projectNiche: prof?.niche,
+                projectGuidelines: prof?.guidelines,
+                projectCompetitors: prof?.competitors,
+              }),
+            } as unknown as Record<string, unknown>,
+          };
+        })
+      )
+      .returning();
+
+    return NextResponse.json(
+      { items: [hubRow, ...childRows].map(serializeContentRow) },
+      { status: 201 }
+    );
+  }
+
+  if (rawAction === "audit_old_content") {
+    const ap = auditOldContentSchema.safeParse(body);
+    if (!ap.success) {
+      return NextResponse.json({ error: "Invalid audit request" }, { status: 400 });
+    }
+    const [existing] = await db
+      .select()
+      .from(contentItems)
+      .where(eq(contentItems.id, ap.data.contentItemId))
+      .limit(1);
+    if (!existing) {
+      return NextResponse.json({ error: "Content brief not found" }, { status: 404 });
+    }
+    if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
+      const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+      if (!assigned.includes(existing.projectId)) {
+        return NextResponse.json({ error: "Forbidden project" }, { status: 403 });
+      }
+    }
+    const [[proj], [prof], kwRows, sibRows] = await Promise.all([
+      db.select({ name: projects.name, domain: projects.domain }).from(projects).where(eq(projects.id, existing.projectId)).limit(1),
+      db.select({ niche: projectProfiles.niche, guidelines: projectProfiles.guidelines, competitors: projectProfiles.competitors }).from(projectProfiles).where(eq(projectProfiles.projectId, existing.projectId)).limit(1),
+      db.select({ keyword: projectKeywords.keyword, currentPos: projectKeywords.currentPos, previousPos: projectKeywords.previousPos }).from(projectKeywords).where(eq(projectKeywords.projectId, existing.projectId)).limit(30),
+      db.select({ id: contentItems.id, projectId: contentItems.projectId, title: contentItems.title, targetKeyword: contentItems.targetKeyword, requirementsJson: contentItems.requirementsJson }).from(contentItems).where(eq(contentItems.projectId, existing.projectId)).limit(40),
+    ]);
+
+    const reqObj = normalizeContentRequirements(existing.requirementsJson);
+    const targetUrl = ap.data.liveUrl?.trim() || existing.liveUrl?.trim();
+    const sibRefs = sibRows.map((s) => ({
+      id: s.id,
+      projectId: s.projectId,
+      title: s.title,
+      targetKeyword: s.targetKeyword,
+      clusterRole: (normalizeContentRequirements(s.requirementsJson).clusterRole ?? "standalone") as ClusterRole,
+    }));
+
+    let auditSummary;
+    let nextBody = existing.bodyText;
+    if (targetUrl && /^https?:\/\//i.test(targetUrl)) {
+      const fetched = await fetchAndAuditOldContentUrl({
+        url: targetUrl,
+        title: existing.title,
+        keyword: existing.targetKeyword,
+        requirements: reqObj,
+        projectName: proj?.name || "Client Project",
+        projectDomain: proj?.domain || "example.com",
+        rankingDropInfo: kwRows,
+        siblingItems: sibRefs,
+        itemId: existing.id,
+        projectId: existing.projectId,
+      });
+      auditSummary = fetched.audit;
+      if (ap.data.importBody && fetched.extractedMarkdown.length > 100) {
+        nextBody = fetched.extractedMarkdown;
+      }
+    } else {
+      auditSummary = analyzeOldContentAudit({
+        title: existing.title,
+        keyword: existing.targetKeyword,
+        bodyTextOrCleanText: existing.bodyText || "",
+        requirements: reqObj,
+        projectName: proj?.name || "Client Project",
+        projectDomain: proj?.domain || "example.com",
+        rankingDropInfo: kwRows,
+        siblingItems: sibRefs,
+        itemId: existing.id,
+        projectId: existing.projectId,
+      });
+    }
+
+    const curBundle = normalizeSeoBundle(existing.seoBundleJson);
+    const nextBundle = {
+      ...curBundle,
+      oldContentAudit: auditSummary,
+      auditReport: auditContentAgainstChecklist({
+        title: existing.title,
+        targetKeyword: existing.targetKeyword,
+        bodyText: nextBody,
+        liveUrl: targetUrl || existing.liveUrl,
+        seoCheck: existing.seoCheck,
+        requirements: reqObj,
+        bundle: { ...curBundle, oldContentAudit: auditSummary },
+        customChecklist: existing.customChecklist ?? {},
+        projectName: proj?.name,
+        projectDomain: proj?.domain,
+        projectNiche: prof?.niche,
+        projectGuidelines: prof?.guidelines,
+        projectCompetitors: prof?.competitors,
+      }),
+    };
+    const [updated] = await db
+      .update(contentItems)
+      .set({
+        liveUrl: targetUrl || existing.liveUrl,
+        bodyText: nextBody,
+        wordCount: nextBody ? countWordsClean(nextBody) : existing.wordCount,
+        seoBundleJson: nextBundle as unknown as Record<string, unknown>,
+        updatedAt: new Date(),
+      })
+      .where(eq(contentItems.id, existing.id))
+      .returning();
+
+    return NextResponse.json({ item: serializeContentRow(updated), oldContentAudit: auditSummary });
+  }
+
+  if (rawAction === "rewrite_section") {
+    const rp = rewriteSectionSchema.safeParse(body);
+    if (!rp.success) {
+      return NextResponse.json({ error: "Invalid section rewrite request" }, { status: 400 });
+    }
+    const [existing] = await db
+      .select()
+      .from(contentItems)
+      .where(eq(contentItems.id, rp.data.contentItemId))
+      .limit(1);
+    if (!existing) {
+      return NextResponse.json({ error: "Content brief not found" }, { status: 404 });
+    }
+    if (auth.user.role === "employee" && auth.user.permissions?.strictProjectIsolation) {
+      const assigned = await getAssignedProjectIdsForUser(auth.user.id);
+      if (!assigned.includes(existing.projectId)) {
+        return NextResponse.json({ error: "Forbidden project" }, { status: 403 });
+      }
+    }
+    const sourceMd = rp.data.bodyText ?? existing.bodyText ?? "";
+    if (!sourceMd.trim()) {
+      return NextResponse.json({ error: "Write or generate article draft first." }, { status: 400 });
+    }
+    const [[proj], [prof], [aiCfg], sibRows] = await Promise.all([
+      db.select({ name: projects.name, domain: projects.domain }).from(projects).where(eq(projects.id, existing.projectId)).limit(1),
+      db.select({ niche: projectProfiles.niche, guidelines: projectProfiles.guidelines, competitors: projectProfiles.competitors }).from(projectProfiles).where(eq(projectProfiles.projectId, existing.projectId)).limit(1),
+      db.select().from(userAiConfigs).where(eq(userAiConfigs.userId, auth.user.id)).limit(1),
+      db.select({ id: contentItems.id, title: contentItems.title, bodyText: contentItems.bodyText }).from(contentItems).where(eq(contentItems.projectId, existing.projectId)).orderBy(desc(contentItems.updatedAt)).limit(30),
+    ]);
+
+    const reqObj = normalizeContentRequirements(existing.requirementsJson);
+    const out = await runSingleSectionAiPipeline({
+      projectName: proj?.name || "Client Project",
+      projectDomain: proj?.domain || "example.com",
+      projectNiche: prof?.niche ?? null,
+      projectGuidelines: prof?.guidelines ?? null,
+      projectCompetitors: prof?.competitors ?? null,
+      title: existing.title,
+      targetKeyword: existing.targetKeyword,
+      bodyText: sourceMd,
+      sectionIndex: rp.data.sectionIndex,
+      mode: rp.data.mode as SingleSectionMode,
+      customNote: rp.data.customNote,
+      requirements: reqObj,
+      aiConfig: {
+        provider: ((aiCfg?.preferredProvider as FreeAiProvider | undefined) || "auto"),
+        model: aiCfg?.modelName ?? undefined,
+        keys: {
+          gemini: (aiCfg?.geminiKeyEnc ? decryptSecret(aiCfg.geminiKeyEnc) : null) ?? undefined,
+          groq: (aiCfg?.groqKeyEnc ? decryptSecret(aiCfg.groqKeyEnc) : null) ?? undefined,
+          openrouter: (aiCfg?.openrouterKeyEnc ? decryptSecret(aiCfg.openrouterKeyEnc) : null) ?? undefined,
+          nvidia_nim: (aiCfg?.nvidiaKeyEnc ? decryptSecret(aiCfg.nvidiaKeyEnc) : null) ?? undefined,
+        },
+      },
+    });
+
+    const siblingCorpus = sibRows.filter((s) => s.id !== existing.id);
+    const curBundle = normalizeSeoBundle(existing.seoBundleJson);
+    const nextBundle = {
+      ...curBundle,
+      auditReport: auditContentAgainstChecklist({
+        title: existing.title,
+        targetKeyword: existing.targetKeyword,
+        bodyText: out.nextBody,
+        liveUrl: existing.liveUrl,
+        seoCheck: existing.seoCheck,
+        requirements: reqObj,
+        bundle: curBundle,
+        customChecklist: existing.customChecklist ?? {},
+        projectName: proj?.name,
+        projectDomain: proj?.domain,
+        projectNiche: prof?.niche,
+        projectGuidelines: prof?.guidelines,
+        projectCompetitors: prof?.competitors,
+        siblingCorpus,
+      }),
+    };
+    const [updated] = await db
+      .update(contentItems)
+      .set({
+        bodyText: out.nextBody,
+        wordCount: countWordsClean(out.nextBody),
+        seoBundleJson: nextBundle as unknown as Record<string, unknown>,
+        updatedAt: new Date(),
+      })
+      .where(eq(contentItems.id, existing.id))
+      .returning();
+
+    return NextResponse.json({
+      item: serializeContentRow(updated),
+      sectionHeading: out.sectionHeading,
+      engineUsed: out.engineUsed,
+    });
+  }
+
   if (rawAction === "bulk_briefs") {
     const bp = bulkCreateSchema.safeParse(body);
     if (!bp.success) {
@@ -481,9 +878,10 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Forbidden project" }, { status: 403 });
       }
     }
-    const reqObj = normalizeContentRequirements(
+    const baseReq = normalizeContentRequirements(
       (bp.data.requirements as Record<string, unknown>) ?? {}
     );
+    const { proj, prof, reqObj } = await inheritProjectContextForCreation(bp.data.projectId, baseReq);
     const lines = bp.data.rawLines
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -504,6 +902,11 @@ export async function POST(request: Request) {
           requirements: reqObj,
           bundle: { authorName: auth.user.displayName },
           customChecklist: {},
+          projectName: proj?.name,
+          projectDomain: proj?.domain,
+          projectNiche: prof?.niche,
+          projectGuidelines: prof?.guidelines,
+          projectCompetitors: prof?.competitors,
         }),
       };
       return {
@@ -535,9 +938,10 @@ export async function POST(request: Request) {
     }
   }
 
-  const reqObj = normalizeContentRequirements(
+  const baseReq = normalizeContentRequirements(
     (d.requirements as Record<string, unknown>) ?? { wordFloor: d.wordCount }
   );
+  const { proj, prof, reqObj } = await inheritProjectContextForCreation(d.projectId, baseReq);
   const initialBundle = {
     authorName: auth.user.displayName,
     auditReport: auditContentAgainstChecklist({
@@ -547,6 +951,11 @@ export async function POST(request: Request) {
       requirements: reqObj,
       bundle: { authorName: auth.user.displayName },
       customChecklist: {},
+      projectName: proj?.name,
+      projectDomain: proj?.domain,
+      projectNiche: prof?.niche,
+      projectGuidelines: prof?.guidelines,
+      projectCompetitors: prof?.competitors,
     }),
   };
 
@@ -684,14 +1093,18 @@ export async function PATCH(request: Request) {
   const nextCustomChecklist = d.customChecklist ?? existing.customChecklist ?? {};
 
   if (d.autoFixKey) {
-    const [[proj], [prof], projLinks] = await Promise.all([
+    const [[proj], [prof], projLinks, sibRows] = await Promise.all([
       db
         .select({ name: projects.name, domain: projects.domain })
         .from(projects)
         .where(eq(projects.id, existing.projectId))
         .limit(1),
       db
-        .select({ niche: projectProfiles.niche })
+        .select({
+          niche: projectProfiles.niche,
+          guidelines: projectProfiles.guidelines,
+          competitors: projectProfiles.competitors,
+        })
         .from(projectProfiles)
         .where(eq(projectProfiles.projectId, existing.projectId))
         .limit(1),
@@ -705,12 +1118,58 @@ export async function PATCH(request: Request) {
           )
         )
         .limit(6),
+      db
+        .select({
+          id: contentItems.id,
+          projectId: contentItems.projectId,
+          title: contentItems.title,
+          targetKeyword: contentItems.targetKeyword,
+          liveUrl: contentItems.liveUrl,
+          bodyText: contentItems.bodyText,
+          requirementsJson: contentItems.requirementsJson,
+        })
+        .from(contentItems)
+        .where(eq(contentItems.projectId, existing.projectId))
+        .orderBy(desc(contentItems.updatedAt))
+        .limit(30),
     ]);
+
+    const clusterPlan = buildClusterInternalLinks(
+      {
+        id: existing.id,
+        projectId: existing.projectId,
+        title: nextTitleFinal,
+        targetKeyword: nextKeyword,
+        liveUrl: nextLiveUrl,
+        targetUrl: nextReqs.targetUrl,
+        clusterRole: (nextReqs.clusterRole ?? "standalone") as ClusterRole,
+        hubItemId: nextReqs.hubItemId ?? null,
+        pillarTag: nextReqs.pillarTag ?? "",
+      },
+      sibRows.map((s) => {
+        const sr = normalizeContentRequirements(s.requirementsJson);
+        return {
+          id: s.id,
+          projectId: s.projectId,
+          title: s.title,
+          targetKeyword: s.targetKeyword,
+          liveUrl: s.liveUrl,
+          targetUrl: sr.targetUrl,
+          clusterRole: (sr.clusterRole ?? "standalone") as ClusterRole,
+          hubItemId: sr.hubItemId ?? null,
+          pillarTag: sr.pillarTag ?? "",
+        };
+      }),
+      proj?.domain || "example.com"
+    );
 
     const fixed = autoFixContentBundle({
       projectName: proj?.name || "Client Project",
       projectDomain: proj?.domain || "example.com",
       projectNiche: prof?.niche ?? null,
+      projectGuidelines: prof?.guidelines ?? null,
+      projectCompetitors: prof?.competitors ?? null,
+      clusterLinksMarkdown: clusterPlan.recommendedLinksMarkdown,
       title: nextTitleFinal,
       targetKeyword: nextKeyword,
       bodyText: nextBody,
@@ -722,16 +1181,17 @@ export async function PATCH(request: Request) {
       internalLinks: projLinks,
       authorName: nextBundle.authorName || auth.user.displayName,
       fixKey: d.autoFixKey as ContentFixKey | "all",
+      siblingCorpus: sibRows.filter((s) => s.id !== existing.id),
     });
     nextTitleFinal = fixed.title;
     nextBody = fixed.bodyText;
     nextBundle = fixed.seoBundle;
   } else {
-    const [proj] = await db
-      .select({ name: projects.name, domain: projects.domain })
-      .from(projects)
-      .where(eq(projects.id, existing.projectId))
-      .limit(1);
+    const [[proj], [prof], sibRows] = await Promise.all([
+      db.select({ name: projects.name, domain: projects.domain }).from(projects).where(eq(projects.id, existing.projectId)).limit(1),
+      db.select({ niche: projectProfiles.niche, guidelines: projectProfiles.guidelines, competitors: projectProfiles.competitors }).from(projectProfiles).where(eq(projectProfiles.projectId, existing.projectId)).limit(1),
+      db.select({ id: contentItems.id, title: contentItems.title, bodyText: contentItems.bodyText }).from(contentItems).where(eq(contentItems.projectId, existing.projectId)).limit(30),
+    ]);
     nextBundle = {
       ...nextBundle,
       auditReport: auditContentAgainstChecklist({
@@ -745,6 +1205,10 @@ export async function PATCH(request: Request) {
         customChecklist: nextCustomChecklist,
         projectName: proj?.name,
         projectDomain: proj?.domain,
+        projectNiche: prof?.niche,
+        projectGuidelines: prof?.guidelines,
+        projectCompetitors: prof?.competitors,
+        siblingCorpus: sibRows.filter((s) => s.id !== existing.id),
       }),
     };
   }

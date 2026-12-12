@@ -26,6 +26,11 @@ import type { SessionUser } from "@/lib/auth";
 import { scoreContentTrafficLight } from "@/lib/agency-workflows";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import {
+  detectKeywordCannibalization,
+  parseMarkdownH2Sections,
+  type ClusterRole,
+} from "@/lib/content-cluster";
+import {
   auditContentAgainstChecklist,
   buildExportHtml,
   countWordsClean,
@@ -152,6 +157,12 @@ export function ContentWorkspace({
   const [analyzingSerp, setAnalyzingSerp] = useState(false);
   const [enrichingOsm, setEnrichingOsm] = useState(false);
   const [runningFreeQa, setRunningFreeQa] = useState(false);
+  const [auditingOld, setAuditingOld] = useState(false);
+  const [rewritingSectionIdx, setRewritingSectionIdx] = useState<number | null>(null);
+  const [selectedSectionIdx, setSelectedSectionIdx] = useState(0);
+  const [sectionCustomNote, setSectionCustomNote] = useState("");
+  const [clusterSeed, setClusterSeed] = useState("");
+  const [buildingCluster, setBuildingCluster] = useState(false);
   const [copiedMode, setCopiedMode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -324,6 +335,10 @@ export function ContentWorkspace({
   const liveAudit = useMemo(() => {
     if (!active) return null;
     const proj = projectMap.get(active.projectId);
+    const siblingCorpus = items
+      .filter((x) => x.projectId === active.projectId && x.id !== active.id)
+      .slice(0, 30)
+      .map((x) => ({ id: x.id, title: x.title, bodyText: x.bodyText }));
     // Always compute live against latest body/reqs/bundle so edits reflect immediately
     return auditContentAgainstChecklist({
       title: active.title,
@@ -336,8 +351,45 @@ export function ContentWorkspace({
       customChecklist: active.customChecklist,
       projectName: proj?.name,
       projectDomain: proj?.domain,
+      siblingCorpus,
     });
-  }, [active, activeReqs, activeBundle, projectMap]);
+  }, [active, activeReqs, activeBundle, projectMap, items]);
+
+  const cannibalWarnings = useMemo(() => {
+    if (!active) return [];
+    return detectKeywordCannibalization(
+      {
+        id: active.id,
+        projectId: active.projectId,
+        title: active.title,
+        targetKeyword: active.targetKeyword,
+        clusterRole: (activeReqs.clusterRole ?? "standalone") as ClusterRole,
+      },
+      items.map((x) => ({
+        id: x.id,
+        projectId: x.projectId,
+        title: x.title,
+        targetKeyword: x.targetKeyword,
+        clusterRole: ((x.requirements?.clusterRole ?? "standalone") as ClusterRole),
+      }))
+    );
+  }, [active, activeReqs.clusterRole, items]);
+
+  const parsedSections = useMemo(
+    () => parseMarkdownH2Sections(active?.bodyText ?? "").sections,
+    [active?.bodyText]
+  );
+
+  const hubOptionsForActive = useMemo(() => {
+    if (!active) return [];
+    return items.filter(
+      (x) =>
+        x.projectId === active.projectId &&
+        x.id !== active.id &&
+        (x.requirements?.clusterRole === "pillar_hub" ||
+          x.requirements?.clusterRole === "sub_pillar")
+    );
+  }, [active, items]);
 
   function updateLocal(patch: Partial<ContentItemRow>) {
     if (!active) return;
@@ -577,6 +629,116 @@ export function ContentWorkspace({
       }
     } finally {
       setRunningFreeQa(false);
+    }
+  }
+
+  async function createHubSpokeCluster(e: React.FormEvent) {
+    e.preventDefault();
+    const pid = projectFilter || newProjectId || projects[0]?.id;
+    if (!pid || !clusterSeed.trim() || buildingCluster) return;
+    setBuildingCluster(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_cluster",
+          projectId: pid,
+          seedKeyword: clusterSeed.trim(),
+          requirements: {
+            ...DEFAULT_CONTENT_REQUIREMENTS,
+            geoTarget: discoverGeo,
+          },
+        }),
+      });
+      const data = (await res.json()) as { items?: Array<Record<string, unknown>>; error?: string };
+      if (res.ok && data.items) {
+        const mapped = data.items.map(normalizeServerRow);
+        setItems((prev) => [...mapped, ...prev]);
+        if (mapped[0]) setSelectedId(mapped[0].id);
+        setClusterSeed("");
+        setShowDiscover(false);
+        setNotice(`Cluster created: 1 Pillar Hub + 3 Sub-Pillars + 6 Spokes (${mapped.length} pages)`);
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setBuildingCluster(false);
+    }
+  }
+
+  async function auditOldContentAndDecay(importBody = false) {
+    if (!active || auditingOld) return;
+    setAuditingOld(true);
+    setNotice(null);
+    try {
+      await saveActive({ silent: true });
+      const res = await fetch("/api/modules/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "audit_old_content",
+          contentItemId: active.id,
+          liveUrl: active.liveUrl || undefined,
+          importBody,
+        }),
+      });
+      const data = (await res.json()) as {
+        item?: Record<string, unknown>;
+        oldContentAudit?: { verdict?: string; staleYearsFound?: string[]; decaySignals?: string[] };
+        error?: string;
+      };
+      if (res.ok && data.item) {
+        const mapped = normalizeServerRow(data.item);
+        dirtyIdsRef.current.delete(mapped.id);
+        setItems((prev) => prev.map((it) => (it.id === mapped.id ? mapped : it)));
+        setNotice(`Old Content Audit: ${data.oldContentAudit?.verdict || "Ready ✓"}`);
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setAuditingOld(false);
+    }
+  }
+
+  async function rewriteSingleSection(
+    sectionIndex: number,
+    mode: "rewrite" | "make_unique" | "add_seasonality" | "expand" | "to_table"
+  ) {
+    if (!active || rewritingSectionIdx !== null) return;
+    setRewritingSectionIdx(sectionIndex);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "rewrite_section",
+          contentItemId: active.id,
+          sectionIndex,
+          mode,
+          customNote: sectionCustomNote.trim() || undefined,
+          bodyText: active.bodyText ?? "",
+        }),
+      });
+      const data = (await res.json()) as {
+        item?: Record<string, unknown>;
+        sectionHeading?: string;
+        engineUsed?: string;
+        error?: string;
+      };
+      if (res.ok && data.item) {
+        const mapped = normalizeServerRow(data.item);
+        dirtyIdsRef.current.delete(mapped.id);
+        setItems((prev) => prev.map((it) => (it.id === mapped.id ? mapped : it)));
+        setSectionCustomNote("");
+        setNotice(`Updated only "## ${data.sectionHeading}" (${data.engineUsed}) ✓`);
+      } else if (data.error) {
+        setNotice(data.error);
+      }
+    } finally {
+      setRewritingSectionIdx(null);
     }
   }
 
@@ -946,6 +1108,24 @@ export function ContentWorkspace({
               </div>
             </form>
             </div>
+            <form onSubmit={createHubSpokeCluster} className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
+              <span className="text-xs font-bold text-slate-800">
+                3. 1-Click Hub &amp; Spoke Cluster (1 Hub + 3 Sub-Pillars + 6 Spokes):
+              </span>
+              <input
+                value={clusterSeed}
+                onChange={(e) => setClusterSeed(e.target.value)}
+                placeholder="Pillar keyword (e.g. dentist in texas city tx)..."
+                className="h-8 min-w-[220px] flex-1 rounded-lg border border-slate-200 px-2.5 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={buildingCluster || !clusterSeed.trim()}
+                className="h-8 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {buildingCluster ? "Planning Cluster..." : "Build 10-Page Cluster"}
+              </button>
+            </form>
           </div>
         )}
 
@@ -1412,6 +1592,98 @@ export function ContentWorkspace({
                       </div>
                     </div>
 
+                    {/* Hub-Spoke Cluster + Local Seasonality + Cannibalization Check */}
+                    <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-4">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Cluster Role
+                        </label>
+                        <select
+                          value={activeReqs.clusterRole ?? "standalone"}
+                          onChange={(e) =>
+                            updateLocalReqs({ clusterRole: e.target.value as ClusterRole })
+                          }
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                        >
+                          <option value="standalone">Standalone Page</option>
+                          <option value="pillar_hub">Pillar Hub (Main)</option>
+                          <option value="sub_pillar">Sub-Pillar</option>
+                          <option value="spoke">Supporting Spoke</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Parent Hub
+                        </label>
+                        <select
+                          value={activeReqs.hubItemId ?? ""}
+                          onChange={(e) =>
+                            updateLocalReqs({
+                              hubItemId: e.target.value ? Number(e.target.value) : null,
+                            })
+                          }
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                        >
+                          <option value="">No Parent Hub</option>
+                          {hubOptionsForActive.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Local Seasonality
+                        </label>
+                        <select
+                          value={activeReqs.seasonMode ?? "auto_current"}
+                          onChange={(e) =>
+                            updateLocalReqs({
+                              seasonMode: e.target.value as "off" | "auto_current" | "custom",
+                            })
+                          }
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
+                        >
+                          <option value="auto_current">Auto Current Season</option>
+                          <option value="custom">Custom Season Note</option>
+                          <option value="off">Evergreen Only (Off)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                          Pillar / Season Focus
+                        </label>
+                        <input
+                          value={
+                            activeReqs.seasonMode === "custom"
+                              ? activeReqs.seasonFocus ?? ""
+                              : activeReqs.pillarTag ?? ""
+                          }
+                          onChange={(e) =>
+                            updateLocalReqs(
+                              activeReqs.seasonMode === "custom"
+                                ? { seasonFocus: e.target.value }
+                                : { pillarTag: e.target.value }
+                            )
+                          }
+                          placeholder={
+                            activeReqs.seasonMode === "custom"
+                              ? "e.g. Dec PPO Reset / Monsoon"
+                              : "Cluster tag (e.g. Dental)"
+                          }
+                          className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    {cannibalWarnings.length > 0 && (
+                      <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+                        <strong>Keyword Cannibalization Warning:</strong>{" "}
+                        {cannibalWarnings[0].recommendation}
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
@@ -1772,6 +2044,55 @@ export function ContentWorkspace({
                         </div>
                       </div>
 
+                      {parsedSections.length > 0 && (
+                        <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50/50 p-2">
+                          <span className="text-[10px] font-bold text-violet-900">
+                            Single Section Mode:
+                          </span>
+                          <select
+                            value={Math.min(selectedSectionIdx, parsedSections.length - 1)}
+                            onChange={(e) => setSelectedSectionIdx(Number(e.target.value))}
+                            className="h-7 max-w-[230px] rounded border border-violet-200 bg-white px-2 text-[11px] font-medium"
+                          >
+                            {parsedSections.map((s) => (
+                              <option key={s.index} value={s.index}>
+                                {s.index + 1}. {s.heading} ({s.words}w)
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            value={sectionCustomNote}
+                            onChange={(e) => setSectionCustomNote(e.target.value)}
+                            placeholder="Optional tweak note..."
+                            className="h-7 min-w-[130px] flex-1 rounded border border-violet-200 bg-white px-2 text-[11px]"
+                          />
+                          {(
+                            [
+                              ["rewrite", "Rewrite H2"],
+                              ["make_unique", "Make Unique"],
+                              ["add_seasonality", "Seasonality"],
+                              ["expand", "Expand"],
+                              ["to_table", "To Table"],
+                            ] as const
+                          ).map(([modeKey, lbl]) => (
+                            <button
+                              key={modeKey}
+                              type="button"
+                              disabled={rewritingSectionIdx !== null}
+                              onClick={() =>
+                                void rewriteSingleSection(
+                                  Math.min(selectedSectionIdx, parsedSections.length - 1),
+                                  modeKey
+                                )
+                              }
+                              className="h-7 rounded border border-violet-300 bg-white px-2 text-[10px] font-semibold text-violet-800 hover:bg-violet-100 disabled:opacity-50"
+                            >
+                              {rewritingSectionIdx !== null ? "..." : lbl}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
                       {writerView === "edit" ? (
                         <textarea
                           rows={12}
@@ -1879,6 +2200,88 @@ export function ContentWorkspace({
                     onJumpToWriter={() => setActiveTab("writer")}
                     busy={busy}
                   />
+                )}
+                {activeTab === "checklist" && (
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          Old Content Refresh &amp; Ranking Decay Audit
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Inspects live URL or current draft for thin H2s, stale years, missing pricing/tables &amp; /rankings drops.
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={auditingOld}
+                          onClick={() => void auditOldContentAndDecay(false)}
+                          className="inline-flex h-7.5 items-center gap-1 rounded-lg bg-slate-900 px-3 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          {auditingOld ? <Loader2 className="h-3 w-3 animate-spin" /> : <Search className="h-3 w-3" />}
+                          {auditingOld ? "Auditing..." : "Audit Old Content"}
+                        </button>
+                        {active.liveUrl && (
+                          <button
+                            type="button"
+                            disabled={auditingOld}
+                            onClick={() => void auditOldContentAndDecay(true)}
+                            className="inline-flex h-7.5 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                          >
+                            Import Live Text &amp; Audit
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {activeBundle.oldContentAudit && (
+                      <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded bg-amber-100 px-2 py-0.5 font-bold text-amber-900">
+                            Verdict: {activeBundle.oldContentAudit.verdict}
+                          </span>
+                          <span className="text-slate-600">
+                            {activeBundle.oldContentAudit.wordCount}w analyzed
+                          </span>
+                          {activeBundle.oldContentAudit.staleYearsFound.length > 0 && (
+                            <span className="text-rose-700 font-semibold">
+                              Stale years: {activeBundle.oldContentAudit.staleYearsFound.join(", ")}
+                            </span>
+                          )}
+                        </div>
+                        {activeBundle.oldContentAudit.decaySignals.length > 0 && (
+                          <ul className="list-disc pl-4 text-slate-700">
+                            {activeBundle.oldContentAudit.decaySignals.map((sig, i) => (
+                              <li key={i}>{sig}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {activeBundle.oldContentAudit.sectionPlan.length > 0 && (
+                          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                            {activeBundle.oldContentAudit.sectionPlan.map((sp, i) => (
+                              <div
+                                key={i}
+                                className="flex items-center justify-between gap-2 rounded border border-slate-100 px-2 py-1"
+                              >
+                                <span className="truncate font-medium text-slate-800">{sp.heading}</span>
+                                <span
+                                  className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                    sp.status === "KEEP"
+                                      ? "bg-emerald-50 text-emerald-700"
+                                      : sp.status === "PATCH"
+                                      ? "bg-amber-50 text-amber-800"
+                                      : "bg-indigo-50 text-indigo-700"
+                                  }`}
+                                >
+                                  {sp.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {/* Step 4: Preview, Publish & Backlinks */}

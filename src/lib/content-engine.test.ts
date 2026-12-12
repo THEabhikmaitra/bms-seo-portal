@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildClusterInternalLinks,
+  computeCorpusUniqueness,
+  detectKeywordCannibalization,
+  generateHubAndSpokePlan,
+  parseMarkdownH2Sections,
+  replaceMarkdownH2Section,
+} from "./content-cluster";
+import {
   auditContentAgainstChecklist,
   autoFixContentBundle,
   buildContentJsonLd,
@@ -10,6 +18,8 @@ import {
   humanizeContentMarkdown,
   MANUAL_CONTENT_CHECKLIST,
 } from "./content-engine";
+import { getLocalSeasonalityProfile } from "./content-intent";
+import { runSingleSectionAiPipeline } from "./content-llm";
 
 test("humanizeContentMarkdown strips AI tells while preserving URLs", () => {
   const input = [
@@ -142,6 +152,7 @@ test("autoFixContentBundle repairs short meta, word count, tables, links and imp
 
 import { analyzeTopicContext } from "./content-intent";
 import {
+  analyzeOldContentAudit,
   extractCompetitorPageSignals,
   parseBingRssResults,
   synthesizeSerpGapReport,
@@ -530,4 +541,139 @@ test("OpenStreetMap parsers, Google OAuth state signing, and OSM-enriched JSON-L
   assert.ok(authUrl.includes("accounts.google.com/o/oauth2/v2/auth"));
   assert.ok(authUrl.includes(DEFAULT_GOOGLE_GSC_CLIENT_ID));
   assert.ok(authUrl.includes("webmasters.readonly"));
+});
+
+test("always-follow settings, 5-gram corpus uniqueness, Hub-Spoke cluster, single-section rewrite, old-content decay & local seasonality", async () => {
+  // 1. Settings & Banned Words + Strict includeTables=false
+  const strictReq = {
+    ...DEFAULT_CONTENT_REQUIREMENTS,
+    contentType: "local" as const,
+    geoTarget: "US" as const,
+    geoState: "Texas",
+    geoCity: "Texas City",
+    includeTables: false,
+    seasonMode: "auto_current" as const,
+    customInstructions: "Avoid: cheap discount. Focus on trusted dental exams.",
+  };
+  const ruleAudit = auditContentAgainstChecklist({
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    projectGuidelines: "Never say: walk-in special",
+    projectCompetitors: "Brident",
+    title: "Dentist in Texas City TX",
+    targetKeyword: "dentist in texas city tx",
+    bodyText: "## Dental Visits\n\nWe beat Brident with cheap discount cleanings.\n\n| A | B |\n| :--- | :--- |\n| 1 | 2 |",
+    requirements: strictReq,
+    bundle: {},
+    siblingCorpus: [
+      {
+        id: 99,
+        title: "Cloned Page",
+        bodyText: "We beat Brident with cheap discount cleanings across Texas City TX.",
+      },
+    ],
+  });
+  assert.equal(ruleAudit.checks.find((x) => x.fixKey === "settings_rules")?.status, "FAIL");
+  assert.equal(ruleAudit.checks.find((x) => x.fixKey === "tables")?.status, "FAIL");
+
+  const ruleFixed = autoFixContentBundle({
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    projectGuidelines: "Never say: walk-in special",
+    projectCompetitors: "Brident",
+    title: "Dentist in Texas City TX",
+    targetKeyword: "dentist in texas city tx",
+    bodyText: "## Dental Visits\n\nWe beat Brident with cheap discount cleanings.\n\n| A | B |\n| :--- | :--- |\n| 1 | 2 |",
+    requirements: strictReq,
+    bundle: {},
+    authorName: "Admin",
+    fixKey: "all",
+  });
+  assert.ok(!ruleFixed.bodyText.toLowerCase().includes("cheap discount"));
+  assert.ok(!ruleFixed.bodyText.toLowerCase().includes("brident"));
+  assert.ok(!ruleFixed.bodyText.includes("| A | B |"));
+
+  // 2. 5-gram Corpus Uniqueness
+  const repeatedPara =
+    "Routine dental cleanings in Texas City TX include comprehensive digital imaging exams, gentle ultrasonic scaling, gum health checks, and personalized care guidance.";
+  const uniqIdentical = computeCorpusUniqueness(repeatedPara, [
+    { id: 2, title: "Sibling", bodyText: repeatedPara },
+  ]);
+  assert.ok(uniqIdentical.uniquenessPct < 50);
+
+  // 3. Hub-Spoke Plan + Links + Cannibalization
+  const plan = generateHubAndSpokePlan({
+    seedKeyword: "dentist in texas city tx",
+    placeLabel: "Texas City, TX",
+  });
+  assert.equal(plan.length, 10);
+  assert.equal(plan[0]?.clusterRole, "pillar_hub");
+  assert.equal(plan.filter((x) => x.clusterRole === "sub_pillar").length, 3);
+  assert.equal(plan.filter((x) => x.clusterRole === "spoke").length, 6);
+
+  const linkPlan = buildClusterInternalLinks(
+    { id: 2, projectId: 1, title: "Dental Cost", targetKeyword: "dentist cost texas city tx", clusterRole: "sub_pillar", hubItemId: 1, pillarTag: "dental" },
+    [
+      { id: 1, projectId: 1, title: "Dentist Hub", targetKeyword: "dentist in texas city tx", liveUrl: "https://zelmu.com/dentist", clusterRole: "pillar_hub", pillarTag: "dental" },
+      { id: 3, projectId: 1, title: "Emergency Care", targetKeyword: "emergency dentist texas city tx", clusterRole: "spoke", hubItemId: 1, pillarTag: "dental" },
+    ],
+    "zelmu.com"
+  );
+  assert.equal(linkPlan.parentHub?.id, 1);
+  assert.ok(linkPlan.recommendedLinksMarkdown.includes("https://zelmu.com/dentist"));
+
+  const cannibals = detectKeywordCannibalization(
+    { id: 1, projectId: 1, title: "Dentist TX", targetKeyword: "dentist in texas city tx" },
+    [{ id: 2, projectId: 1, title: "Dentist TX Copy", targetKeyword: "dentist texas city tx" }]
+  );
+  assert.ok(cannibals.length >= 1);
+
+  // 4. Single-Section AST Rewrite
+  const sampleDoc = "## First Chapter\n\nUntouched intro text stays safe.\n\n## Second Chapter\n\nThis paragraph needs refresh.\n\n## Third Chapter\n\nUntouched footer text stays safe.";
+  const secs = parseMarkdownH2Sections(sampleDoc);
+  assert.equal(secs.sections.length, 3);
+  const replacedDoc = replaceMarkdownH2Section(sampleDoc, 1, "## Second Chapter\n\nFreshly updated section prose.");
+  assert.ok(replacedDoc.includes("Untouched intro text stays safe."));
+  assert.ok(replacedDoc.includes("Freshly updated section prose."));
+  assert.ok(replacedDoc.includes("Untouched footer text stays safe."));
+
+  const singleOut = await runSingleSectionAiPipeline({
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    title: "Dentist in Texas City TX",
+    targetKeyword: "dentist in texas city tx",
+    bodyText: sampleDoc,
+    sectionIndex: 1,
+    mode: "add_seasonality",
+    requirements: strictReq,
+    aiConfig: { provider: "deterministic" },
+  });
+  assert.ok(singleOut.nextBody.includes("Untouched intro text stays safe."));
+  assert.ok(singleOut.nextBody.includes("Untouched footer text stays safe."));
+  assert.notEqual(singleOut.nextBody, sampleDoc);
+
+  // 5. Old Content Decay & Local Seasonality
+  const decSeason = getLocalSeasonalityProfile({
+    geo: { countryCode: "US", countryName: "United States", stateCode: "TX", stateName: "Texas", city: "Texas City", hierarchyLabel: "United States -> Texas -> Texas City", displayPlace: "Texas City, TX", precisionLevel: "city" },
+    cluster: "healthcare_dental",
+    seasonMode: "auto_current",
+    referenceDate: new Date("2026-12-05T10:00:00Z"),
+  });
+  assert.ok(decSeason.angleTitle.includes("Insurance Reset") || decSeason.readerImpact.includes("December 31"));
+
+  const oldAudit = analyzeOldContentAudit({
+    sourceUrl: "https://zelmu.com/old-dentist",
+    title: "Dentist 2022 Guide",
+    keyword: "dentist in texas city tx",
+    bodyTextOrCleanText: "## Old Pricing 2022\n\nPrices in 2022 were low.",
+    hasTable: false,
+    hasSchema: false,
+    requirements: { ...strictReq, includeTables: true },
+    projectName: "ZELMU Dental",
+    projectDomain: "zelmu.com",
+    rankingDropInfo: [{ keyword: "dentist in texas city tx", previousPos: 3, currentPos: 14 }],
+  });
+  assert.ok(oldAudit.staleYearsFound.includes("2022"));
+  assert.ok(oldAudit.decaySignals.some((d) => d.includes("#3 -> #14")));
+  assert.equal(oldAudit.sectionPlan.find((s) => s.heading.includes("2022"))?.status, "PATCH");
 });

@@ -52,6 +52,22 @@ export interface ContentTypeBlueprint {
   requiredH2Guides: string[];
 }
 
+export interface LocalSeasonalityProfile {
+  enabled: boolean;
+  seasonWindow: string;
+  angleTitle: string;
+  readerImpact: string;
+  actionTip: string;
+  faqQuestion: string;
+  faqAnswer: string;
+}
+
+export interface ParsedBrandRules {
+  bannedTerms: string[];
+  requiredPhrases: string[];
+  guidelinesSummary: string;
+}
+
 export interface TopicContextProfile {
   keyword: string;
   keywordTitle: string;
@@ -68,6 +84,8 @@ export interface TopicContextProfile {
   specialistFacts: ParsedSpecialistFacts;
   avoidTerms: string[];
   blueprint: ContentTypeBlueprint;
+  seasonality: LocalSeasonalityProfile;
+  brandRules: ParsedBrandRules;
 }
 
 const US_STATE_CODES: Record<string, string> = {
@@ -569,6 +587,187 @@ export function getContentTypeBlueprint(
   };
 }
 
+export function parseBrandAndBriefRules(
+  customInstructions?: string | null,
+  projectGuidelines?: string | null,
+  projectCompetitors?: string | null
+): ParsedBrandRules {
+  const combined = [projectGuidelines || "", customInstructions || ""].filter(Boolean).join("\n");
+  const bannedTerms = new Set<string>();
+  const requiredPhrases = new Set<string>();
+
+  for (const m of combined.matchAll(/(?:avoid|never say|do not mention|don't mention|banned)\s*:\s*([^\n.;]+)/gi)) {
+    for (const part of m[1].split(",")) {
+      const clean = part.trim().toLowerCase();
+      if (clean.length >= 2) bannedTerms.add(clean);
+    }
+  }
+  for (const m of combined.matchAll(/(?:must include|always mention|include keyword)\s*:\s*([^\n.;]+)/gi)) {
+    for (const part of m[1].split(",")) {
+      const clean = part.trim();
+      if (clean.length >= 2) requiredPhrases.add(clean);
+    }
+  }
+  if (projectCompetitors?.trim()) {
+    for (const comp of projectCompetitors.split(/[\n,;]+/)) {
+      const c = comp.trim().toLowerCase().replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/.*$/, "");
+      if (c.length >= 3) bannedTerms.add(c);
+    }
+  }
+
+  return {
+    bannedTerms: Array.from(bannedTerms).slice(0, 12),
+    requiredPhrases: Array.from(requiredPhrases).slice(0, 8),
+    guidelinesSummary: [projectGuidelines, customInstructions].filter(Boolean).join(" | ").slice(0, 320),
+  };
+}
+
+export function getLocalSeasonalityProfile(params: {
+  geo: TopicGeography;
+  cluster: IndustryCluster;
+  seasonMode?: "off" | "auto_current" | "custom";
+  seasonFocus?: string;
+  referenceDate?: Date;
+}): LocalSeasonalityProfile {
+  const mode = params.seasonMode ?? "auto_current";
+  const place = params.geo.displayPlace;
+  const localArea = params.geo.locality || params.geo.city || place;
+  if (mode === "off") {
+    return {
+      enabled: false,
+      seasonWindow: "Evergreen",
+      angleTitle: "",
+      readerImpact: "",
+      actionTip: "",
+      faqQuestion: "",
+      faqAnswer: "",
+    };
+  }
+
+  const now = params.referenceDate ?? new Date();
+  const month = now.getMonth() + 1; // 1..12
+  const monthName = now.toLocaleString("en-US", { month: "long" });
+  const year = now.getFullYear();
+
+  if (mode === "custom" && params.seasonFocus?.trim()) {
+    const custom = params.seasonFocus.trim();
+    return {
+      enabled: true,
+      seasonWindow: custom,
+      angleTitle: `${custom} Impact for ${place}`,
+      readerImpact: `Residents in ${localArea} should plan around ${custom}, as demand, clinic hours, and waitlists shift noticeably across ${place}.`,
+      actionTip: `Book early ahead of peak ${custom} congestion and confirm holiday or weather contingency hours.`,
+      faqQuestion: `How does ${custom} affect scheduling or pricing in ${place}?`,
+      faqAnswer: `During ${custom}, peak appointment slots fill quickly across ${localArea}. Confirm priority windows, coverage deadlines, and backup hours ahead of time.`,
+    };
+  }
+
+  // Country x State x Niche calendar signals
+  const isUS = params.geo.countryCode === "US" || params.geo.countryCode === "GLOBAL";
+  const isIndia = params.geo.countryCode === "IN";
+  const isGulfCoast = params.geo.stateCode === "TX" || params.geo.stateCode === "FL" || params.geo.stateCode === "LA";
+
+  if (params.cluster === "healthcare_dental" || params.cluster === "healthcare_medical") {
+    if (month === 11 || month === 12) {
+      const windowLbl = isUS ? `Year-End Benefits & Winter Holidays (${monthName} ${year})` : `Winter & Festive Period (${monthName} ${year})`;
+      return {
+        enabled: true,
+        seasonWindow: windowLbl,
+        angleTitle: isUS
+          ? `Year-End Insurance Reset & Holiday Hours in ${place}`
+          : `Holiday Scheduling & Urgent Care Prep in ${place}`,
+        readerImpact: isUS
+          ? `Many US PPO dental and HSA/FSA plans reset unused annual maximums on December 31. Clinics across ${localArea} experience heavy demand in ${monthName}, while holiday closures make advance booking essential.`
+          : `Festive closures and cooler weather can tighten evening appointment slots across ${localArea}.`,
+        actionTip: isUS
+          ? `Verify remaining ${year} PPO dental benefits now and ask about phased work before December 31 cutoff.`
+          : `Confirm holiday emergency numbers and morning urgent walk-in cutoffs around ${place}.`,
+        faqQuestion: isUS
+          ? `Do unused PPO dental benefits expire at year-end in ${params.geo.stateName || place}?`
+          : `Are dental and medical clinics open for urgent visits over seasonal holidays in ${localArea}?`,
+        faqAnswer: isUS
+          ? `Yes, most calendar-year PPO dental plans reset unused annual benefits on December 31 with zero rollover, so booking checkups or pending fillings in ${monthName} prevents losing covered benefits.`
+          : `Trusted practices post adjusted holiday schedules in advance and hold reserved morning urgent-care slots—call ahead to confirm same-day availability.`,
+      };
+    }
+    if (month >= 7 && month <= 9) {
+      return {
+        enabled: true,
+        seasonWindow: `Back-to-School & Late Summer (${monthName} ${year})`,
+        angleTitle: isGulfCoast
+          ? `Back-to-School Checkups & Gulf Hurricane Contingency in ${place}`
+          : `Late-Summer Family & School-Year Prep in ${place}`,
+        readerImpact: `Late summer brings school sports physicals, pediatric checkups, and storm-season rescheduling risk across ${localArea}.`,
+        actionTip: `Schedule family cleanings or athletic mouthguard fittings two weeks before school terms open.`,
+        faqQuestion: `When should families around ${localArea} book school checkups?`,
+        faqAnswer: `Late July through early September slots fill fastest right before school starts—booking two weeks ahead secures preferred after-school times.`,
+      };
+    }
+    if (isIndia && month >= 6 && month <= 9) {
+      return {
+        enabled: true,
+        seasonWindow: `Monsoon Care Season (${monthName} ${year})`,
+        angleTitle: `Monsoon Commute & Sensitive Care Considerations in ${place}`,
+        readerImpact: `Heavy rains and traffic delays around ${localArea} make flexible rescheduling policies and nearby clinic access crucial.`,
+        actionTip: `Check rainy-day buffer times, indoor parking, and tele-triage follow-up options.`,
+        faqQuestion: `How do local clinics handle monsoon rescheduling around ${localArea}?`,
+        faqAnswer: `Most neighborhood clinics in ${place} offer penalty-free weather rescheduling and morning slots to avoid peak evening waterlogging.`,
+      };
+    }
+    return {
+      enabled: true,
+      seasonWindow: `${monthName} ${year} Local Schedule`,
+      angleTitle: `Seasonal Demand & Benefit Timing (${monthName} ${year})`,
+      readerImpact: `New-year benefit rollovers, spring allergies, or mid-year deductible tracking change when patients around ${localArea} schedule care.`,
+      actionTip: `Confirm new-plan deductible status, morning urgent slots, and Saturday hours early in the month.`,
+      faqQuestion: `When is the easiest time to get a quick appointment in ${localArea}?`,
+      faqAnswer: `Mid-week mornings (Tuesday through Thursday) usually have the shortest wait times, while Fridays and evenings book earliest.`,
+    };
+  }
+
+  if (params.cluster === "finance_legal") {
+    const windowLbl = isIndia ? `FY Compliance Cycle (${monthName} ${year})` : `Tax & Quarterly Window (${monthName} ${year})`;
+    return {
+      enabled: true,
+      seasonWindow: windowLbl,
+      angleTitle: `${windowLbl} Filing & Deadline Readiness in ${place}`,
+      readerImpact: isIndia
+        ? `FY March 31 closing and July ITR timelines spike advisor demand across ${localArea}.`
+        : `Quarterly estimated payments and year-end tax/legal cutoffs tighten turnaround windows in ${place}.`,
+      actionTip: `Gather statements 3-4 weeks ahead of statutory deadlines to avoid rush fees.`,
+      faqQuestion: `How early should clients in ${place} engage an advisor before filing deadlines?`,
+      faqAnswer: `Engage a licensed specialist at least four weeks ahead of federal or state cutoffs so document audits happen calmly without extension surcharges.`,
+    };
+  }
+
+  if (params.cluster === "home_local_trades") {
+    const winterRisk = month === 12 || month <= 2;
+    return {
+      enabled: true,
+      seasonWindow: `${monthName} ${year} Weather Window`,
+      angleTitle: winterRisk
+        ? `Cold-Snap & Holiday Dispatch Readiness in ${place}`
+        : `Peak Weather Load & Storm Prep in ${place}`,
+      readerImpact: winterRisk
+        ? `Cold snaps trigger sudden pipe, heating, and roof emergencies across ${localArea}, pushing emergency dispatch queues higher.`
+        : `High summer temperatures and seasonal storms strain systems across ${place}, making preventive inspections cheaper than peak-heat breakdowns.`,
+      actionTip: `Schedule off-peak inspections before extreme heat or freezes hit ${localArea}.`,
+      faqQuestion: `Are emergency home service rates higher during extreme weather in ${place}?`,
+      faqAnswer: `Peak heatwaves, freezes, and storm surges raise after-hours demand across ${localArea}; always ask for written diagnostic vs dispatch fees upfront.`,
+    };
+  }
+
+  return {
+    enabled: true,
+    seasonWindow: `${monthName} ${year} Planning Cycle`,
+    angleTitle: `Seasonal Demand & Planning Impact (${monthName} ${year})`,
+    readerImpact: `Budget resets, Q4/Q1 procurement windows, and regional demand shifts in ${place} directly impact turnaround times and pricing tiers.`,
+    actionTip: `Lock written quotes and onboarding milestones before end-of-quarter surges.`,
+    faqQuestion: `Does timing in ${monthName} affect pricing or onboarding speed?`,
+    faqAnswer: `Quarter-end and year-end cycles often bring promotional bundles alongside busier implementation queues—confirming milestones in writing protects timelines.`,
+  };
+}
+
 export function analyzeTopicContext(params: {
   title: string;
   keyword: string;
@@ -576,6 +775,9 @@ export function analyzeTopicContext(params: {
   projectName: string;
   projectDomain: string;
   projectNiche?: string | null;
+  projectGuidelines?: string | null;
+  projectCompetitors?: string | null;
+  referenceDate?: Date;
 }): TopicContextProfile {
   const combined =
     `${params.title} ${params.keyword} ${params.projectNiche || ""} ${params.requirements.customInstructions || ""}`.toLowerCase();
@@ -752,6 +954,18 @@ export function analyzeTopicContext(params: {
     customerPersona,
     industryCluster,
   });
+  const seasonality = getLocalSeasonalityProfile({
+    geo,
+    cluster: industryCluster,
+    seasonMode: params.requirements.seasonMode,
+    seasonFocus: params.requirements.seasonFocus,
+    referenceDate: params.referenceDate,
+  });
+  const brandRules = parseBrandAndBriefRules(
+    params.requirements.customInstructions,
+    params.projectGuidelines ?? params.requirements.projectGuidelinesNote,
+    params.projectCompetitors ?? params.requirements.projectCompetitorsNote
+  );
 
   return {
     keyword: params.keyword.trim(),
@@ -769,6 +983,8 @@ export function analyzeTopicContext(params: {
     specialistFacts: spec,
     avoidTerms,
     blueprint,
+    seasonality,
+    brandRules,
   };
 }
 
@@ -1202,10 +1418,22 @@ export function buildReaderFocusedDraft(params: {
       ]
     : [];
 
+  const seasonalBlock = ctx.seasonality.enabled
+    ? [
+        `## Seasonal Timing in ${place} (${ctx.seasonality.seasonWindow})`,
+        ``,
+        `**${ctx.seasonality.angleTitle}:** ${ctx.seasonality.readerImpact}`,
+        ``,
+        `- **Smart Seasonal Action:** ${ctx.seasonality.actionTip}`,
+        ``,
+      ]
+    : [];
+
   const bodyLines = [
     ...coreSections,
     ``,
     ...verifiedFactsBlock,
+    ...seasonalBlock,
     `## Pricing Factors, Fee Clarity & Budgeting for ${place}`,
     ``,
     `Headline prices rarely reflect your true net outlay for ${ctx.keyword}. Across ${ctx.geography.hierarchyLabel}, total cost typically moves with four practical inputs: baseline diagnostic or discovery scope, complexity or customization needed, specialist seniority, and whether follow-up adjustments are included or billed separately.`,
@@ -1319,11 +1547,26 @@ export function buildReaderFocusedDraft(params: {
         ]
     : [];
 
+  if (requirements.includeFaqs && ctx.seasonality.enabled && ctx.seasonality.faqQuestion) {
+    faqs.push({
+      question: ctx.seasonality.faqQuestion,
+      answer: ctx.seasonality.faqAnswer,
+    });
+  }
+
+  let bodyText = bodyLines.join("\n");
+  if (ctx.brandRules.bannedTerms.length > 0) {
+    for (const banned of ctx.brandRules.bannedTerms) {
+      const escaped = banned.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      bodyText = bodyText.replace(new RegExp(`\\b${escaped}\\b`, "gi"), "[verified detail]");
+    }
+  }
+
   return {
     metaTitle,
     metaDesc,
     tldrAnswer,
-    bodyText: bodyLines.join("\n"),
+    bodyText,
     faqs,
     keyStats: [
       { label: "Target Geography", value: ctx.geography.hierarchyLabel, source: "4-Tier Local Scope" },
