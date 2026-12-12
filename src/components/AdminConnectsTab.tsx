@@ -5,19 +5,26 @@ import Link from "next/link";
 import {
   CheckCircle2,
   Cpu,
+  Database,
   ExternalLink,
-  Globe,
   KeyRound,
   Loader2,
   Mail,
-  MapPin,
   Plug,
   RefreshCw,
   Search,
-  Sparkles,
   Unplug,
+  Upload,
 } from "lucide-react";
 import type { FreeAiProvider } from "@/lib/content-llm";
+import {
+  AiProviderBadge,
+  GoogleBrandIcon,
+  GscBrandIcon,
+  IndexNowBrandIcon,
+  OsmBrandIcon,
+  PageSpeedBrandIcon,
+} from "./BrandIcons";
 
 interface ConnectsOverviewPayload {
   google: {
@@ -92,14 +99,12 @@ export function AdminConnectsTab({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  // Google form
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [indexNowKey, setIndexNowKey] = useState("");
   const jsonInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  // GSC live test + diagnostic tool
   const [gscSites, setGscSites] = useState<Array<{ siteUrl: string; permissionLevel: string }>>([]);
   const [gscRows, setGscRows] = useState<
     Array<{ query: string; page: string; clicks: number; impressions: number; position: number }>
@@ -108,7 +113,6 @@ export function AdminConnectsTab({
   const [testQuery, setTestQuery] = useState("Palmer Hwy, Texas City, TX");
   const [diagOutput, setDiagOutput] = useState<string | null>(null);
 
-  // Free AI form
   const [aiProvider, setAiProvider] = useState<FreeAiProvider>("auto");
   const [geminiKey, setGeminiKey] = useState("");
   const [groqKey, setGroqKey] = useState("");
@@ -160,7 +164,7 @@ export function AdminConnectsTab({
       setClientSecret("");
       setApiKey("");
       if (body.google) setIndexNowKey(body.google.indexNowKey || "");
-      onNotify(opts?.disconnect ? "Disconnected Google OAuth tokens" : "Saved Google & IndexNow credentials ✓");
+      onNotify(opts?.disconnect ? "Disconnected Google" : "Saved ✓");
       await loadOverview();
     } finally {
       setBusy(false);
@@ -179,11 +183,10 @@ export function AdminConnectsTab({
       };
       const cfg = parsed.web ?? parsed.installed;
       if (!cfg?.client_id || !cfg?.client_secret) {
-        onNotify("Invalid Google OAuth JSON (expected web.client_id & client_secret)", true);
+        onNotify("Invalid Google JSON", true);
         return;
       }
       setClientId(cfg.client_id);
-      setClientSecret(cfg.client_secret);
       setBusy(true);
       const res = await fetch("/api/integrations/google", {
         method: "PATCH",
@@ -194,14 +197,14 @@ export function AdminConnectsTab({
         }),
       });
       if (!res.ok) {
-        onNotify("Could not save imported OAuth JSON", true);
+        onNotify("Save failed", true);
         return;
       }
       setClientSecret("");
-      onNotify("Imported & encrypted GCP OAuth JSON ✓ — click Connect Google Account");
+      onNotify("Google JSON Imported ✓");
       await loadOverview();
     } catch {
-      onNotify("Failed to parse OAuth JSON file", true);
+      onNotify("Invalid JSON", true);
     } finally {
       setBusy(false);
     }
@@ -223,7 +226,7 @@ export function AdminConnectsTab({
           }),
         });
         if (!saveRes.ok) {
-          onNotify("Could not save Google credentials", true);
+          onNotify("Save failed", true);
           return;
         }
         setClientSecret("");
@@ -241,7 +244,7 @@ export function AdminConnectsTab({
       });
       const body = (await res.json()) as { authUrl?: string; error?: string };
       if (!res.ok || !body.authUrl) {
-        onNotify(body.error || "Save OAuth Client Secret first", true);
+        onNotify(body.error || "Add Client Secret first", true);
         return;
       }
       window.location.href = body.authUrl;
@@ -251,7 +254,15 @@ export function AdminConnectsTab({
   }
 
   async function runDiagnostic(
-    action: "gsc_sites" | "gsc_query" | "pagespeed" | "crux" | "kg_search" | "indexnow" | "domain_intel" | "osm_enrich",
+    action:
+      | "gsc_sites"
+      | "gsc_query"
+      | "pagespeed"
+      | "crux"
+      | "kg_search"
+      | "indexnow"
+      | "domain_intel"
+      | "osm_enrich",
     extra?: { siteUrl?: string }
   ) {
     if (busy) return;
@@ -271,20 +282,20 @@ export function AdminConnectsTab({
       });
       const body = (await res.json()) as Record<string, unknown>;
       if (!res.ok) {
-        onNotify(String(body.error || "API call failed"), true);
+        onNotify(String(body.error || "Test failed"), true);
         return;
       }
       if (action === "gsc_sites") {
         const list = (body.sites as typeof gscSites) ?? [];
         setGscSites(list);
-        onNotify(`Loaded ${list.length} Google Search Console property(s) ✓`);
+        onNotify(`${list.length} GSC Site(s) ✓`);
       } else if (action === "gsc_query") {
         const rows = (body.rows as typeof gscRows) ?? [];
         setGscRows(rows);
-        onNotify(`Loaded ${rows.length} GSC query rows (28d) ✓`);
+        onNotify(`${rows.length} Queries ✓`);
       } else {
         setDiagOutput(JSON.stringify(body, null, 2));
-        onNotify(`Verified ${action} cleanly ✓`);
+        onNotify("OK ✓");
       }
     } finally {
       setBusy(false);
@@ -308,14 +319,14 @@ export function AdminConnectsTab({
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        onNotify("Failed saving free AI keys", true);
+        onNotify("Save failed", true);
         return;
       }
       setGeminiKey("");
       setGroqKey("");
       setOpenrouterKey("");
       setNvidiaKey("");
-      onNotify("Saved Free AI provider keys ✓");
+      onNotify("AI Keys Saved ✓");
       await loadOverview();
     } finally {
       setBusy(false);
@@ -324,72 +335,88 @@ export function AdminConnectsTab({
 
   if (loading && !data) {
     return (
-      <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white py-12 text-xs text-slate-500">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading connected accounts & mediums...
+      <div className="flex items-center justify-center rounded-xl border border-slate-200 bg-white py-10 text-xs text-slate-400">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading...
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      {/* Top Single-Location Summary Strip */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <div className="text-[11px] font-semibold text-slate-500">Google OAuth (GSC + GA4)</div>
-          <div className="mt-1 text-sm font-bold text-slate-900">
-            {data?.google.hasOAuthTokens
-              ? data.google.accountEmail || "Connected ✓"
-              : data?.google.hasClientSecret
-              ? "Ready to Authorize"
-              : "Add Client Secret"}
+    <div className="space-y-3">
+      {/* Compact Icon Status Tiles */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-50 border border-slate-100">
+            <GoogleBrandIcon className="h-4 w-4" />
           </div>
-          <div className="mt-0.5 text-[10px] text-slate-500">
-            Project: {data?.google.projectId} · 11 Free GCP APIs ON
-          </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <div className="text-[11px] font-semibold text-slate-500">Free AI Models</div>
-          <div className="mt-1 text-sm font-bold text-slate-900">
-            {data?.ai.snapshot.ollama.online
-              ? `Ollama Online (${data.ai.snapshot.ollama.installedModels.length})`
-              : "Cloud / Blueprint Pool"}
-          </div>
-          <div className="mt-0.5 text-[10px] text-slate-500">
-            Team keys: G:{data?.ai.teamKeyCounts.gemini ?? 0} · Q:{data?.ai.teamKeyCounts.groq ?? 0} · OR:{data?.ai.teamKeyCounts.openrouter ?? 0} · NV:{data?.ai.teamKeyCounts.nvidia_nim ?? 0}
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-slate-500">Google</div>
+            <div className="truncate text-xs font-bold text-slate-900">
+              {data?.google.hasOAuthTokens
+                ? data.google.accountEmail || "Connected ✓"
+                : data?.google.hasClientSecret
+                ? "Ready"
+                : "Needs Key"}
+            </div>
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <div className="text-[11px] font-semibold text-slate-500">Email Mediums</div>
-          <div className="mt-1 text-sm font-bold text-slate-900">
-            {data?.email.outreachMailboxes.length ?? 0} Outreach ·{" "}
-            {data?.email.systemSmtp.configured ? "SMTP ON" : "No Sys SMTP"}
+
+        <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 border border-violet-100">
+            <Cpu className="h-4 w-4 text-violet-600" />
           </div>
-          <div className="mt-0.5 text-[10px] text-slate-500">
-            Outreach IMAP/SMTP + System 2FA/Alert SMTP
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-slate-500">Free AI</div>
+            <div className="truncate text-xs font-bold text-slate-900">
+              {data?.ai.snapshot.ollama.online
+                ? `Ollama (${data.ai.snapshot.ollama.installedModels.length})`
+                : "Cloud Free"}
+            </div>
           </div>
         </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
-          <div className="text-[11px] font-semibold text-emerald-800">Built-In 0-Key APIs</div>
-          <div className="mt-1 text-sm font-bold text-emerald-950">5 Engines Active ✓</div>
-          <div className="mt-0.5 text-[10px] text-emerald-700">
-            OpenStreetMap · OpenAlex · Wikidata · RDAP/DNS · SERP
+
+        <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 border border-blue-100">
+            <Mail className="h-4 w-4 text-blue-600" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-slate-500">Emails</div>
+            <div className="truncate text-xs font-bold text-slate-900">
+              {data?.email.outreachMailboxes.length ?? 0} Accounts ·{" "}
+              {data?.email.systemSmtp.configured ? "SMTP ✓" : "No SMTP"}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white border border-emerald-100">
+            <OsmBrandIcon className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-emerald-800">0-Key APIs</div>
+            <div className="truncate text-xs font-bold text-emerald-950">
+              OSM · RDAP · SERP ✓
+            </div>
           </div>
         </div>
       </div>
 
-      {/* SECTION 1: Google Search Console, GA4, PageSpeed, CrUX, Indexing & IndexNow */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      {/* SECTION 1: Google OAuth + Search Console + PageSpeed + IndexNow */}
+      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-          <div>
-            <h2 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Plug className="h-4 w-4 text-indigo-600" />
-              Google Account, Search Console, PageSpeed &amp; IndexNow
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              Connect GCP project <code>{data?.google.projectId}</code> once here — powers `/content`, `/rankings`, `/manage`, and `/overview` across the whole team.
-            </p>
+          <div className="flex items-center gap-2">
+            <GoogleBrandIcon className="h-4 w-4" />
+            <span className="text-xs font-bold text-slate-900">Google &amp; IndexNow</span>
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+              {data?.google.projectId}
+            </span>
+            {data?.google.envProvisioned && (
+              <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                .env ✓
+              </span>
+            )}
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <input
               ref={jsonInputRef}
               type="file"
@@ -400,114 +427,106 @@ export function AdminConnectsTab({
             <button
               type="button"
               onClick={() => jsonInputRef.current?.click()}
-              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+              title="Upload client_secret.json downloaded from Google Cloud Console"
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
             >
-              Import GCP client_secret.json
+              <Upload className="h-3 w-3" /> Import JSON
             </button>
-            <a
-              href="https://console.cloud.google.com/auth/clients?project=bms-seo-portal-gsc"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-slate-100"
-            >
-              OAuth Clients <ExternalLink className="h-3 w-3" />
-            </a>
             <a
               href="https://console.cloud.google.com/apis/credentials?project=bms-seo-portal-gsc"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-slate-100"
+              className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Show API Key <ExternalLink className="h-3 w-3" />
+              GCP Console <ExternalLink className="h-2.5 w-2.5" />
             </a>
             <button
               type="button"
               onClick={() => void loadOverview()}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+              aria-label="Refresh"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
             >
-              <RefreshCw className="h-3 w-3" /> Refresh
+              <RefreshCw className="h-3 w-3" />
             </button>
           </div>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-          <strong>New Admin Onboarding:</strong> OpenStreetMap, OpenAlex, Wikidata, RDAP, DNS, Wayback, Bing SERP, IndexNow &amp; local Ollama need <strong>zero keys</strong>. Google OAuth is stored once per workspace (or pre-filled via server <code>.env</code> <code>GOOGLE_OAUTH_CLIENT_ID</code> / <code>GOOGLE_OAUTH_CLIENT_SECRET</code> / <code>GOOGLE_FREE_API_KEY</code>) — {data?.google.envProvisioned ? "Server .env credentials active ✓" : "use Import GCP client_secret.json once so all team admins share it cleanly."}
-        </div>
-
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-4 text-xs">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 text-xs">
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              OAuth Web Client ID
-            </label>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Client ID</label>
             <input
               value={clientId}
               onChange={(e) => setClientId(e.target.value)}
-              className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px]"
+              className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px]"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              OAuth Client Secret {data?.google.hasClientSecret && <CheckCircle2 className="inline h-3.5 w-3.5 text-emerald-600" />}
+            <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+              <span>Client Secret</span>
+              {data?.google.hasClientSecret && <CheckCircle2 className="h-3 w-3 text-emerald-600" />}
             </label>
             <input
               type="password"
               value={clientSecret}
               onChange={(e) => setClientSecret(e.target.value)}
-              placeholder={data?.google.hasClientSecret ? "Saved (leave blank to keep)" : "Paste GOCSPX-..."}
+              placeholder={data?.google.hasClientSecret ? "Saved ✓" : "Paste secret..."}
               className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-              Google Free API Key {data?.google.hasApiKey && <CheckCircle2 className="inline h-3.5 w-3.5 text-emerald-600" />}
+            <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+              <span>API Key</span>
+              {data?.google.hasApiKey && <CheckCircle2 className="h-3 w-3 text-emerald-600" />}
             </label>
             <input
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder={data?.google.hasApiKey ? "Saved (leave blank to keep)" : "Paste BMS Free SEO Key"}
+              placeholder={data?.google.hasApiKey ? "Saved ✓" : "Paste key..."}
               className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
             />
           </div>
           <div>
             <div className="mb-1 flex items-center justify-between text-[11px]">
-              <label className="font-semibold text-slate-700">IndexNow Key</label>
+              <span className="inline-flex items-center gap-1 font-semibold text-slate-600">
+                <IndexNowBrandIcon className="h-3 w-3" /> IndexNow
+              </span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void saveGoogleCreds({ generateIndexNow: true })}
                 className="font-semibold text-violet-700 hover:underline"
               >
-                + Generate
+                New Key
               </button>
             </div>
             <input
               value={indexNowKey}
               onChange={(e) => setIndexNowKey(e.target.value)}
-              placeholder="Auto-generate or paste hex key"
-              className="h-8 w-full rounded-lg border border-slate-200 px-2.5 font-mono text-[11px]"
+              placeholder="Generate or paste..."
+              className="h-8 w-full rounded-lg border border-slate-200 px-2 font-mono text-[11px]"
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={busy}
               onClick={() => void saveGoogleCreds()}
-              className="h-8 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="h-8 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
-              Save Google &amp; IndexNow Settings
+              Save
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => void startGoogleOAuth()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
-              <Globe className="h-3.5 w-3.5" />
-              {data?.google.hasOAuthTokens ? "Reconnect Google Account" : "Connect Google Account (GSC & GA4)"}
+              <GoogleBrandIcon className="h-3.5 w-3.5" />
+              {data?.google.hasOAuthTokens ? "Reconnect" : "Connect Google"}
             </button>
             {data?.google.hasOAuthTokens && (
               <>
@@ -515,45 +534,47 @@ export function AdminConnectsTab({
                   type="button"
                   disabled={busy}
                   onClick={() => void runDiagnostic("gsc_sites")}
-                  className="h-8 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                 >
-                  Load GSC Sites
+                  <GscBrandIcon className="h-3.5 w-3.5" />
+                  GSC Sites
                 </button>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void saveGoogleCreds({ disconnect: true })}
+                  aria-label="Disconnect Google"
                   className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                 >
-                  <Unplug className="h-3.5 w-3.5" /> Disconnect
+                  <Unplug className="h-3.5 w-3.5" />
                 </button>
               </>
             )}
           </div>
           {data?.google.accountEmail && (
-            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
-              Authorized as {data.google.accountEmail}
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+              <CheckCircle2 className="h-3 w-3" /> {data.google.accountEmail}
             </span>
           )}
         </div>
 
         {gscSites.length > 0 && (
-          <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs">
-            <div className="font-bold text-slate-800">Verified Search Console Properties ({gscSites.length})</div>
+          <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs">
             <div className="flex flex-wrap gap-1.5">
               {gscSites.map((s) => (
                 <button
                   key={s.siteUrl}
                   type="button"
                   onClick={() => void runDiagnostic("gsc_query", { siteUrl: s.siteUrl })}
-                  className="rounded-md border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-50"
+                  className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-50"
                 >
-                  {s.siteUrl} ({s.permissionLevel}) → Query 28d
+                  <GscBrandIcon className="h-3 w-3" />
+                  {s.siteUrl}
                 </button>
               ))}
             </div>
             {gscRows.length > 0 && (
-              <div className="max-h-40 overflow-y-auto rounded border border-slate-200 bg-white p-2 text-[11px]">
+              <div className="max-h-36 overflow-y-auto rounded border border-slate-200 bg-white p-2 text-[11px]">
                 <table className="w-full text-left">
                   <thead>
                     <tr className="border-b border-slate-100 text-slate-500">
@@ -564,7 +585,7 @@ export function AdminConnectsTab({
                     </tr>
                   </thead>
                   <tbody>
-                    {gscRows.slice(0, 12).map((r, i) => (
+                    {gscRows.slice(0, 10).map((r, i) => (
                       <tr key={i} className="border-b border-slate-50">
                         <td className="py-1 font-medium text-slate-800">{r.query}</td>
                         <td className="py-1 tabular-nums">{r.clicks}</td>
@@ -579,23 +600,20 @@ export function AdminConnectsTab({
           </div>
         )}
 
-        {/* Quick Live Test Bar for All 0-Cost APIs */}
+        {/* Quick Icon Test Strip */}
         <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
-          <div className="text-[11px] font-bold text-slate-800">
-            Live Free API &amp; OpenStreetMap Tester
-          </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               value={testInput}
               onChange={(e) => setTestInput(e.target.value)}
-              placeholder="Target URL or domain (e.g. https://zelmu.com)"
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+              placeholder="URL / Domain (e.g. https://zelmu.com)"
+              className="h-7.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
             />
             <input
               value={testQuery}
               onChange={(e) => setTestQuery(e.target.value)}
-              placeholder="Location / Entity query (e.g. Palmer Hwy, Texas City, TX)"
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+              placeholder="Place / Brand (e.g. Palmer Hwy, Texas City, TX)"
+              className="h-7.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
             />
           </div>
           <div className="flex flex-wrap gap-1.5 text-[11px]">
@@ -605,15 +623,15 @@ export function AdminConnectsTab({
               onClick={() => void runDiagnostic("osm_enrich")}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-white px-2.5 font-semibold text-emerald-800 hover:bg-emerald-50"
             >
-              <MapPin className="h-3 w-3" /> Test OpenStreetMap Local
+              <OsmBrandIcon className="h-3.5 w-3.5" /> OpenStreetMap
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => void runDiagnostic("pagespeed")}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-white px-2.5 font-semibold text-indigo-800 hover:bg-indigo-50"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-sky-200 bg-white px-2.5 font-semibold text-sky-800 hover:bg-sky-50"
             >
-              <Sparkles className="h-3 w-3" /> Test PageSpeed
+              <PageSpeedBrandIcon className="h-3.5 w-3.5" /> PageSpeed
             </button>
             <button
               type="button"
@@ -621,7 +639,7 @@ export function AdminConnectsTab({
               onClick={() => void runDiagnostic("crux")}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-white px-2.5 font-semibold text-indigo-800 hover:bg-indigo-50"
             >
-              Test CrUX 28d
+              <GscBrandIcon className="h-3.5 w-3.5" /> CrUX
             </button>
             <button
               type="button"
@@ -629,7 +647,7 @@ export function AdminConnectsTab({
               onClick={() => void runDiagnostic("kg_search")}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 font-semibold text-slate-700 hover:bg-slate-100"
             >
-              <Search className="h-3 w-3" /> Test Knowledge Graph
+              <Search className="h-3 w-3" /> Knowledge Graph
             </button>
             <button
               type="button"
@@ -637,7 +655,7 @@ export function AdminConnectsTab({
               onClick={() => void runDiagnostic("domain_intel")}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 font-semibold text-slate-700 hover:bg-slate-100"
             >
-              Test RDAP + DNS + Wayback
+              <Database className="h-3 w-3" /> RDAP / DNS
             </button>
             <button
               type="button"
@@ -645,47 +663,45 @@ export function AdminConnectsTab({
               onClick={() => void runDiagnostic("indexnow")}
               className="inline-flex h-7 items-center gap-1 rounded-md border border-violet-200 bg-white px-2.5 font-semibold text-violet-800 hover:bg-violet-50"
             >
-              Ping IndexNow
+              <IndexNowBrandIcon className="h-3.5 w-3.5" /> IndexNow
             </button>
           </div>
           {diagOutput && (
-            <pre className="max-h-44 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-emerald-300">
+            <pre className="max-h-40 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-emerald-300">
               {diagOutput}
             </pre>
           )}
         </div>
       </section>
 
-      {/* SECTION 2: Free AI Models & Workspace Keys */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      {/* SECTION 2: Free AI Models */}
+      <section className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-          <div>
-            <h2 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Cpu className="h-4 w-4 text-violet-600" />
-              Free AI Writing Engines &amp; Per-Admin Keys
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              Zero paid LLM billing. Uses local Ollama + Google Gemini, Groq, OpenRouter (`:free`), and NVIDIA NIM free tiers.
-            </p>
+          <div className="flex items-center gap-2">
+            <Plug className="h-4 w-4 text-violet-600" />
+            <span className="text-xs font-bold text-slate-900">Free AI Models</span>
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+              <AiProviderBadge id="ollama" />
+              {data?.ai.snapshot.ollama.online
+                ? `${data.ai.snapshot.ollama.installedModels.length} local`
+                : "Offline"}
+            </span>
           </div>
-          <Link
-            href="/content"
-            className="text-[11px] font-semibold text-violet-700 hover:underline"
-          >
-            Open Content Studio →
+          <Link href="/content" className="text-[11px] font-semibold text-violet-700 hover:underline">
+            Content Studio →
           </Link>
         </div>
 
-        <form onSubmit={saveAiKeys} className="space-y-2.5 text-xs">
+        <form onSubmit={saveAiKeys} className="space-y-2 text-xs">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-700">Preferred Engine</label>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">Default Engine</label>
               <select
                 value={aiProvider}
                 onChange={(e) => setAiProvider(e.target.value as FreeAiProvider)}
                 className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs"
               >
-                <option value="auto">Auto (Best Free)</option>
+                <option value="auto">Auto</option>
                 {data?.ai.catalog.map((c) => (
                   <option key={c.id} value={c.id}>{c.label}</option>
                 ))}
@@ -693,107 +709,99 @@ export function AdminConnectsTab({
             </div>
             {(
               [
-                { label: "Gemini Free", has: data?.ai.myConfig.hasGeminiKey, env: data?.ai.snapshot.serverEnvConfigured.gemini, val: geminiKey, set: setGeminiKey },
-                { label: "Groq Free", has: data?.ai.myConfig.hasGroqKey, env: data?.ai.snapshot.serverEnvConfigured.groq, val: groqKey, set: setGroqKey },
-                { label: "OpenRouter :free", has: data?.ai.myConfig.hasOpenrouterKey, env: data?.ai.snapshot.serverEnvConfigured.openrouter, val: openrouterKey, set: setOpenrouterKey },
-                { label: "NVIDIA NIM Free", has: data?.ai.myConfig.hasNvidiaKey, env: data?.ai.snapshot.serverEnvConfigured.nvidia_nim, val: nvidiaKey, set: setNvidiaKey },
+                { id: "gemini", label: "Gemini", has: data?.ai.myConfig.hasGeminiKey, env: data?.ai.snapshot.serverEnvConfigured.gemini, val: geminiKey, set: setGeminiKey },
+                { id: "groq", label: "Groq", has: data?.ai.myConfig.hasGroqKey, env: data?.ai.snapshot.serverEnvConfigured.groq, val: groqKey, set: setGroqKey },
+                { id: "openrouter", label: "OpenRouter", has: data?.ai.myConfig.hasOpenrouterKey, env: data?.ai.snapshot.serverEnvConfigured.openrouter, val: openrouterKey, set: setOpenrouterKey },
+                { id: "nvidia_nim", label: "NVIDIA", has: data?.ai.myConfig.hasNvidiaKey, env: data?.ai.snapshot.serverEnvConfigured.nvidia_nim, val: nvidiaKey, set: setNvidiaKey },
               ] as const
             ).map((k) => (
-              <div key={k.label}>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  {k.label} {(k.has || k.env) && <CheckCircle2 className="inline h-3 w-3 text-emerald-600" />}
+              <div key={k.id}>
+                <label className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                  <AiProviderBadge id={k.id} />
+                  <span>{k.label}</span>
+                  {(k.has || k.env) && <CheckCircle2 className="h-3 w-3 text-emerald-600" />}
                 </label>
                 <input
                   type="password"
                   value={k.val}
                   onChange={(e) => k.set(e.target.value)}
-                  placeholder={k.has ? "Saved ✓" : k.env ? "Env Set ✓" : "Paste free key"}
+                  placeholder={k.has || k.env ? "Saved ✓" : "Key..."}
                   className="h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs"
                 />
               </div>
             ))}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500">
-              {data?.ai.snapshot.ollama.online
-                ? `Local Ollama models ready: ${data.ai.snapshot.ollama.installedModels.join(", ")}`
-                : "Local Ollama offline — cloud free keys handle 50+ concurrent writers cleanly."}
-            </span>
+          <div className="flex justify-end">
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800"
+              className="inline-flex h-7.5 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800"
             >
-              <KeyRound className="h-3.5 w-3.5" /> Save AI Keys
+              <KeyRound className="h-3 w-3" /> Save AI Keys
             </button>
           </div>
         </form>
       </section>
 
-      {/* SECTION 3: Email Mediums (Outreach Mailboxes & System SMTP) */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      {/* SECTION 3: Email Mediums */}
+      <section className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-          <div>
-            <h2 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Mail className="h-4 w-4 text-blue-600" />
-              Email Accounts &amp; Notification Mediums
-            </h2>
-            <p className="text-[11px] text-slate-500">
-              Monitor every connected Outreach mailbox (Gmail/Zoho/Outlook/Custom SMTP/IMAP) and System 2FA Alert SMTP from one view.
-            </p>
+          <div className="flex items-center gap-2">
+            <Mail className="h-4 w-4 text-blue-600" />
+            <span className="text-xs font-bold text-slate-900">Email Accounts</span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                data?.email.systemSmtp.configured
+                  ? "bg-emerald-50 text-emerald-700"
+                  : "bg-slate-100 text-slate-600"
+              }`}
+            >
+              {data?.email.systemSmtp.configured ? `SMTP: ${data.email.systemSmtp.host}` : "No SMTP"}
+            </span>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={onOpenSecuritySmtp}
-              className="h-7.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+              className="h-7 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Configure System SMTP →
+              System SMTP
             </button>
             <Link
               href="/outreach"
-              className="inline-flex h-7.5 items-center rounded-lg bg-blue-600 px-3 text-[11px] font-semibold text-white hover:bg-blue-700"
+              className="inline-flex h-7 items-center rounded-lg bg-blue-600 px-3 text-[11px] font-semibold text-white hover:bg-blue-700"
             >
-              Manage Outreach Mailboxes →
+              Outreach Mailboxes →
             </Link>
           </div>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-          <strong>System 2FA / Report Dispatch SMTP:</strong>{" "}
-          {data?.email.systemSmtp.configured
-            ? `Configured (${data.email.systemSmtp.host}:${data.email.systemSmtp.port} as ${data.email.systemSmtp.user})`
-            : "Not configured yet — click Configure System SMTP to add host/user/app-password."}
-        </div>
-
         {(data?.email.outreachMailboxes.length ?? 0) === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
-            No Outreach email accounts connected yet. Open Outreach to add Gmail, Zoho, Workspace, or Custom SMTP/IMAP accounts.
+          <div className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-xs text-slate-400">
+            No mailboxes connected yet
           </div>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-[11px] text-slate-500">
                 <tr>
-                  <th className="px-3 py-2">Label</th>
-                  <th className="px-3 py-2">Email Account</th>
-                  <th className="px-3 py-2">Provider</th>
-                  <th className="px-3 py-2">Owner</th>
-                  <th className="px-3 py-2">Sent Today</th>
-                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-1.5">Label</th>
+                  <th className="px-3 py-1.5">Email</th>
+                  <th className="px-3 py-1.5">Provider</th>
+                  <th className="px-3 py-1.5">Quota</th>
+                  <th className="px-3 py-1.5">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {data?.email.outreachMailboxes.map((mb) => (
                   <tr key={mb.id}>
-                    <td className="px-3 py-2 font-semibold text-slate-800">{mb.label}</td>
-                    <td className="px-3 py-2 text-slate-700">{mb.email}</td>
-                    <td className="px-3 py-2 uppercase text-slate-500">{mb.provider}</td>
-                    <td className="px-3 py-2 text-slate-600">{mb.ownerName || "-"}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {mb.sentToday} / {mb.dailyLimit}
+                    <td className="px-3 py-1.5 font-semibold text-slate-800">{mb.label}</td>
+                    <td className="px-3 py-1.5 text-slate-700">{mb.email}</td>
+                    <td className="px-3 py-1.5 uppercase text-slate-500">{mb.provider}</td>
+                    <td className="px-3 py-1.5 tabular-nums">
+                      {mb.sentToday}/{mb.dailyLimit}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3 py-1.5">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                           mb.status === "connected"

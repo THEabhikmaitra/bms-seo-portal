@@ -3,14 +3,19 @@
 import React from "react";
 import {
   AlertTriangle,
+  Bot,
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
   Globe,
+  MessageSquareQuote,
+  Search,
   ShieldCheck,
+  Sparkles,
   Wand2,
   XCircle,
 } from "lucide-react";
+import { GoogleBrandIcon } from "./BrandIcons";
 import {
   MANUAL_CONTENT_CHECKLIST,
   type ContentAuditReport,
@@ -160,30 +165,33 @@ export function ContentChecklistPanel({
         ))}
       </div>
 
-      {/* Multi-Engine Serving Matrix: One Article -> SEO + AEO + GEO + AAO + SERP */}
+      {/* Multi-Engine Serving Matrix */}
       {audit.engineScores && (
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-2 sm:grid-cols-5">
           {(
             [
-              ["SEO (Google Rank)", audit.engineScores.seo],
-              ["AEO (Answer / Voice)", audit.engineScores.aeo],
-              ["GEO (AI Citations)", audit.engineScores.geo],
-              ["AAO (AI Agent Action)", audit.engineScores.aao],
-              ["SERP Competitor Beat", audit.engineScores.serpMatch],
+              { lbl: "Google SEO", hint: "Google Search Rank", val: audit.engineScores.seo, icon: <GoogleBrandIcon className="h-3 w-3 shrink-0" /> },
+              { lbl: "Answers", hint: "AEO Answer & Voice", val: audit.engineScores.aeo, icon: <MessageSquareQuote className="h-3 w-3 shrink-0 text-sky-600" /> },
+              { lbl: "AI Cite", hint: "GEO AI Citations", val: audit.engineScores.geo, icon: <Sparkles className="h-3 w-3 shrink-0 text-violet-600" /> },
+              { lbl: "AI Action", hint: "AAO Agent Ready", val: audit.engineScores.aao, icon: <Bot className="h-3 w-3 shrink-0 text-emerald-600" /> },
+              { lbl: "SERP Beat", hint: "Competitor Match", val: audit.engineScores.serpMatch, icon: <Search className="h-3 w-3 shrink-0 text-indigo-600" /> },
             ] as const
-          ).map(([lbl, val]) => (
-            <div key={lbl} className="rounded-lg border border-white/80 bg-white px-2.5 py-1.5">
-              <div className="truncate text-[10px] font-semibold text-slate-500">{lbl}</div>
+          ).map((item) => (
+            <div key={item.lbl} title={item.hint} className="rounded-lg border border-white/80 bg-white px-2.5 py-1.5">
+              <div className="flex items-center gap-1 truncate text-[10px] font-semibold text-slate-600">
+                {item.icon}
+                <span>{item.lbl}</span>
+              </div>
               <div
                 className={`mt-0.5 text-sm font-black tabular-nums ${
-                  val >= 80
+                  item.val >= 80
                     ? "text-emerald-700"
-                    : val >= 55
+                    : item.val >= 55
                     ? "text-amber-700"
                     : "text-rose-700"
                 }`}
               >
-                {val}%
+                {item.val}%
               </div>
             </div>
           ))}
@@ -196,7 +204,7 @@ export function ContentChecklistPanel({
           <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-800">
             <span className="inline-flex items-center gap-1.5">
               <ClipboardCheck className="h-3.5 w-3.5 text-violet-600" />
-              Article Health Checks ({audit.checks.filter((c) => c.status === "PASS").length}/{audit.checks.length})
+              Checks ({audit.checks.filter((c) => c.status === "PASS").length}/{audit.checks.length})
             </span>
           </div>
           <div className="max-h-80 space-y-1.5 overflow-y-auto pr-1">

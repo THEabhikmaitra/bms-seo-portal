@@ -13,6 +13,7 @@ import {
   Printer,
   ShieldCheck,
 } from "lucide-react";
+import { GscBrandIcon } from "./BrandIcons";
 import {
   getHttpStatusBadge,
   getPillClass,
@@ -288,18 +289,21 @@ export function PublicReportView({
         {/* Search & GSC Performance Banner */}
         {data.gscSummary && data.gscSummary.trackedKeywords > 0 && (
           <section className="flex flex-wrap items-center gap-4 rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-2.5 text-xs text-indigo-950 shadow-2xs">
-            <span className="font-bold">Search &amp; Rankings Summary:</span>
+            <span className="inline-flex items-center gap-1.5 font-bold">
+              <GscBrandIcon className="h-4 w-4 shrink-0" />
+              Search
+            </span>
             <span className="tabular-nums">
-              <strong>{data.gscSummary.top10Count}</strong> / {data.gscSummary.trackedKeywords} Keywords Top 10
+              <strong>{data.gscSummary.top10Count}</strong>/{data.gscSummary.trackedKeywords} Top 10
             </span>
             {data.gscSummary.totalClicks > 0 && (
               <span className="tabular-nums">
-                <strong>{data.gscSummary.totalClicks.toLocaleString()}</strong> GSC Clicks (28d)
+                <strong>{data.gscSummary.totalClicks.toLocaleString()}</strong> Clicks
               </span>
             )}
             {data.gscSummary.totalImpressions > 0 && (
               <span className="tabular-nums">
-                <strong>{data.gscSummary.totalImpressions.toLocaleString()}</strong> Impressions (28d)
+                <strong>{data.gscSummary.totalImpressions.toLocaleString()}</strong> Views
               </span>
             )}
           </section>

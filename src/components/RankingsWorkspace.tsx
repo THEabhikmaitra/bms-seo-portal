@@ -41,6 +41,7 @@ import type {
   RankingProjectRow,
   RankingSlotRow,
 } from "@/lib/rankings-data";
+import { GoogleBrandIcon } from "./BrandIcons";
 import { ModuleHeader } from "./ModuleHeader";
 
 type ChannelTab = "all" | RankingChannelId;
@@ -1665,11 +1666,15 @@ export function RankingsWorkspace({
                   type="button"
                   disabled={syncingGsc || !activeAddPid}
                   onClick={() => void syncFromGsc()}
-                  title="Sync real 28d queries, clicks, impressions & Google positions from connected Search Console"
+                  title="Sync 28d Google Search Console queries & ranks"
                   className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
                 >
-                  <RefreshCw className={`h-3 w-3 ${syncingGsc ? "animate-spin" : ""}`} aria-hidden="true" />
-                  {syncingGsc ? "Syncing..." : "Sync GSC (28d)"}
+                  {syncingGsc ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <GoogleBrandIcon className="h-3 w-3" />
+                  )}
+                  {syncingGsc ? "Syncing..." : "GSC Sync"}
                 </button>
 
                 {canExport && (
@@ -2220,11 +2225,15 @@ export function RankingsWorkspace({
                   type="button"
                   disabled={syncingGsc || !activeAddPid}
                   onClick={() => void syncFromGsc()}
-                  title="Sync real 28d queries, clicks, impressions & Google positions from connected Search Console"
+                  title="Sync 28d Google Search Console queries & ranks"
                   className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
                 >
-                  <RefreshCw className={`h-3 w-3 ${syncingGsc ? "animate-spin" : ""}`} aria-hidden="true" />
-                  {syncingGsc ? "Syncing..." : "Sync GSC (28d)"}
+                  {syncingGsc ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <GoogleBrandIcon className="h-3 w-3" />
+                  )}
+                  {syncingGsc ? "Syncing..." : "GSC Sync"}
                 </button>
 
                 {canExport && (

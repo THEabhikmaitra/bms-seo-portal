@@ -39,6 +39,7 @@ import {
 } from "@/lib/content-engine";
 import { ContentAiSettingsModal } from "./ContentAiSettingsModal";
 import { ContentChecklistPanel } from "./ContentChecklistPanel";
+import { IndexNowBrandIcon, OsmBrandIcon, PageSpeedBrandIcon } from "./BrandIcons";
 import { ModuleHeader } from "./ModuleHeader";
 
 export type ContentStage = "brief" | "writing" | "review" | "qa" | "published";
@@ -1336,7 +1337,7 @@ export function ContentWorkspace({
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          Minimum Words Needed
+                          Words
                         </label>
                         <input
                           type="number"
@@ -1356,59 +1357,57 @@ export function ContentWorkspace({
                     <div className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:grid-cols-3">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          State / Province
+                          State
                         </label>
                         <input
                           value={activeReqs.geoState ?? ""}
                           onChange={(e) => updateLocalReqs({ geoState: e.target.value })}
-                          placeholder="e.g. Texas, West Bengal, NSW"
+                          placeholder="e.g. Texas, West Bengal"
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          City / Town
+                          City
                         </label>
                         <input
                           value={activeReqs.geoCity ?? ""}
                           onChange={(e) => updateLocalReqs({ geoCity: e.target.value })}
-                          placeholder="e.g. Texas City, Kolkata, Austin"
+                          placeholder="e.g. Texas City, Kolkata"
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          Locality / Neighborhood / ZIP
+                          Locality / ZIP
                         </label>
                         <input
                           value={activeReqs.geoLocality ?? ""}
                           onChange={(e) => updateLocalReqs({ geoLocality: e.target.value })}
-                          placeholder="e.g. Palmer Hwy, Salt Lake Sector V, 77590"
+                          placeholder="e.g. Palmer Hwy, 77590"
                           className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                       </div>
                       <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2">
-                        <span className="text-[10px] text-slate-500">
+                        <span className="inline-flex items-center gap-1.5 text-[10px] text-slate-500">
+                          <OsmBrandIcon className="h-3.5 w-3.5 shrink-0" />
                           {activeBundle.osmData?.lat
-                            ? `OSM Coords: ${activeBundle.osmData.lat}, ${activeBundle.osmData.lon}${
+                            ? `${activeBundle.osmData.lat}, ${activeBundle.osmData.lon}${
                                 activeBundle.osmData.nearbyNeighborhoods.length
-                                  ? ` · Nearby: ${activeBundle.osmData.nearbyNeighborhoods.slice(0, 4).join(", ")}`
-                                  : ""
-                              }${
-                                activeBundle.osmData.majorRoads.length
-                                  ? ` · Roads: ${activeBundle.osmData.majorRoads.slice(0, 3).join(", ")}`
+                                  ? ` · ${activeBundle.osmData.nearbyNeighborhoods.slice(0, 3).join(", ")}`
                                   : ""
                               }`
-                            : "Auto-fetch City, State, Locality, ZIP, landmarks & highways from free OpenStreetMap."}
+                            : "OpenStreetMap"}
                         </span>
                         <button
                           type="button"
                           disabled={enrichingOsm}
                           onClick={() => void enrichLocationViaOsm()}
-                          className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                          title="Auto-fill City, State, ZIP & landmarks from OpenStreetMap"
+                          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
                         >
-                          {enrichingOsm && <Loader2 className="h-3 w-3 animate-spin" />}
-                          {enrichingOsm ? "Enriching OSM..." : "Enrich via OpenStreetMap (Free)"}
+                          {enrichingOsm ? <Loader2 className="h-3 w-3 animate-spin" /> : <OsmBrandIcon className="h-3 w-3" />}
+                          {enrichingOsm ? "Fetching..." : "Auto-Fill Map"}
                         </button>
                       </div>
                     </div>
@@ -1416,7 +1415,7 @@ export function ContentWorkspace({
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          Website Page URL to Promote Inside Article
+                          Target URL
                         </label>
                         <input
                           value={activeReqs.targetUrl}
@@ -1427,7 +1426,7 @@ export function ContentWorkspace({
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                          Google Doc Link (If writing externally)
+                          Google Doc
                         </label>
                         <input
                           value={active.docUrl ?? ""}
@@ -1464,41 +1463,41 @@ export function ContentWorkspace({
 
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                        Client Notes & Special Points to Cover
+                        Notes
                       </label>
                       <textarea
-                        rows={3}
+                        rows={2}
                         value={activeReqs.customInstructions}
                         onChange={(e) =>
                           updateLocalReqs({ customInstructions: e.target.value })
                         }
-                        placeholder="Doctor/lead name, years of experience, licensing #, unique offers, audience notes..."
+                        placeholder="Lead name, license #, experience, offers..."
                         className="w-full rounded-lg border border-slate-200 p-2.5 text-xs"
                       />
                     </div>
 
-                    {/* Verified Proof Slots (Anti-Hallucination + Local/AAO Schema) */}
+                    {/* Business Info */}
                     <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
                       <div className="text-[11px] font-bold text-slate-800">
-                        Verified Business / Clinic Facts (Zero Hallucination & AAO Schema)
+                        Business Info
                       </div>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <input
                           value={activeReqs.businessAddress ?? ""}
                           onChange={(e) => updateLocalReqs({ businessAddress: e.target.value })}
-                          placeholder="Street Address & Suite (e.g. 3448 Palmer Hwy, Ste B)"
+                          placeholder="Address"
                           className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                         <input
                           value={activeReqs.businessPhone ?? ""}
                           onChange={(e) => updateLocalReqs({ businessPhone: e.target.value })}
-                          placeholder="Phone Number (e.g. (409) 419-2222)"
+                          placeholder="Phone"
                           className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                         <input
                           value={activeReqs.businessHours ?? ""}
                           onChange={(e) => updateLocalReqs({ businessHours: e.target.value })}
-                          placeholder="Hours (e.g. Mon-Sat 8am-6pm, Same-day ER)"
+                          placeholder="Hours"
                           className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                       </div>
@@ -1506,47 +1505,43 @@ export function ContentWorkspace({
                         <input
                           value={activeReqs.priceRangeNote ?? ""}
                           onChange={(e) => updateLocalReqs({ priceRangeNote: e.target.value })}
-                          placeholder="Price / Fee Range (e.g. $89-$165 new-patient exam & X-ray)"
+                          placeholder="Price Range"
                           className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                         <input
                           value={activeReqs.acceptedPayments ?? ""}
                           onChange={(e) => updateLocalReqs({ acceptedPayments: e.target.value })}
-                          placeholder="Insurance / Payments (e.g. Delta Dental, MetLife, CareCredit, Cash)"
+                          placeholder="Payments / Insurance"
                           className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                         />
                       </div>
                     </div>
 
-                    {/* SERP Competitor Spy & Information-Gain Analyzer */}
+                    {/* Competitor Spy */}
                     <div className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <div className="text-[11px] font-bold text-indigo-950">
-                            Competitor SERP Spy & Gap Analyzer (SEO · AEO · GEO · AAO)
-                          </div>
-                          <div className="text-[10px] text-indigo-700">
-                            Scans top local/organic results or custom competitor URLs to match structure & win missing buyer gaps.
-                          </div>
+                        <div className="text-[11px] font-bold text-indigo-950">
+                          Competitor Spy
                         </div>
                         <button
                           type="button"
                           disabled={analyzingSerp}
                           onClick={() => void analyzeCompetitorsSerp()}
-                          className="inline-flex h-7.5 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                          title="Scan Google top competitors & find content gaps"
+                          className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                         >
                           {analyzingSerp ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
                             <Search className="h-3.5 w-3.5" />
                           )}
-                          {analyzingSerp ? "Scanning Competitors..." : "Analyze Competitors"}
+                          {analyzingSerp ? "Scanning..." : "Scan"}
                         </button>
                       </div>
                       <input
                         value={activeReqs.competitorUrls ?? ""}
                         onChange={(e) => updateLocalReqs({ competitorUrls: e.target.value })}
-                        placeholder="Optional: Paste 1-3 top competitor URLs separated by commas (auto-scans live search if left blank)"
+                        placeholder="Competitor URLs (optional, comma-separated)"
                         className="h-8 w-full rounded-lg border border-indigo-200 bg-white px-2.5 text-xs"
                       />
                       {activeBundle.serpReport && (
@@ -1893,11 +1888,8 @@ export function ContentWorkspace({
                       {/* Card A: Shareable External Draft Preview & Download */}
                       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
                         <div className="text-xs font-bold text-slate-800">
-                          1. Preview & Download for Website Upload
+                          1. Preview &amp; Export
                         </div>
-                        <p className="text-[11px] text-slate-600">
-                          Open the formatted page in a new tab to inspect tables, links, and layout with your manager or client before uploading.
-                        </p>
                         <div className="flex flex-wrap gap-1.5">
                           <a
                             href={`/api/modules/content/preview?id=${active.id}`}
@@ -1906,7 +1898,7 @@ export function ContentWorkspace({
                             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white hover:bg-violet-700"
                           >
                             <Eye className="h-3.5 w-3.5" />
-                            Open External Preview
+                            Preview
                             <ExternalLink className="h-3 w-3" />
                           </a>
                           <button
@@ -1927,7 +1919,7 @@ export function ContentWorkspace({
                             ) : (
                               <Copy className="h-3.5 w-3.5" />
                             )}
-                            Copy Text
+                            Copy
                           </button>
                           <button
                             type="button"
@@ -1963,13 +1955,13 @@ export function ContentWorkspace({
                       {/* Card B: Live Website URL + Verify + Publish */}
                       <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
                         <div className="text-xs font-bold text-slate-800">
-                          2. Save Live Website Link & Go Live
+                          2. Live Link &amp; Checks
                         </div>
                         <div className="flex items-center gap-1.5">
                           <input
                             value={active.liveUrl ?? ""}
                             onChange={(e) => updateLocal({ liveUrl: e.target.value })}
-                            placeholder="https://client.com/published-article-url"
+                            placeholder="https://client.com/article"
                             className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
                           />
                           {active.liveUrl?.trim() && (
@@ -1994,23 +1986,25 @@ export function ContentWorkspace({
                             onClick={() => void saveActive({ checkLive: true })}
                             className="h-7 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                           >
-                            Verify Live Tags
+                            Verify Tags
                           </button>
                           <button
                             type="button"
                             disabled={runningFreeQa || !(active.liveUrl?.trim())}
                             onClick={() => void runFreeLiveQa(false)}
-                            className="h-7 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-40"
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-40"
                           >
-                            {runningFreeQa ? "Testing..." : "Free PageSpeed + CWV"}
+                            <PageSpeedBrandIcon className="h-3 w-3 shrink-0" />
+                            {runningFreeQa ? "Testing..." : "Speed"}
                           </button>
                           <button
                             type="button"
                             disabled={runningFreeQa || !(active.liveUrl?.trim())}
                             onClick={() => void runFreeLiveQa(true)}
-                            className="h-7 rounded-md border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-semibold text-violet-800 hover:bg-violet-100 disabled:opacity-40"
+                            className="inline-flex h-7 items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2.5 text-[11px] font-semibold text-violet-800 hover:bg-violet-100 disabled:opacity-40"
                           >
-                            Ping IndexNow
+                            <IndexNowBrandIcon className="h-3 w-3 shrink-0" />
+                            IndexNow
                           </button>
                           <button
                             type="button"
@@ -2018,7 +2012,7 @@ export function ContentWorkspace({
                             onClick={() => void saveActive({ stage: "review" })}
                             className="h-7 rounded-md border border-amber-200 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-800"
                           >
-                            Send Review
+                            Review
                           </button>
                           <button
                             type="button"
@@ -2026,7 +2020,7 @@ export function ContentWorkspace({
                             onClick={() => void saveActive({ stage: "published" })}
                             className="h-7 rounded-md bg-emerald-600 px-3 text-[11px] font-semibold text-white hover:bg-emerald-700"
                           >
-                            Mark Live & Register Target URL
+                            Go Live
                           </button>
                         </div>
                         {activeBundle.pageSpeedReport && !activeBundle.pageSpeedReport.error && (

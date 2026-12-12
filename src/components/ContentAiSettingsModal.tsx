@@ -1,8 +1,16 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, Cpu, ExternalLink, Globe, KeyRound, Loader2, Sparkles } from "lucide-react";
+import { CheckCircle2, ExternalLink, KeyRound, Loader2, Sparkles } from "lucide-react";
 import type { FreeAiProvider } from "@/lib/content-llm";
+import {
+  AiProviderBadge,
+  GoogleBrandIcon,
+  GscBrandIcon,
+  IndexNowBrandIcon,
+  OsmBrandIcon,
+  PageSpeedBrandIcon,
+} from "./BrandIcons";
 import { ModalDialog } from "./ModalDialog";
 
 interface ProviderCatalogItem {
@@ -232,33 +240,35 @@ export function ContentAiSettingsModal({
     <ModalDialog
       open={open}
       onClose={onClose}
-      title="Free AI Models & Zero-Cost SEO APIs"
+      title="AI & Free APIs"
       maxWidthClass="max-w-2xl"
     >
       <div className="mb-3 flex gap-1.5 rounded-lg border border-slate-200 bg-slate-100 p-1 text-xs">
         <button
           type="button"
           onClick={() => setTab("ai")}
-          className={`flex-1 rounded-md px-3 py-1.5 font-semibold transition ${
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
             tab === "ai" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          1. Free AI Writing Models
+          <Sparkles className="h-3.5 w-3.5 text-violet-600" />
+          AI Models
         </button>
         <button
           type="button"
           onClick={() => setTab("apis")}
-          className={`flex-1 rounded-md px-3 py-1.5 font-semibold transition ${
+          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
             tab === "apis" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          2. Google Search Console, PageSpeed & Free APIs
+          <GoogleBrandIcon className="h-3.5 w-3.5" />
+          Google &amp; APIs
         </button>
       </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-8 text-xs text-slate-500">
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Checking free providers...
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading...
         </div>
       ) : tab === "apis" ? (
         <div className="space-y-3 text-xs">
@@ -273,32 +283,40 @@ export function ContentAiSettingsModal({
             </div>
           )}
 
-          <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5 text-[11px] text-indigo-950">
-            <div className="font-bold">Google Cloud Project: {googleSnap?.projectId || "bms-seo-portal-gsc"} (0-Cost Free APIs Enabled)</div>
-            <div className="mt-1 text-indigo-800">
-              Search Console, PageSpeed Insights, CrUX, GA4, Indexing, Knowledge Graph, Docs, Sheets, Drive, Gmail + built-in 0-key APIs (OpenStreetMap Nominatim/Overpass, OpenAlex, Wikidata, RDAP, DNS, Wayback, IndexNow).
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 text-[11px]">
+            <div title="Free Location Data" className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                <OsmBrandIcon className="h-3.5 w-3.5 shrink-0" /> Maps
+              </span>
+              <span className="font-bold text-emerald-700">Free</span>
             </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 text-[10px]">
-            {[
-              ["OpenStreetMap", "Built-In ✓"],
-              ["OpenAlex + Wikidata", "Built-In ✓"],
-              ["RDAP + DNS + Wayback", "Built-In ✓"],
-              ["GSC OAuth", googleSnap?.hasOAuthTokens ? `Connected ✓` : "Pending Secret"],
-            ].map(([name, st]) => (
-              <div key={name} className="flex items-center justify-between rounded border border-slate-200 bg-white px-2 py-1">
-                <span className="font-semibold text-slate-700">{name}</span>
-                <span className={st.includes("✓") ? "font-bold text-emerald-700" : "text-amber-700"}>{st}</span>
-              </div>
-            ))}
+            <div title="Google PageSpeed + Core Web Vitals" className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                <PageSpeedBrandIcon className="h-3.5 w-3.5 shrink-0" /> Speed
+              </span>
+              <span className="font-bold text-emerald-700">Free</span>
+            </div>
+            <div title="Bing / Copilot / DDG Instant Ping" className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                <IndexNowBrandIcon className="h-3.5 w-3.5 shrink-0" /> IndexNow
+              </span>
+              <span className="font-bold text-emerald-700">Free</span>
+            </div>
+            <div title={googleSnap?.projectId || "bms-seo-portal-gsc"} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                <GscBrandIcon className="h-3.5 w-3.5 shrink-0" /> GSC
+              </span>
+              <span className={googleSnap?.hasOAuthTokens ? "font-bold text-emerald-700" : "font-semibold text-amber-700"}>
+                {googleSnap?.hasOAuthTokens ? "Linked" : "Setup"}
+              </span>
+            </div>
           </div>
 
           {googleSnap?.accountEmail && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px]">
-              <span className="font-semibold text-emerald-900">
-                <Globe className="mr-1 inline h-3.5 w-3.5" />
-                Google Connected: {googleSnap.accountEmail}
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-900">
+                <GoogleBrandIcon className="h-3.5 w-3.5 shrink-0" />
+                {googleSnap.accountEmail}
               </span>
               <button
                 type="button"
@@ -306,7 +324,7 @@ export function ContentAiSettingsModal({
                 onClick={() => void loadGscSites()}
                 className="rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-800"
               >
-                List GSC Sites
+                Sites
               </button>
             </div>
           )}
@@ -325,14 +343,16 @@ export function ContentAiSettingsModal({
           <div className="space-y-2 rounded-lg border border-slate-200 p-2.5">
             <div>
               <div className="mb-1 flex items-center justify-between text-[11px]">
-                <label className="font-semibold text-slate-700">Google OAuth Client ID (`BMS SEO Portal Web`)</label>
+                <label className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                  <GoogleBrandIcon className="h-3 w-3" /> Client ID
+                </label>
                 <a
                   href="https://console.cloud.google.com/auth/clients?project=bms-seo-portal-gsc"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-0.5 font-semibold text-indigo-700 hover:underline"
                 >
-                  Open Console <ExternalLink className="h-2.5 w-2.5" />
+                  Console <ExternalLink className="h-2.5 w-2.5" />
                 </a>
               </div>
               <input
@@ -346,21 +366,21 @@ export function ContentAiSettingsModal({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-slate-700">
-                  OAuth Client Secret {googleSnap?.hasClientSecret && <CheckCircle2 className="inline h-3 w-3 text-emerald-600" />}
+                  Client Secret {googleSnap?.hasClientSecret && <CheckCircle2 className="inline h-3 w-3 text-emerald-600" />}
                 </label>
                 <input
                   type="password"
                   value={gClientSecret}
                   onChange={(e) => setGClientSecret(e.target.value)}
                   disabled={!isAdmin}
-                  placeholder={googleSnap?.hasClientSecret ? "Saved (leave blank to keep)" : "Paste GOCSPX-... from Console"}
+                  placeholder={googleSnap?.hasClientSecret ? "Saved" : "GOCSPX-..."}
                   className="h-7.5 w-full rounded border border-slate-200 px-2 text-[11px]"
                 />
               </div>
               <div>
                 <div className="mb-1 flex items-center justify-between text-[11px]">
                   <label className="font-semibold text-slate-700">
-                    Google API Key {googleSnap?.hasApiKey && <CheckCircle2 className="inline h-3 w-3 text-emerald-600" />}
+                    API Key {googleSnap?.hasApiKey && <CheckCircle2 className="inline h-3 w-3 text-emerald-600" />}
                   </label>
                   <a
                     href="https://console.cloud.google.com/apis/credentials?project=bms-seo-portal-gsc"
@@ -368,7 +388,7 @@ export function ContentAiSettingsModal({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-indigo-700 hover:underline"
                   >
-                    Show Key <ExternalLink className="h-2.5 w-2.5" />
+                    Console <ExternalLink className="h-2.5 w-2.5" />
                   </a>
                 </div>
                 <input
@@ -376,7 +396,7 @@ export function ContentAiSettingsModal({
                   value={gApiKey}
                   onChange={(e) => setGApiKey(e.target.value)}
                   disabled={!isAdmin}
-                  placeholder={googleSnap?.hasApiKey ? "Saved (leave blank to keep)" : "Paste BMS Free SEO Key..."}
+                  placeholder={googleSnap?.hasApiKey ? "Saved" : "AIza..."}
                   className="h-7.5 w-full rounded border border-slate-200 px-2 text-[11px]"
                 />
               </div>
@@ -384,7 +404,9 @@ export function ContentAiSettingsModal({
 
             <div>
               <div className="mb-1 flex items-center justify-between text-[11px]">
-                <label className="font-semibold text-slate-700">IndexNow Instant Ping Key (Bing/Copilot/DDG)</label>
+                <label className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                  <IndexNowBrandIcon className="h-3 w-3" /> IndexNow
+                </label>
                 {isAdmin && (
                   <button
                     type="button"
@@ -392,7 +414,7 @@ export function ContentAiSettingsModal({
                     onClick={() => void saveGoogleApis(true)}
                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-violet-700 hover:underline"
                   >
-                    <Sparkles className="h-2.5 w-2.5" /> Generate Key
+                    <Sparkles className="h-2.5 w-2.5" /> Generate
                   </button>
                 )}
               </div>
@@ -400,7 +422,7 @@ export function ContentAiSettingsModal({
                 value={gIndexNowKey}
                 onChange={(e) => setGIndexNowKey(e.target.value)}
                 disabled={!isAdmin}
-                placeholder="Click Generate Key or paste 32-char IndexNow key"
+                placeholder="32-char key"
                 className="h-7.5 w-full rounded border border-slate-200 px-2 text-[11px] font-mono"
               />
             </div>
@@ -415,19 +437,20 @@ export function ContentAiSettingsModal({
                   onClick={() => void saveGoogleApis(false)}
                   className="h-8 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                 >
-                  Save API Settings
+                  Save
                 </button>
                 <button
                   type="button"
                   disabled={apiBusy}
                   onClick={() => void connectGoogleOAuth()}
-                  className="h-8 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
-                  {googleSnap?.hasOAuthTokens ? "Reconnect Google OAuth" : "Connect Google Account (GSC & GA4)"}
+                  <GoogleBrandIcon className="h-3.5 w-3.5" />
+                  {googleSnap?.hasOAuthTokens ? "Reconnect Google" : "Connect Google"}
                 </button>
               </div>
             ) : (
-              <span className="text-[11px] text-slate-500">Only Admins can update workspace OAuth secrets.</span>
+              <span className="text-[11px] text-slate-500">Admin only</span>
             )}
             <button
               type="button"
@@ -446,16 +469,10 @@ export function ContentAiSettingsModal({
             </div>
           )}
 
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600">
-            Free-only pool: only local Ollama, Google Gemini free tier, Groq free tier, OpenRouter{" "}
-            <code>:free</code> models, NVIDIA NIM free developer tier, and built-in structured
-            blueprint are allowed. Keys are encrypted per user.
-          </div>
-
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div>
               <label className="mb-1 block font-semibold text-slate-700">
-                Preferred Free Engine
+                AI Engine
               </label>
               <select
                 value={provider}
@@ -478,7 +495,7 @@ export function ContentAiSettingsModal({
 
             <div>
               <label className="mb-1 block font-semibold text-slate-700">
-                Free Model Name
+                Model
               </label>
               {modelChoices.length > 0 ? (
                 <select
@@ -507,7 +524,7 @@ export function ContentAiSettingsModal({
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 text-[11px]">
               <div className="flex items-center justify-between rounded-md border border-slate-200 px-2 py-1">
                 <span className="inline-flex items-center gap-1 font-medium text-slate-700">
-                  <Cpu className="h-3 w-3" /> Ollama
+                  <AiProviderBadge id="ollama" /> Ollama
                 </span>
                 <span
                   className={
@@ -526,7 +543,7 @@ export function ContentAiSettingsModal({
                   ["gemini", "Gemini", data.userConfig.hasGeminiKey],
                   ["groq", "Groq", data.userConfig.hasGroqKey],
                   ["openrouter", "OpenRouter", data.userConfig.hasOpenrouterKey],
-                  ["nvidia_nim", "NVIDIA NIM", data.userConfig.hasNvidiaKey],
+                  ["nvidia_nim", "NVIDIA", data.userConfig.hasNvidiaKey],
                 ] as const
               ).map(([k, lbl, userHas]) => {
                 const envHas = Boolean(data.snapshot.serverEnvConfigured[k]);
@@ -536,9 +553,11 @@ export function ContentAiSettingsModal({
                     key={k}
                     className="flex items-center justify-between rounded-md border border-slate-200 px-2 py-1"
                   >
-                    <span className="font-medium text-slate-700">{lbl}</span>
+                    <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                      <AiProviderBadge id={k} /> {lbl}
+                    </span>
                     <span className={ok ? "font-bold text-emerald-700" : "text-slate-400"}>
-                      {userHas ? "My Key ✓" : envHas ? "Server ✓" : "Optional"}
+                      {userHas ? "Saved" : envHas ? "Server" : "Free"}
                     </span>
                   </div>
                 );
@@ -549,14 +568,14 @@ export function ContentAiSettingsModal({
           <div className="space-y-2 border-t border-slate-100 pt-2">
             <div className="flex items-center gap-1.5 font-semibold text-slate-700">
               <KeyRound className="h-3.5 w-3.5 text-violet-600" />
-              Your Personal Free API Keys (Encrypted, Optional)
+              API Keys
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {(
                 [
                   {
                     id: "gemini",
-                    label: "Google AI Studio Key",
+                    label: "Gemini",
                     has: data?.userConfig.hasGeminiKey,
                     val: geminiKey,
                     set: setGeminiKey,
@@ -564,7 +583,7 @@ export function ContentAiSettingsModal({
                   },
                   {
                     id: "groq",
-                    label: "Groq Free Key",
+                    label: "Groq",
                     has: data?.userConfig.hasGroqKey,
                     val: groqKey,
                     set: setGroqKey,
@@ -572,15 +591,15 @@ export function ContentAiSettingsModal({
                   },
                   {
                     id: "openrouter",
-                    label: "OpenRouter Free Key",
+                    label: "OpenRouter",
                     has: data?.userConfig.hasOpenrouterKey,
                     val: openrouterKey,
                     set: setOpenrouterKey,
                     url: "https://openrouter.ai/keys",
                   },
                   {
-                    id: "nvidia",
-                    label: "NVIDIA NIM Free Key",
+                    id: "nvidia_nim",
+                    label: "NVIDIA NIM",
                     has: data?.userConfig.hasNvidiaKey,
                     val: nvidiaKey,
                     set: setNvidiaKey,
@@ -590,7 +609,8 @@ export function ContentAiSettingsModal({
               ).map((f) => (
                 <div key={f.id}>
                   <div className="mb-0.5 flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-slate-600">
+                    <span className="inline-flex items-center gap-1 font-medium text-slate-600">
+                      <AiProviderBadge id={f.id} />
                       {f.label} {f.has && <CheckCircle2 className="inline h-3 w-3 text-emerald-600" />}
                     </span>
                     <a
@@ -599,14 +619,14 @@ export function ContentAiSettingsModal({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-violet-700 hover:underline"
                     >
-                      Get Free <ExternalLink className="h-2.5 w-2.5" />
+                      Get <ExternalLink className="h-2.5 w-2.5" />
                     </a>
                   </div>
                   <input
                     type="password"
                     value={f.val}
                     onChange={(e) => f.set(e.target.value)}
-                    placeholder={f.has ? "Saved (leave blank to keep)" : "Paste free key..."}
+                    placeholder={f.has ? "Saved" : "Paste key..."}
                     className="h-7.5 w-full rounded-md border border-slate-200 px-2 text-xs"
                   />
                 </div>
@@ -628,7 +648,7 @@ export function ContentAiSettingsModal({
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Save Free AI Settings
+              Save
             </button>
           </div>
         </form>
