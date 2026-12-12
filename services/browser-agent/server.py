@@ -9,10 +9,12 @@ import os
 import re
 from typing import Any, Optional
 
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
+
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-app = FastAPI(title="BMS Browser-Use RAG Sidecar", version="1.1.0")
+app = FastAPI(title="BMS Browser-Use RAG Sidecar", version="1.2.0")
 
 OLLAMA_BASE = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("OLLAMA_BROWSER_MODEL", "qwen2.5:3b")
@@ -29,26 +31,35 @@ def _get_llm():
     groq_key = os.environ.get("GROQ_API_KEY", "").strip()
     openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if gemini_key:
-        return ChatGoogle(model="gemini-2.5-flash", api_key=gemini_key)
+        return ChatGoogle(model="gemini-2.5-flash", api_key=gemini_key), True
     if groq_key:
-        return ChatOpenAI(
-            model="llama-3.3-70b-versatile",
-            api_key=groq_key,
-            base_url="https://api.groq.com/openai/v1",
-            temperature=0.2,
+        return (
+            ChatOpenAI(
+                model="llama-3.3-70b-versatile",
+                api_key=groq_key,
+                base_url="https://api.groq.com/openai/v1",
+                temperature=0.2,
+            ),
+            False,
         )
     if openrouter_key:
-        return ChatOpenAI(
-            model="meta-llama/llama-3.3-70b-instruct:free",
-            api_key=openrouter_key,
-            base_url="https://openrouter.ai/api/v1",
-            temperature=0.2,
+        return (
+            ChatOpenAI(
+                model="meta-llama/llama-3.3-70b-instruct:free",
+                api_key=openrouter_key,
+                base_url="https://openrouter.ai/api/v1",
+                temperature=0.2,
+            ),
+            False,
         )
-    return ChatOpenAI(
-        model=OLLAMA_MODEL,
-        api_key="ollama",
-        base_url=f"{OLLAMA_BASE}/v1",
-        temperature=0.2,
+    return (
+        ChatOpenAI(
+            model=OLLAMA_MODEL,
+            api_key="ollama",
+            base_url=f"{OLLAMA_BASE}/v1",
+            temperature=0.2,
+        ),
+        False,
     )
 
 
@@ -117,46 +128,58 @@ def health():
 async def execute_backlink(req: ExecuteRequest):
     from browser_use import Agent
 
-    rag_hints = json.dumps(req.ragPlaybooks[:3], ensure_ascii=False)
+    llm, use_vision = _get_llm()
+    rag_hints = json.dumps(req.ragPlaybooks[:2], ensure_ascii=False)
     task = f"""
-Goal: Create a legitimate {req.backlinkType} submission on {req.targetSiteUrl} linking to {req.clientTargetUrl}.
-Profile / Business details:
-- Name/Company: {req.companyName}
-- Anchor / Title: {req.anchorText or req.companyName}
-- Website URL: {req.clientTargetUrl}
-- Email (if form requires): {req.outreachEmail}
-- Description: {req.bioText}
-Detected CMS: {req.cmsSignature}
-Learned RAG Playbooks & Past Fixes (reuse these steps first!):
-{rag_hints}
+Goal: Submit a {req.backlinkType} link on {req.targetSiteUrl} pointing to {req.clientTargetUrl}.
+Details: Name={req.companyName} | Anchor={req.anchorText or req.companyName} | Email={req.outreachEmail} | Bio={req.bioText}
+CMS={req.cmsSignature} | PastFixes={rag_hints}
 
-CRITICAL RULES:
-1. If you see a CAPTCHA (reCAPTCHA, hCaptcha, Cloudflare Turnstile), SMS/phone OTP, or login block you cannot pass with public signup, STOP IMMEDIATELY and return JSON: {{"status":"hitl_paused","message":"CAPTCHA/OTP challenge encountered"}}. Never attempt to bypass CAPTCHAs.
-2. On any selector error or form error, diagnose why and fix your approach once; note what worked in learnedFixPatch.
-3. Return strict JSON when done: {{"status":"ok"|"hitl_paused"|"failed","publishedUrl":"https://... or null","errorSignature":"none or error token","learnedFixPatch":"concise reusable fix note","message":"short status"}}.
+Rules:
+1. If you hit login/sign-in wall, email code, OTP, or CAPTCHA (reCAPTCHA/hCaptcha/Turnstile), STOP immediately and return JSON: {{"status":"hitl_paused","message":"Requires manual login or CAPTCHA"}}. Never bypass CAPTCHA.
+2. Otherwise fill matching form fields and submit, or return JSON: {{"status":"ok"|"hitl_paused"|"failed","publishedUrl":"https://... or null","errorSignature":"none or issue","learnedFixPatch":"1-line fix","message":"short status"}}.
 """
 
     browser = _make_browser(headless=req.zeroHitl)
     try:
-        agent = Agent(task=task, llm=_get_llm(), browser=browser)
-        history = await agent.run(max_steps=16)
-        raw = str(history.final_result() or "")
+        agent = Agent(
+            task=task,
+            llm=llm,
+            browser=browser,
+            use_vision=use_vision,
+            judge=False,
+            max_context_chars=12000,
+        )
+        history = await agent.run(max_steps=8)
+        raw = str(history.final_result() or "").strip()
         match = re.search(r"\{[\s\S]*\}", raw)
         if match:
-            return json.loads(match.group(0))
+            try:
+                return json.loads(match.group(0))
+            except Exception:
+                pass
+        if re.search(r"sign in|log in|captcha|verify|account required|authentication", raw, re.I):
+            return {
+                "status": "hitl_paused",
+                "errorSignature": "login_or_captcha_required",
+                "message": raw[:180] or "Sign in or CAPTCHA required before posting.",
+            }
         url_match = re.search(r"https?://[^\s\"'<>]+", raw)
+        pub = url_match.group(0) if url_match else None
+        if pub and req.clientTargetUrl.rstrip("/") in pub.rstrip("/"):
+            pub = None
         return {
-            "status": "ok" if url_match else "failed",
-            "publishedUrl": url_match.group(0) if url_match else None,
-            "errorSignature": "none" if url_match else "no_final_url",
-            "learnedFixPatch": raw[:300],
-            "message": raw[:200] or "Completed run",
+            "status": "ok" if pub else "failed",
+            "publishedUrl": pub,
+            "errorSignature": "none" if pub else "no_submission_url",
+            "learnedFixPatch": raw[:240],
+            "message": raw[:180] or "No public submission form found on this page.",
         }
     except Exception as exc:
         return {
             "status": "failed",
             "errorSignature": str(exc)[:100],
-            "message": str(exc)[:220],
+            "message": str(exc)[:200],
         }
     finally:
         await _close_browser(browser)
@@ -166,14 +189,18 @@ CRITICAL RULES:
 async def discover_contact(req: DiscoverRequest):
     from browser_use import Agent
 
+    llm, use_vision = _get_llm()
     browser = _make_browser(headless=True)
     try:
         agent = Agent(
-            task=f'Visit {req.url}, navigate to Contact or Write For Us page, extract public editorial emails and contact page URLs as JSON: {{"emails":[],"contactPages":[]}}.',
-            llm=_get_llm(),
+            task=f'Visit {req.url}, check Contact or Write For Us page, return JSON {{"emails":[],"contactPages":[]}}.',
+            llm=llm,
             browser=browser,
+            use_vision=use_vision,
+            judge=False,
+            max_context_chars=10000,
         )
-        history = await agent.run(max_steps=8)
+        history = await agent.run(max_steps=5)
         raw = str(history.final_result() or "")
         match = re.search(r"\{[\s\S]*\}", raw)
         return json.loads(match.group(0)) if match else {"emails": [], "contactPages": []}
@@ -187,20 +214,25 @@ async def discover_contact(req: DiscoverRequest):
 async def submit_outreach_form(req: SubmitFormRequest):
     from browser_use import Agent
 
+    llm, use_vision = _get_llm()
     browser = _make_browser(headless=False)
     try:
         task = f"""
-Visit {req.url} and fill the editorial/contact form cleanly:
-- Name: {req.name}
-- Subject: {req.subject}
-- Reference URL: {req.targetUrl}
-- Message: {req.message}
-RAG Hints: {json.dumps(req.ragPlaybooks[:2])}
-CRITICAL: If there is any CAPTCHA or human verification gate, STOP immediately and output {{"status":"hitl_paused","message":"CAPTCHA requires human completion"}}.
+Open {req.url} and fill the contact form:
+Name={req.name} | Subject={req.subject} | Link={req.targetUrl} | Message={req.message}
+Hints={json.dumps(req.ragPlaybooks[:2])}
+Stop and return {{"status":"hitl_paused","message":"CAPTCHA needs human"}} if CAPTCHA/login appears.
 Return JSON: {{"status":"ok"|"hitl_paused"|"failed","message":"..."}}.
 """
-        agent = Agent(task=task, llm=_get_llm(), browser=browser)
-        history = await agent.run(max_steps=12)
+        agent = Agent(
+            task=task,
+            llm=llm,
+            browser=browser,
+            use_vision=use_vision,
+            judge=False,
+            max_context_chars=10000,
+        )
+        history = await agent.run(max_steps=8)
         raw = str(history.final_result() or "")
         match = re.search(r"\{[\s\S]*\}", raw)
         return json.loads(match.group(0)) if match else {"status": "ok", "message": raw[:180]}

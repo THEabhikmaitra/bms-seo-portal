@@ -213,21 +213,50 @@ export async function POST(request: Request) {
     if (!ep.success) {
       return NextResponse.json({ error: "Enter valid target site URL and client link" }, { status: 400 });
     }
-    try {
-      const outcome = await runAutonomousBacklinkTask({
+    const cleanSite = ep.data.targetSiteUrl.trim().replace(/^https?:\/\//i, "").split("/")[0] || ep.data.targetSiteUrl;
+    const [runningRow] = await db
+      .insert(agentLogs)
+      .values({
         userId: auth.user.id,
         username: auth.user.username,
-        ...ep.data,
-      });
-      const [logs, ragPlaybooks] = await Promise.all([
-        db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50),
-        listAgentRagPlaybooks(30),
-      ]);
-      return NextResponse.json({ outcome, logs, ragPlaybooks });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Agent execution failed";
-      return NextResponse.json({ error: msg }, { status: 400 });
-    }
+        playbook: cleanSite.slice(0, 100),
+        mode: ep.data.zeroHitl ? "AUTO" : "HITL",
+        level: "running",
+        message: "Bot running in Chrome — checking page, forms & saved fixes...",
+      })
+      .returning();
+
+    void (async () => {
+      try {
+        const outcome = await runAutonomousBacklinkTask({
+          userId: auth.user.id,
+          username: auth.user.username,
+          ...ep.data,
+        });
+        await db
+          .update(agentLogs)
+          .set({
+            level: outcome.status === "verified_live" ? "ok" : "warn",
+            mode: outcome.status.toUpperCase().slice(0, 32),
+            message: outcome.publishedUrl
+              ? `${outcome.publishedUrl} — ${outcome.advice}`
+              : outcome.advice,
+          })
+          .where(eq(agentLogs.id, runningRow.id));
+      } catch (err) {
+        await db
+          .update(agentLogs)
+          .set({
+            level: "warn",
+            mode: "FAILED",
+            message: err instanceof Error ? err.message.slice(0, 200) : "Bot task failed",
+          })
+          .where(eq(agentLogs.id, runningRow.id));
+      }
+    })();
+
+    const logs = await db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50);
+    return NextResponse.json({ started: true, runningLogId: runningRow.id, logs }, { status: 202 });
   }
 
   if (

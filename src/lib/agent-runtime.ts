@@ -182,9 +182,19 @@ export async function recordAgentRagOutcome(params: {
   }
 }
 
-async function callSidecarEndpoint<T>(path: string, payload: Record<string, unknown>, timeoutMs = 45_000): Promise<T | null> {
+interface SidecarCallResult<T> {
+  online: boolean;
+  data: T | null;
+  error?: string;
+}
+
+async function callSidecarEndpoint<T>(
+  path: string,
+  payload: Record<string, unknown>,
+  timeoutMs = 210_000
+): Promise<SidecarCallResult<T>> {
   const health = await checkBrowserSidecarHealth();
-  if (!health.online) return null;
+  if (!health.online) return { online: false, data: null };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -194,10 +204,16 @@ async function callSidecarEndpoint<T>(path: string, payload: Record<string, unkn
       body: JSON.stringify(payload),
       signal: ctrl.signal,
     });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
-  } catch {
-    return null;
+    if (!res.ok) {
+      return { online: true, data: null, error: `Sidecar HTTP ${res.status}` };
+    }
+    return { online: true, data: (await res.json()) as T };
+  } catch (err) {
+    return {
+      online: true,
+      data: null,
+      error: err instanceof Error ? err.message : "Sidecar timeout or connection closed",
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -220,13 +236,15 @@ async function adviseSelfHealWithFreeLlm(params: {
 
   const res = await generateWithFreeBestModel({
     system:
-      "You are a concise web form & CMS troubleshooting assistant. Output 2 crisp practical sentences explaining how to complete submission cleanly. Never suggest bypassing CAPTCHA or WAF.",
-    user: `Domain: ${params.domain}\nCMS: ${params.cmsSignature}\nType: ${params.backlinkType}\nIssue: ${params.errorSignature}\nDetected Forms: ${formSummary || "No static HTML forms parsed"}`,
+      "You are a helpful SEO workflow helper for non-technical users. Write 1 short plain sentence explaining what to do next (max 140 chars). Zero tech jargon.",
+    user: `Site: ${params.domain}\nType: ${params.backlinkType}\nIssue: ${params.errorSignature}\nForms found: ${params.forms.length} (${formSummary || "none"})`,
     jsonMode: false,
   });
   return res.ok && res.text.trim()
-    ? res.text.trim().slice(0, 500)
-    : `Inspect ${params.cmsSignature} form fields (${formSummary || "dynamic JS rendering"}), attach valid https:// URL, or launch local browser-use sidecar.`;
+    ? res.text.trim().slice(0, 220)
+    : params.forms.length > 0
+    ? `Found ${params.forms.length} form(s) on ${params.domain}. Ready to fill.`
+    : `No open public form on ${params.domain} — sign in manually or use another site.`;
 }
 
 export async function runAutonomousBacklinkTask(params: {
@@ -305,38 +323,43 @@ export async function runAutonomousBacklinkTask(params: {
     .limit(1);
 
   // Try Python browser-use + Ollama/Cloud sidecar if online
-  const sidecarRes = await callSidecarEndpoint<{
+  const sidecarCall = await callSidecarEndpoint<{
     status: "ok" | "hitl_paused" | "failed";
     publishedUrl?: string;
     errorSignature?: string;
     learnedFixPatch?: string;
     message?: string;
-  }>("/execute", {
-    targetSiteUrl: cleanSiteUrl,
-    clientTargetUrl: clientTarget,
-    anchorText: params.anchorText || params.companyName || siteDomain,
-    companyName: params.companyName || "BMS Client",
-    bioText: params.bioText || `Trusted resource: ${clientTarget}`,
-    outreachEmail: mailbox?.email || "",
-    backlinkType,
-    cmsSignature,
-    zeroHitl: params.zeroHitl,
-    ragPlaybooks: ragLessons.map((l) => ({
-      id: l.id,
-      title: l.title,
-      steps: l.stepsJson,
-      fixPatch: l.fixPatch,
-    })),
-  });
+  }>(
+    "/execute",
+    {
+      targetSiteUrl: cleanSiteUrl,
+      clientTargetUrl: clientTarget,
+      anchorText: params.anchorText || params.companyName || siteDomain,
+      companyName: params.companyName || "BMS Client",
+      bioText: params.bioText || `Trusted resource: ${clientTarget}`,
+      outreachEmail: mailbox?.email || "",
+      backlinkType,
+      cmsSignature,
+      zeroHitl: params.zeroHitl,
+      ragPlaybooks: ragLessons.map((l) => ({
+        id: l.id,
+        title: l.title,
+        steps: l.stepsJson,
+        fixPatch: l.fixPatch,
+      })),
+    },
+    210_000
+  );
+  const sidecarRes = sidecarCall.data;
 
   if (sidecarRes?.status === "hitl_paused") {
     await db.insert(agentLogs).values({
       userId: params.userId,
       username: params.username,
-      playbook: `Browser-Use (${siteDomain})`,
+      playbook: siteDomain,
       mode: "HITL-PAUSED",
       level: "warn",
-      message: sidecarRes.message || "Browser agent paused at CAPTCHA/login wall for HITL.",
+      message: sidecarRes.message || "Sign in or solve CAPTCHA manually, then paste live link.",
     });
     return {
       status: "hitl_paused" as const,
@@ -345,13 +368,13 @@ export async function runAutonomousBacklinkTask(params: {
         kind: "captcha_hitl" as const,
         requiresHitl: true,
         canRetryWithRag: false,
-        reason: sidecarRes.message || "Browser agent paused at human challenge.",
+        reason: sidecarRes.message || "Login or CAPTCHA needed.",
       },
       formsFound: extracted.forms.length,
       ragMatches: ragLessons,
       publishedUrl: null,
       backlinkId: null,
-      advice: sidecarRes.message || "Finish CAPTCHA/OTP in browser window and sync link.",
+      advice: sidecarRes.message || "Sign in or finish CAPTCHA manually, then paste link below.",
     };
   }
 
@@ -397,12 +420,12 @@ export async function runAutonomousBacklinkTask(params: {
     await db.insert(agentLogs).values({
       userId: params.userId,
       username: params.username,
-      playbook: `Browser-Use (${siteDomain})`,
+      playbook: siteDomain,
       mode: params.zeroHitl ? "0-HITL-AUTO" : "HITL-CHECKED",
       level: verified200 ? "ok" : "warn",
       message: verified200
-        ? `Published & QA-verified (${sidecarRes.publishedUrl})${sidecarRes.learnedFixPatch ? " + saved RAG patch" : ""}.`
-        : `Submitted ${sidecarRes.publishedUrl}, awaiting live QA verification (RAG not committed).`,
+        ? `Live link saved: ${sidecarRes.publishedUrl}`
+        : `Submitted (${sidecarRes.publishedUrl}), checking live status.`,
     });
 
     return {
@@ -413,35 +436,39 @@ export async function runAutonomousBacklinkTask(params: {
       ragMatches: ragLessons,
       publishedUrl: sidecarRes.publishedUrl,
       backlinkId,
-      advice: sidecarRes.learnedFixPatch || "Published and checked against live DOM.",
+      advice: sidecarRes.learnedFixPatch || "Published and checked live.",
     };
   }
 
-  // Fallback when Python browser-use sidecar isn't started: inspect forms + advise via RAG + Free LLM
+  // Fallback when sidecar failed/timed out OR offline
   const errSig = normalizeErrorSignature(
-    sidecarRes?.errorSignature || fetchError || (extracted.forms.length === 0 ? "selector_missing:form" : "none")
+    sidecarRes?.errorSignature ||
+      sidecarCall.error ||
+      fetchError ||
+      (extracted.forms.length === 0 ? "selector_missing:form" : "none")
   );
-  const advice = await adviseSelfHealWithFreeLlm({
-    domain: siteDomain,
-    cmsSignature,
-    backlinkType,
-    errorSignature: errSig,
-    forms: extracted.forms,
-  });
+  const advice = sidecarCall.error
+    ? `Chrome bot error: ${sidecarCall.error.slice(0, 140)}`
+    : sidecarRes?.message ||
+      (await adviseSelfHealWithFreeLlm({
+        domain: siteDomain,
+        cmsSignature,
+        backlinkType,
+        errorSignature: errSig,
+        forms: extracted.forms,
+      }));
 
   await db.insert(agentLogs).values({
     userId: params.userId,
     username: params.username,
-    playbook: `Inspect & RAG (${siteDomain})`,
-    mode: "TS-RAG-READY",
-    level: "info",
-    message: `Detected CMS=${cmsSignature}, forms=${extracted.forms.length}, RAG matches=${ragLessons.length}. ${
-      sidecarRes?.message || "Start Python browser-use sidecar (:8091) for live headless fill."
-    }`,
+    playbook: siteDomain,
+    mode: sidecarCall.online ? "CHROME-DONE" : "INSPECT",
+    level: "warn",
+    message: advice,
   });
 
   return {
-    status: "inspected_ready" as const,
+    status: sidecarCall.online ? ("needs_review" as const) : ("inspected_ready" as const),
     cmsSignature,
     blocker,
     formsFound: extracted.forms.length,
@@ -507,11 +534,12 @@ export async function discoverOutreachContactAndForms(rawDomainOrUrl: string) {
 
   // Optional Browser-Use / Playwright SPA fallback if static crawl found nothing
   if (allEmails.size === 0 && allForms.length === 0) {
-    const sidecarExt = await callSidecarEndpoint<{
+    const sidecarCall = await callSidecarEndpoint<{
       emails?: string[];
       contactPages?: string[];
       cmsSignature?: string;
-    }>("/discover", { url: baseUrl });
+    }>("/discover", { url: baseUrl }, 60_000);
+    const sidecarExt = sidecarCall.data;
     for (const em of sidecarExt?.emails ?? []) allEmails.add(em.toLowerCase());
     for (const cp of sidecarExt?.contactPages ?? []) allContactPages.add(cp);
     if (sidecarExt?.cmsSignature) cmsSignature = sidecarExt.cmsSignature;
@@ -574,31 +602,38 @@ export async function submitOutreachFormViaAgent(params: {
     };
   }
 
-  const sidecarRes = await callSidecarEndpoint<{
+  const sidecarCall = await callSidecarEndpoint<{
     status: "ok" | "hitl_paused" | "failed";
     message?: string;
     learnedFixPatch?: string;
-  }>("/submit_form", {
-    url: discovery.contactPages[0] || `https://${prospect.domain}/contact`,
-    formAction: targetForm.actionUrl,
-    fields: targetForm.fields,
-    subject: params.subject,
-    message: params.draftBody,
-    name: prospect.contactName,
-    targetUrl: prospect.targetUrl,
-    ragPlaybooks: discovery.ragMatches.map((r) => ({
-      id: r.id,
-      title: r.title,
-      steps: r.stepsJson,
-      fixPatch: r.fixPatch,
-    })),
-  });
+  }>(
+    "/submit_form",
+    {
+      url: discovery.contactPages[0] || `https://${prospect.domain}/contact`,
+      formAction: targetForm.actionUrl,
+      fields: targetForm.fields,
+      subject: params.subject,
+      message: params.draftBody,
+      name: prospect.contactName,
+      targetUrl: prospect.targetUrl,
+      ragPlaybooks: discovery.ragMatches.map((r) => ({
+        id: r.id,
+        title: r.title,
+        steps: r.stepsJson,
+        fixPatch: r.fixPatch,
+      })),
+    },
+    180_000
+  );
+  const sidecarRes = sidecarCall.data;
 
   if (!sidecarRes) {
     return {
       ok: false as const,
-      sidecarOffline: true,
-      error: `Found form (${targetForm.actionUrl}, ${targetForm.fields.length} fields). Start Python browser-use sidecar (:8091) to submit headless.`,
+      sidecarOffline: !sidecarCall.online,
+      error: !sidecarCall.online
+        ? `Found form (${targetForm.actionUrl}, ${targetForm.fields.length} fields). Start Chrome Bot (:8091) to submit.`
+        : sidecarCall.error || "Chrome Bot did not finish submitting form.",
       discovery,
     };
   }
