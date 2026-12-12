@@ -55,6 +55,7 @@ const actionSchema = z.object({
     "osm_enrich",
   ]),
   origin: z.string().trim().max(200).optional(),
+  returnPath: z.string().trim().max(120).optional(),
   siteUrl: z.string().trim().max(400).optional(),
   targetUrl: z.string().trim().max(500).optional(),
   query: z.string().trim().max(200).optional(),
@@ -176,11 +177,16 @@ export async function POST(request: Request) {
         ? d.origin
         : `${reqUrl.protocol}//${reqUrl.host}`;
     const redirectUri = `${origin}/api/integrations/google/callback`;
+    const safeReturnPath =
+      d.returnPath && /^\/[a-z0-9/?=&_-]*$/i.test(d.returnPath) && !d.returnPath.startsWith("//")
+        ? d.returnPath
+        : "/content";
     const nonce = crypto.randomBytes(16).toString("hex");
     const state = signOAuthStateToken({
       nonce,
       userId: auth.user.id,
       redirectUri,
+      returnPath: safeReturnPath,
       exp: Date.now() + 10 * 60_000,
     });
     const authUrl = buildGoogleOAuthUrl({

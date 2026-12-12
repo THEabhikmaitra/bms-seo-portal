@@ -90,14 +90,24 @@ export async function GET(request: Request) {
       .where(eq(integrationConfigs.provider, GOOGLE_PROVIDER_KEY));
 
     const originBase = new URL(stateData.redirectUri).origin;
-    const res = NextResponse.redirect(`${originBase}/content?gsc=connected`);
+    const baseReturn =
+      stateData.returnPath && /^\/[a-z0-9/?=&_-]*$/i.test(stateData.returnPath)
+        ? stateData.returnPath
+        : "/content";
+    const sep = baseReturn.includes("?") ? "&" : "?";
+    const res = NextResponse.redirect(`${originBase}${baseReturn}${sep}gsc=connected`);
     res.cookies.delete("bms_google_oauth_state");
     return res;
   } catch (err) {
     const msg = err instanceof Error ? err.message : "oauth_failed";
     const originBase = new URL(stateData.redirectUri).origin;
+    const baseReturn =
+      stateData.returnPath && /^\/[a-z0-9/?=&_-]*$/i.test(stateData.returnPath)
+        ? stateData.returnPath
+        : "/content";
+    const sep = baseReturn.includes("?") ? "&" : "?";
     const res = NextResponse.redirect(
-      `${originBase}/content?gsc_error=${encodeURIComponent(msg.slice(0, 120))}`
+      `${originBase}${baseReturn}${sep}gsc_error=${encodeURIComponent(msg.slice(0, 120))}`
     );
     res.cookies.delete("bms_google_oauth_state");
     return res;

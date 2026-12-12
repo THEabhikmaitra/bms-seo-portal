@@ -22,6 +22,7 @@ export function signOAuthStateToken(payload: {
   nonce: string;
   userId: number;
   redirectUri: string;
+  returnPath?: string;
   exp: number;
 }): string {
   const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -36,6 +37,7 @@ export function verifyOAuthStateToken(raw: string): {
   nonce: string;
   userId: number;
   redirectUri: string;
+  returnPath?: string;
   exp: number;
 } | null {
   const parts = String(raw || "").split(".");
@@ -53,6 +55,7 @@ export function verifyOAuthStateToken(raw: string): {
       nonce: string;
       userId: number;
       redirectUri: string;
+      returnPath?: string;
       exp: number;
     };
     if (!data.exp || Date.now() > data.exp) return null;

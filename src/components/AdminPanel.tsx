@@ -22,6 +22,7 @@ import {
   PauseCircle,
   Pencil,
   Play,
+  Plug,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -52,6 +53,7 @@ import {
   type ProjectJumpSeed,
 } from "./AdminProjectsTableTab";
 import { AdminMonthlyReportsTab } from "./AdminMonthlyReportsTab";
+import { AdminConnectsTab } from "./AdminConnectsTab";
 import { ModalDialog } from "./ModalDialog";
 import { MultiTypePicker } from "./MultiTypePicker";
 import { SearchSelect } from "./SearchSelect";
@@ -202,7 +204,7 @@ interface AdminPanelProps {
 
 export function AdminPanel({ currentUser }: AdminPanelProps) {
   const [tab, setTab] = useState<
-    "backlinks" | "projects" | "monthly" | "team" | "security"
+    "backlinks" | "projects" | "monthly" | "team" | "connects" | "security"
   >("backlinks");
   const [teamSubTab, setTeamSubTab] = useState<
     "users" | "groups" | "targets" | "gps" | "dlp"
@@ -425,6 +427,29 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const reqTab = sp.get("tab");
+    if (
+      reqTab === "backlinks" ||
+      reqTab === "projects" ||
+      reqTab === "monthly" ||
+      reqTab === "team" ||
+      reqTab === "connects" ||
+      reqTab === "security"
+    ) {
+      setTab(reqTab);
+    }
+    if (sp.get("gsc") === "connected") {
+      setTab("connects");
+      setBanner({ type: "ok", text: "Google Search Console & GA4 OAuth connected ✓" });
+    } else if (sp.get("gsc_error")) {
+      setTab("connects");
+      setBanner({ type: "err", text: `Google OAuth error: ${sp.get("gsc_error")}` });
+    }
+  }, []);
 
   const filteredTargetLinksForRule = useMemo(() => {
     if (!tProjId) return targetLinksList;
@@ -1043,6 +1068,18 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
           </button>
           <button
             type="button"
+            onClick={() => setTab("connects")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              tab === "connects"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <Plug className="h-3.5 w-3.5" />
+            Connects
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("security")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
               tab === "security"
@@ -1185,6 +1222,15 @@ export function AdminPanel({ currentUser }: AdminPanelProps) {
               setBacklinksFilterSeed({ ...filter, nonce: Date.now() });
               setTab("backlinks");
             }}
+            onNotify={(msg, isErr) => showBanner(isErr ? "err" : "ok", msg)}
+          />
+        )}
+
+        {/* TAB 5: CONNECTS (UNIFIED ACCOUNTS, GOOGLE OAUTH, FREE AI, EMAILS & APIS) */}
+        {tab === "connects" && (
+          <AdminConnectsTab
+            syncVersion={syncVersion}
+            onOpenSecuritySmtp={() => setTab("security")}
             onNotify={(msg, isErr) => showBanner(isErr ? "err" : "ok", msg)}
           />
         )}
