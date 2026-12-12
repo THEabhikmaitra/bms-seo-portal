@@ -20,6 +20,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Tag,
+  Terminal,
   Trash2,
   User,
   Users,
@@ -79,6 +80,7 @@ export function AgentWorkspace({
   initialQaSummary,
   initialRagPlaybooks = [],
   initialSidecar = { online: false, url: "http://127.0.0.1:8091", engine: "ts-http-rag" },
+  initialSidecarLogs = [],
 }: {
   user: SessionUser;
   initialWorkers: AgentWorkerRow[];
@@ -86,12 +88,14 @@ export function AgentWorkspace({
   initialQaSummary: { total: number; pending: number; verified: number };
   initialRagPlaybooks?: AgentRagPlaybookRow[];
   initialSidecar?: { online: boolean; url: string; engine: string };
+  initialSidecarLogs?: Array<{ ts: string; level: string; msg: string }>;
 }) {
   const [nodes, setNodes] = useState<AgentWorkerRow[]>(initialWorkers);
   const [zeroHitl, setZeroHitl] = useState(initialWorkers[0]?.zeroHitl ?? true);
   const [logs, setLogs] = useState<AgentLogRow[]>(initialLogs);
   const [ragPlaybooks, setRagPlaybooks] = useState<AgentRagPlaybookRow[]>(initialRagPlaybooks);
   const [sidecar, setSidecar] = useState(initialSidecar);
+  const [sidecarLogs, setSidecarLogs] = useState(initialSidecarLogs);
   const [qaSummary, setQaSummary] = useState(initialQaSummary);
 
   // Simple 2-box Create Backlink state
@@ -102,7 +106,7 @@ export function AgentWorkspace({
   const [showOptional, setShowOptional] = useState(false);
 
   // Clean right-pane tab state + collapsible advanced tools
-  const [rightTab, setRightTab] = useState<"activity" | "fixes">("activity");
+  const [rightTab, setRightTab] = useState<"activity" | "fixes" | "console">("activity");
   const [showTools, setShowTools] = useState(false);
   const [showTeach, setShowTeach] = useState(false);
 
@@ -129,11 +133,13 @@ export function AgentWorkspace({
           logs?: AgentLogRow[];
           ragPlaybooks?: AgentRagPlaybookRow[];
           sidecar?: typeof initialSidecar;
+          sidecarLogs?: Array<{ ts: string; level: string; msg: string }>;
           qaSummary?: typeof initialQaSummary;
         };
         if (data.logs) setLogs(data.logs);
         if (data.ragPlaybooks) setRagPlaybooks(data.ragPlaybooks);
         if (data.sidecar) setSidecar(data.sidecar);
+        if (data.sidecarLogs) setSidecarLogs(data.sidecarLogs);
         if (data.qaSummary) setQaSummary(data.qaSummary);
       } catch {
         // Ignore transient poll error
@@ -141,6 +147,27 @@ export function AgentWorkspace({
     }, 2500);
     return () => clearInterval(t);
   }, [hasActiveJob]);
+
+  async function refreshAgentState() {
+    try {
+      const res = await fetch("/api/modules/agent");
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        logs?: AgentLogRow[];
+        ragPlaybooks?: AgentRagPlaybookRow[];
+        sidecar?: typeof initialSidecar;
+        sidecarLogs?: Array<{ ts: string; level: string; msg: string }>;
+        qaSummary?: typeof initialQaSummary;
+      };
+      if (data.logs) setLogs(data.logs);
+      if (data.ragPlaybooks) setRagPlaybooks(data.ragPlaybooks);
+      if (data.sidecar) setSidecar(data.sidecar);
+      if (data.sidecarLogs) setSidecarLogs(data.sidecarLogs);
+      if (data.qaSummary) setQaSummary(data.qaSummary);
+    } catch {
+      // Ignore network hiccup
+    }
+  }
 
   async function toggleZeroHitl() {
     const next = !zeroHitl;
@@ -643,6 +670,22 @@ export function AgentWorkspace({
                   <span>Learned Fixes</span>
                   <span className="opacity-70">{ragPlaybooks.length}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRightTab("console");
+                    void refreshAgentState();
+                  }}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs font-semibold ${
+                    rightTab === "console"
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <Terminal className="h-3.5 w-3.5" />
+                  <span>Bot Log</span>
+                  <span className="opacity-70">{sidecarLogs.length}</span>
+                </button>
               </div>
 
               {rightTab === "activity" ? (
@@ -653,6 +696,15 @@ export function AgentWorkspace({
                   className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-500 hover:bg-slate-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              ) : rightTab === "console" ? (
+                <button
+                  type="button"
+                  onClick={() => void refreshAgentState()}
+                  title="Refresh bot logs"
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
                 </button>
               ) : (
                 <button
@@ -666,7 +718,33 @@ export function AgentWorkspace({
               )}
             </div>
 
-            {rightTab === "activity" ? (
+            {rightTab === "console" ? (
+              <div className="max-h-[540px] space-y-1 overflow-y-auto bg-slate-950 p-3 font-mono text-[11px] text-slate-200">
+                {sidecarLogs.length === 0 ? (
+                  <div className="py-6 text-center text-slate-400">
+                    No Chrome bot events recorded yet. Run a task on the left to see live browser steps.
+                  </div>
+                ) : (
+                  sidecarLogs.map((ln, idx) => (
+                    <div key={`${ln.ts}-${idx}`} className="flex items-start gap-2 border-b border-slate-800/70 py-1">
+                      <span className="shrink-0 text-slate-500">[{ln.ts}]</span>
+                      <span
+                        className={`shrink-0 uppercase ${
+                          ln.level === "error"
+                            ? "text-rose-400"
+                            : ln.level === "warning" || ln.level === "warn"
+                            ? "text-amber-400"
+                            : "text-emerald-400"
+                        }`}
+                      >
+                        {ln.level.slice(0, 4)}
+                      </span>
+                      <span className="break-all text-slate-200">{ln.msg}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : rightTab === "activity" ? (
               <div className="max-h-[540px] divide-y divide-slate-100 overflow-y-auto px-3">
                 {logs.map((row) => {
                   const ts = new Date(row.createdAt).toLocaleTimeString([], {

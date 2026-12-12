@@ -1,7 +1,7 @@
 import { desc, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { agentLogs, agentWorkers, backlinks } from "@/db/schema";
-import { checkBrowserSidecarHealth, listAgentRagPlaybooks } from "@/lib/agent-runtime";
+import { checkBrowserSidecarHealth, getBrowserSidecarLogs, listAgentRagPlaybooks } from "@/lib/agent-runtime";
 import { requireModuleSession } from "@/lib/module-guard";
 import { ensureModulesReady } from "@/lib/modules-db";
 import { AgentWorkspace } from "@/components/AgentWorkspace";
@@ -12,7 +12,7 @@ export default async function AgentPage() {
   const user = await requireModuleSession("canViewAgent");
   await ensureModulesReady();
 
-  const [workers, logs, [qaSummary], ragPlaybooks, sidecar] = await Promise.all([
+  const [workers, logs, [qaSummary], ragPlaybooks, sidecar, sidecarLogs] = await Promise.all([
     db.select().from(agentWorkers),
     db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50),
     db
@@ -24,6 +24,7 @@ export default async function AgentPage() {
       .from(backlinks),
     listAgentRagPlaybooks(30),
     checkBrowserSidecarHealth(),
+    getBrowserSidecarLogs(40),
   ]);
 
   return (
@@ -46,6 +47,7 @@ export default async function AgentPage() {
         updatedAt: p.updatedAt.toISOString(),
       }))}
       initialSidecar={sidecar}
+      initialSidecarLogs={sidecarLogs}
     />
   );
 }

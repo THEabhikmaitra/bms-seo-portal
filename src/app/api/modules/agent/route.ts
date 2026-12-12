@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { agentLogs, agentRagPlaybooks, agentWorkers, backlinks } from "@/db/schema";
 import {
   checkBrowserSidecarHealth,
+  getBrowserSidecarLogs,
   listAgentRagPlaybooks,
   runAutonomousBacklinkTask,
   teachAgentRagPatch,
@@ -112,7 +113,7 @@ export async function GET(request: Request) {
     });
   }
 
-  const [workers, logs, [qaSummary], ragPlaybooks, sidecar] = await Promise.all([
+  const [workers, logs, [qaSummary], ragPlaybooks, sidecar, sidecarLogs] = await Promise.all([
     db.select().from(agentWorkers),
     db.select().from(agentLogs).orderBy(desc(agentLogs.id)).limit(50),
     db
@@ -124,6 +125,7 @@ export async function GET(request: Request) {
       .from(backlinks),
     listAgentRagPlaybooks(30),
     checkBrowserSidecarHealth(),
+    getBrowserSidecarLogs(40),
   ]);
 
   const data = {
@@ -136,6 +138,7 @@ export async function GET(request: Request) {
     },
     ragPlaybooks,
     sidecar,
+    sidecarLogs,
   };
 
   if (format === "msgpack") {

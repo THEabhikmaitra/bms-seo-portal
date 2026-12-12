@@ -1,6 +1,13 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { agentLogs, agentRagPlaybooks, outreachMailboxes, outreachProspects } from "@/db/schema";
+import {
+  agentLogs,
+  agentRagPlaybooks,
+  outreachMailboxes,
+  outreachProspects,
+  userAiConfigs,
+} from "@/db/schema";
+import { decryptSecret } from "./crypto";
 import {
   type AgentPlaybookStep,
   type BlockerClassification,
@@ -25,6 +32,49 @@ export interface SidecarStatus {
 
 export function getBrowserSidecarUrl(): string {
   return (process.env.AGENT_BROWSER_SIDECAR_URL || "http://127.0.0.1:8091").replace(/\/+$/, "");
+}
+
+export interface SidecarLogLine {
+  ts: string;
+  level: string;
+  msg: string;
+}
+
+export async function getBrowserSidecarLogs(limit = 40): Promise<SidecarLogLine[]> {
+  const url = getBrowserSidecarUrl();
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 1400);
+  try {
+    const res = await fetch(`${url}/logs?limit=${limit}`, { signal: ctrl.signal });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { logs?: SidecarLogLine[] };
+    return Array.isArray(data?.logs) ? data.logs : [];
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+async function getUserAiKeysForSidecar(userId: number) {
+  try {
+    const [cfg] = await db
+      .select()
+      .from(userAiConfigs)
+      .where(eq(userAiConfigs.userId, userId))
+      .limit(1);
+    if (!cfg) return undefined;
+    return {
+      preferredProvider: cfg.preferredProvider || "auto",
+      modelName: cfg.modelName || "",
+      groq: cfg.groqKeyEnc ? decryptSecret(cfg.groqKeyEnc) : "",
+      openrouter: cfg.openrouterKeyEnc ? decryptSecret(cfg.openrouterKeyEnc) : "",
+      nvidia_nim: cfg.nvidiaKeyEnc ? decryptSecret(cfg.nvidiaKeyEnc) : "",
+      gemini: cfg.geminiKeyEnc ? decryptSecret(cfg.geminiKeyEnc) : "",
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function checkBrowserSidecarHealth(): Promise<SidecarStatus> {
@@ -315,14 +365,17 @@ export async function runAutonomousBacklinkTask(params: {
     };
   }
 
-  // Query Outreach mailbox identity if verification email might be needed
-  const [mailbox] = await db
-    .select({ email: outreachMailboxes.email })
-    .from(outreachMailboxes)
-    .where(eq(outreachMailboxes.userId, params.userId))
-    .limit(1);
+  // Query Outreach mailbox + user free open-source/open-weight AI keys
+  const [[mailbox], aiKeys] = await Promise.all([
+    db
+      .select({ email: outreachMailboxes.email })
+      .from(outreachMailboxes)
+      .where(eq(outreachMailboxes.userId, params.userId))
+      .limit(1),
+    getUserAiKeysForSidecar(params.userId),
+  ]);
 
-  // Try Python browser-use + Ollama/Cloud sidecar if online
+  // Try Python Playwright + browser-use sidecar if online
   const sidecarCall = await callSidecarEndpoint<{
     status: "ok" | "hitl_paused" | "failed";
     publishedUrl?: string;
@@ -341,6 +394,7 @@ export async function runAutonomousBacklinkTask(params: {
       backlinkType,
       cmsSignature,
       zeroHitl: params.zeroHitl,
+      aiKeys,
       ragPlaybooks: ragLessons.map((l) => ({
         id: l.id,
         title: l.title,
@@ -602,6 +656,7 @@ export async function submitOutreachFormViaAgent(params: {
     };
   }
 
+  const aiKeys = await getUserAiKeysForSidecar(params.userId);
   const sidecarCall = await callSidecarEndpoint<{
     status: "ok" | "hitl_paused" | "failed";
     message?: string;
@@ -616,6 +671,7 @@ export async function submitOutreachFormViaAgent(params: {
       message: params.draftBody,
       name: prospect.contactName,
       targetUrl: prospect.targetUrl,
+      aiKeys,
       ragPlaybooks: discovery.ragMatches.map((r) => ({
         id: r.id,
         title: r.title,
