@@ -11,6 +11,7 @@ import {
   ChevronUp,
   FileText,
   Globe,
+  KeyRound,
   Link2,
   Loader2,
   MessageCircle,
@@ -66,6 +67,7 @@ export interface AgentRagPlaybookRow {
 }
 
 const LINK_TYPES = [
+  { id: "telegraph", label: "Telegraph", Icon: Zap },
   { id: "citation", label: "Directory", Icon: Building2 },
   { id: "profile", label: "Profile", Icon: User },
   { id: "article", label: "Article", Icon: FileText },
@@ -193,6 +195,25 @@ export function AgentWorkspace({
       const data = (await res.json()) as { workers: AgentWorkerRow[] };
       setNodes(data.workers);
       setNotice(enable ? "Active" : "Paused");
+    }
+  }
+
+  async function openLoginChrome() {
+    if (!targetSiteUrl.trim() || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/modules/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "open_login", url: targetSiteUrl.trim() }),
+      });
+      const data = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      setNotice(data.message || data.error || "Check Chrome window");
+      setRightTab("console");
+      await refreshAgentState();
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -472,15 +493,27 @@ export function AgentWorkspace({
               </div>
 
               <form onSubmit={startBot} className="space-y-2.5">
-                <div className="relative">
-                  <Globe className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-                  <input
-                    required
-                    value={targetSiteUrl}
-                    onChange={(e) => setTargetSiteUrl(e.target.value)}
-                    placeholder="Site URL (where to post)"
-                    className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/50 pr-3 pl-9 text-xs outline-none focus:border-indigo-400 focus:bg-white"
-                  />
+                <div className="flex items-center gap-1.5">
+                  <div className="relative min-w-0 flex-1">
+                    <Globe className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
+                    <input
+                      required
+                      value={targetSiteUrl}
+                      onChange={(e) => setTargetSiteUrl(e.target.value)}
+                      placeholder="Site URL (telegra.ph, plurk.com, blog...)"
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/50 pr-3 pl-9 text-xs outline-none focus:border-indigo-400 focus:bg-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busy || !targetSiteUrl.trim()}
+                    onClick={() => void openLoginChrome()}
+                    title="Open Chrome to log in once (saves cookies for bot)"
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    <KeyRound className="h-3.5 w-3.5 text-amber-600" />
+                    <span>Log In</span>
+                  </button>
                 </div>
 
                 <div className="relative">
@@ -507,14 +540,19 @@ export function AgentWorkspace({
                 )}
 
                 {/* Visual Icon Selector */}
-                <div className="grid grid-cols-5 gap-1.5 pt-0.5">
+                <div className="grid grid-cols-3 gap-1.5 pt-0.5 sm:grid-cols-6">
                   {LINK_TYPES.map(({ id, label, Icon }) => {
                     const active = backlinkType === id;
                     return (
                       <button
                         key={id}
                         type="button"
-                        onClick={() => setBacklinkType(id)}
+                        onClick={() => {
+                          setBacklinkType(id);
+                          if (id === "telegraph" && !targetSiteUrl.trim()) {
+                            setTargetSiteUrl("https://telegra.ph");
+                          }
+                        }}
                         className={`flex flex-col items-center justify-center gap-1 rounded-lg border py-2 text-[10px] font-semibold transition-colors ${
                           active
                             ? "border-slate-900 bg-slate-900 text-white"

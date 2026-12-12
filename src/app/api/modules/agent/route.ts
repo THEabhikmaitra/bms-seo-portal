@@ -7,6 +7,7 @@ import {
   checkBrowserSidecarHealth,
   getBrowserSidecarLogs,
   listAgentRagPlaybooks,
+  openLoginBrowserOnSidecar,
   runAutonomousBacklinkTask,
   teachAgentRagPatch,
 } from "@/lib/agent-runtime";
@@ -205,6 +206,19 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    (body as { action?: string }).action === "open_login"
+  ) {
+    const rawUrl = String((body as { url?: string }).url || "").trim();
+    if (!rawUrl || rawUrl.length < 3) {
+      return NextResponse.json({ error: "Enter site URL first" }, { status: 400 });
+    }
+    const res = await openLoginBrowserOnSidecar(rawUrl);
+    return NextResponse.json(res, { status: res.ok ? 200 : 400 });
   }
 
   if (
