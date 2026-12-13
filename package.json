@@ -43,7 +43,7 @@
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
     "imapflow": "^2.12.2",
-    "jose": "^6.0.10",
+    "jose": "^6.3.1",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.2",
     "lucide-react": "^1.87.0",
