@@ -12,7 +12,7 @@ import {
   targetLinks,
   users,
 } from "@/db/schema";
-import { discoverProjectTargetUrls } from "@/lib/backlink-sync";
+import { discoverProjectTargetUrls, isSitemapOrFeedUrl } from "@/lib/backlink-sync";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { resolveOsmLocationContext } from "@/lib/free-geo-osm";
 import {
@@ -578,12 +578,40 @@ export async function POST(request: Request) {
       .limit(1);
     if (!proj) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 
-    const found = await discoverProjectTargetUrls(proj.domain, 25);
     const existingLinks = await db
-      .select({ urlHash: targetLinks.urlHash })
+      .select({ id: targetLinks.id, url: targetLinks.url, urlHash: targetLinks.urlHash })
       .from(targetLinks)
       .where(eq(targetLinks.projectId, proj.id));
-    const existingSet = new Set(existingLinks.map((e) => e.urlHash));
+
+    // Prune/deactivate previously imported raw sitemap XML/GZ rows without cascading backlinks
+    const badSitemapIds = existingLinks
+      .filter((e) => isSitemapOrFeedUrl(e.url))
+      .map((e) => e.id);
+    if (badSitemapIds.length > 0) {
+      const referenced = await db
+        .selectDistinct({ targetLinkId: backlinks.targetLinkId })
+        .from(backlinks)
+        .where(inArray(backlinks.targetLinkId, badSitemapIds));
+      const refSet = new Set(referenced.map((r) => r.targetLinkId));
+      const deletableIds = badSitemapIds.filter((id) => !refSet.has(id));
+      const disableIds = badSitemapIds.filter((id) => refSet.has(id));
+      if (deletableIds.length > 0) {
+        await db.delete(targetLinks).where(inArray(targetLinks.id, deletableIds));
+      }
+      if (disableIds.length > 0) {
+        await db
+          .update(targetLinks)
+          .set({ isActive: false })
+          .where(inArray(targetLinks.id, disableIds));
+      }
+    }
+
+    const found = (await discoverProjectTargetUrls(proj.domain, 25)).filter(
+      (item) => !isSitemapOrFeedUrl(item.url)
+    );
+    const existingSet = new Set(
+      existingLinks.filter((e) => !isSitemapOrFeedUrl(e.url)).map((e) => e.urlHash)
+    );
     const rowsToInsert = found
       .map((item) => {
         try {

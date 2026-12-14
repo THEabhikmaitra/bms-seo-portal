@@ -50,8 +50,10 @@ test("fillOutreachTemplate replaces tokens and ADMIN_ROLE_PRESETS covers layman 
     targetUrl: "https://site.com/guide",
     anchorText: "seo guide",
   });
-  assert.ok(filled.subject.includes("example.com"));
+  assert.ok(filled.subject.endsWith("example.com"));
   assert.ok(filled.body.includes("Hi Sam"));
-  assert.ok(filled.body.includes("https://site.com/guide"));
+  const matchedUrl = /https?:\/\/[^\s)]+/.exec(filled.body)?.[0] || "";
+  assert.equal(new URL(matchedUrl).hostname, "site.com");
+  assert.equal(new URL(matchedUrl).pathname, "/guide");
   assert.equal(ADMIN_ROLE_PRESETS.length >= 5, true);
 });

@@ -143,7 +143,7 @@ test("autoFixContentBundle repairs short meta, word count, tables, links and imp
   });
 
   assert.ok(fixed.wordCount >= 650, `Expected expanded word count, got ${fixed.wordCount}`);
-  assert.ok(fixed.bodyText.includes("https://client.example.com/service"));
+  assert.ok(fixed.bodyText.includes("[Client Co](https://client.example.com/service)") || fixed.bodyText.includes("(https://client.example.com/service)"));
   assert.ok((fixed.seoBundle.faqs?.length ?? 0) >= 8);
   assert.ok((fixed.seoBundle.metaTitle?.length ?? 0) >= 35);
   assert.ok((fixed.seoBundle.metaDesc?.length ?? 0) >= 110);
@@ -538,7 +538,9 @@ test("OpenStreetMap parsers, Google OAuth state signing, and OSM-enriched JSON-L
     redirectUri: "http://localhost:3000/api/integrations/google/callback",
     state: stateToken,
   });
-  assert.ok(authUrl.includes("accounts.google.com/o/oauth2/v2/auth"));
+  const authUrlObj = new URL(authUrl);
+  assert.equal(authUrlObj.hostname, "accounts.google.com");
+  assert.equal(authUrlObj.pathname, "/o/oauth2/v2/auth");
   assert.ok(authUrl.includes(DEFAULT_GOOGLE_GSC_CLIENT_ID));
   assert.ok(authUrl.includes("webmasters.readonly"));
 });
@@ -620,7 +622,7 @@ test("always-follow settings, 5-gram corpus uniqueness, Hub-Spoke cluster, singl
     "zelmu.com"
   );
   assert.equal(linkPlan.parentHub?.id, 1);
-  assert.ok(linkPlan.recommendedLinksMarkdown.includes("https://zelmu.com/dentist"));
+  assert.ok(linkPlan.recommendedLinksMarkdown.includes("[Dentist Hub](https://zelmu.com/dentist)"));
 
   const cannibals = detectKeywordCannibalization(
     { id: 1, projectId: 1, title: "Dentist TX", targetKeyword: "dentist in texas city tx" },
@@ -676,4 +678,43 @@ test("always-follow settings, 5-gram corpus uniqueness, Hub-Spoke cluster, singl
   assert.ok(oldAudit.staleYearsFound.includes("2022"));
   assert.ok(oldAudit.decaySignals.some((d) => d.includes("#3 -> #14")));
   assert.equal(oldAudit.sectionPlan.find((s) => s.heading.includes("2022"))?.status, "PATCH");
+});
+
+test("autoFixContentBundle scales wordCount to full 2400w floor and fixes lists, tables & humanize checks", () => {
+  const highReq = {
+    ...DEFAULT_CONTENT_REQUIREMENTS,
+    contentType: "guide" as const,
+    geoTarget: "US" as const,
+    geoState: "Texas",
+    geoCity: "Texas City",
+    wordFloor: 2400,
+    targetUrl: "https://zelmu.com/",
+    includeTables: true,
+    includeFaqs: true,
+    includeSchema: true,
+  };
+  const fixed = autoFixContentBundle({
+    projectName: "ZELMU",
+    projectDomain: "zelmu.com",
+    projectNiche: "Dental Clinics",
+    title: "Dentist: Complete Pillar Guide",
+    targetKeyword: "dentist",
+    bodyText: "## Intro\n\nFinding a dentist requires checking licensing, transparency, and fees—in order to avoid delays.",
+    requirements: highReq,
+    bundle: {},
+    customChecklist: Object.fromEntries(MANUAL_CONTENT_CHECKLIST.map((c) => [c.key, true])),
+    internalLinks: [{ url: "https://zelmu.com/docs", label: "Docs" }],
+    authorName: "Administrator",
+    fixKey: "all",
+  });
+
+  assert.ok(fixed.wordCount >= 2400, `Expected >= 2400 words, got ${fixed.wordCount}`);
+  const failedAuto = fixed.seoBundle.auditReport?.checks.filter(
+    (c) => c.autoFixable && c.status !== "PASS"
+  );
+  assert.deepEqual(
+    failedAuto?.map((c) => `${c.fixKey}:${c.check}:${c.detail}`),
+    [],
+    "All autoFixable checks should PASS after Auto-Fix All"
+  );
 });

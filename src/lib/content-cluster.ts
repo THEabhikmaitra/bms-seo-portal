@@ -95,7 +95,7 @@ export function replaceMarkdownH2Section(
 export function buildWordShingles(text: string, n = 5): Set<string> {
   const words = String(text || "")
     .toLowerCase()
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\[\]]{1,200})\]\([^()\s]{1,400}\)/g, "$1")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -326,7 +326,8 @@ export function generateHubAndSpokePlan(params: {
   placeLabel?: string;
 }): ClusterBlueprintSeed[] {
   const cleanKw = params.seedKeyword.trim();
-  const baseWords = cleanKw.replace(/\s+\b(?:in|near)\b\s+.+$/i, "").trim() || cleanKw;
+  const prepIdx = cleanKw.search(/\s+(?:in|near)\s+/i);
+  const baseWords = (prepIdx > 0 ? cleanKw.slice(0, prepIdx) : cleanKw).trim() || cleanKw;
   const place = (params.placeLabel || "").trim();
   const locSuffix = place ? ` in ${place}` : "";
   const cap = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());

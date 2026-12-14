@@ -147,7 +147,6 @@ export class AsyncConcurrencySemaphore {
             if (idx !== -1) this.queue.splice(idx, 1);
             reject(new Error("Queue wait timeout"));
           }, this.maxWaitMs);
-          entry.timer.unref?.();
         }
         this.queue.push(entry);
       });
@@ -290,8 +289,16 @@ async function callOpenAiCompatible(
 ): Promise<string> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  const isOpenRouter = endpoint.includes("openrouter.ai");
-  const isNvidiaNim = endpoint.includes("integrate.api.nvidia.com");
+  const endpointHost = (() => {
+    try {
+      return new URL(endpoint).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  })();
+  const isOpenRouter =
+    endpointHost === "openrouter.ai" || endpointHost.endsWith(".openrouter.ai");
+  const isNvidiaNim = endpointHost === "integrate.api.nvidia.com";
   try {
     const res = await fetch(endpoint, {
       method: "POST",

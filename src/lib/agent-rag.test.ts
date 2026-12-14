@@ -120,7 +120,7 @@ test("extractContactAndFormsFromHtml extracts clean emails, write-for-us links, 
   `;
   const parsed = extractContactAndFormsFromHtml(html, "https://techsite.io/");
   assert.deepEqual(parsed.emails, ["editor@techsite.io"]);
-  assert.ok(parsed.contactPages.includes("https://techsite.io/write-for-us"));
+  assert.ok(parsed.contactPages.some((u) => new URL(u).hostname === "techsite.io" && new URL(u).pathname === "/write-for-us"));
   assert.equal(parsed.forms.length, 1);
   assert.equal(parsed.forms[0].actionUrl, "https://techsite.io/submit-pitch");
   assert.equal(parsed.forms[0].fields.length, 3);

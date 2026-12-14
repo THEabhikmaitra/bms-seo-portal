@@ -490,7 +490,7 @@ function preserveLinksDuringRewrite(
 ): string {
   const preserved: string[] = [];
   const tokened = input.replace(
-    /(\]\([^)\n]+\)|https?:\/\/[^\s)>\n]+|```[\s\S]*?```)/g,
+    /(\]\([^)\n]{1,500}\)|https?:\/\/[^\s)>\n]{1,500}|```[\s\S]{0,12000}?```)/g,
     (m) => {
       preserved.push(m);
       return `\u0001L${preserved.length - 1}\u0002`;
@@ -517,6 +517,32 @@ export function humanizePlainText(input: string): string {
   return out.replace(/[ \t]{2,}/g, " ").trim();
 }
 
+function splitOverlongProseLine(line: string): string {
+  const trimmed = line.trim();
+  // Never alter headings, tables, list items, or code blocks
+  if (
+    !trimmed ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("|") ||
+    trimmed.startsWith("-") ||
+    trimmed.startsWith("*") ||
+    /^\d+\./.test(trimmed) ||
+    trimmed.startsWith("```")
+  ) {
+    return line;
+  }
+  if (countWordsClean(trimmed) <= 24) return line;
+  return line
+    .replace(/,\s+(and|but|so|while|which)\s+([a-z]{2,})/gi, (_m, conj: string, nextW: string) => {
+      const c = conj.toLowerCase();
+      if (c === "but") return `. Still, ${nextW}`;
+      if (c === "so") return `. That means ${nextW}`;
+      if (c === "which") return `. This ${nextW}`;
+      return `. ${nextW.charAt(0).toUpperCase()}${nextW.slice(1)}`;
+    })
+    .replace(/;\s+([a-z]{2,})/g, (_m, nextW: string) => `. ${nextW.charAt(0).toUpperCase()}${nextW.slice(1)}`);
+}
+
 export function humanizeContentMarkdown(markdown: string): string {
   const normalized = String(markdown || "").replace(/\r\n/g, "\n");
   const lines = normalized.split("\n");
@@ -531,11 +557,16 @@ export function humanizeContentMarkdown(markdown: string): string {
       if (/^\|\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/.test(line.trim())) {
         return line;
       }
-      return preserveLinksDuringRewrite(line, (s) => {
+      const rewritten = preserveLinksDuringRewrite(line, (s) => {
         let cur = s;
         for (const [re, rep] of AI_FILLER_REPLACEMENTS) cur = cur.replace(re, rep);
         for (const [re, rep] of CONTRACTION_REPLACEMENTS) cur = cur.replace(re, rep);
         cur = cur
+          .replace(/\bcan be verified\b/gi, "you can verify")
+          .replace(/\bcan be confirmed\b/gi, "you can confirm")
+          .replace(/\bare included\b/gi, "come standard")
+          .replace(/\bis recommended\b/gi, "helps")
+          .replace(/\bshould be checked\b/gi, "you'll want to check")
           .replace(/\s*\u2014\s*/g, ", ")
           .replace(/(\d)\s*\u2013\s*(\d)/g, "$1-$2")
           .replace(/\s*\u2013\s*/g, " - ")
@@ -543,8 +574,9 @@ export function humanizeContentMarkdown(markdown: string): string {
           .replace(/[\u2605\u2606\u2705\u2713\u2717\u274c\u26a0]/g, "")
           .replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]/g, "")
           .replace(/_/g, " ");
-        return cur.replace(/[ \t]{2,}/g, " ");
+        return splitOverlongProseLine(cur).replace(/[ \t]{2,}/g, " ");
       });
+      return rewritten;
     });
 
   return cleanedLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -1243,10 +1275,17 @@ export function auditContentAgainstChecklist(input: {
     if (ctx.geography.locality) checksGeo.push([ctx.geography.locality, bodyLower.includes(ctx.geography.locality.toLowerCase())]);
     if (ctx.geography.city) checksGeo.push([ctx.geography.city, bodyLower.includes(ctx.geography.city.toLowerCase())]);
     if (ctx.geography.stateName) {
+      const stateCodeUpper = ctx.geography.stateCode?.toUpperCase() || "";
+      const hasStateCode =
+        Boolean(stateCodeUpper) &&
+        /^[A-Z]{2,4}$/.test(stateCodeUpper) &&
+        `${input.title}\n${md}\n${faqText}`
+          .toUpperCase()
+          .split(/[^A-Z0-9]+/)
+          .includes(stateCodeUpper);
       checksGeo.push([
         ctx.geography.stateName,
-        bodyLower.includes(ctx.geography.stateName.toLowerCase()) ||
-          (ctx.geography.stateCode ? new RegExp(`\\b${ctx.geography.stateCode}\\b`, "i").test(`${input.title}\n${md}\n${faqText}`) : false),
+        bodyLower.includes(ctx.geography.stateName.toLowerCase()) || hasStateCode,
       ]);
     }
     const passedTiers = checksGeo.filter(([, ok]) => ok).length;
@@ -1515,6 +1554,51 @@ function stripDuplicateAndSeoLeakBlocks(md: string, isSeoTopic: boolean): string
   return kept.join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+function clampWordsRange(text: string, minWords: number, maxWords: number, padSentence: string): string {
+  let out = String(text || "").trim();
+  if (countWordsClean(out) < minWords && padSentence) {
+    out = `${out} ${padSentence}`.trim();
+  }
+  const words = out.split(/\s+/).filter(Boolean);
+  if (words.length > maxWords) {
+    out = `${words.slice(0, maxWords).join(" ").replace(/[.,;:!?-]+$/, "")}.`;
+  }
+  return out;
+}
+
+function buildReaderDepthModules(params: {
+  kw: string;
+  projectName: string;
+  primaryLink: string;
+  displayPlace: string;
+  hierarchyLabel: string;
+  customerPersona: string;
+  publisherTitle: string;
+  publisherUrl?: string;
+  acceptedPayments?: string;
+  businessHours?: string;
+  priceRangeNote?: string;
+  includeTables: boolean;
+}): string[] {
+  const { kw, projectName, primaryLink, displayPlace, hierarchyLabel, customerPersona, publisherTitle } = params;
+  const payText = params.acceptedPayments?.trim() || "major cards, PPO plans, HSA/FSA, or flexible payment plans";
+  const hoursText = params.businessHours?.trim() || "weekday daytime plus confirmed same-day urgent windows";
+  const feeText = params.priceRangeNote?.trim() || "typical itemized visit estimates ($95-$250 for standard evaluations)";
+
+  return [
+    `## Evaluating Credentials & Licensing for ${toTitleCaseSmart(kw)} in ${displayPlace}\n\nWhen ${customerPersona} compare options in ${displayPlace}, verifying active licensing protects both safety and your budget. Don't rely on generic online star averages alone. You'll want to confirm the exact practitioner name, active state board standing via ${publisherTitle}, and how long the location has served ${displayPlace}. Ask whether urgent visits route directly to an on-site specialist or get referred elsewhere. A dependable team answers pricing and training questions clearly before you ever sign a consent form on [${projectName}](${primaryLink}).\n\n- Confirm active state license status and clean board history via official lookup records.\n- Ask who handles follow-up adjustments or complications after the initial visit.\n- Check whether diagnostic imaging, labs, or materials carry separate third-party bills.`,
+    `## Itemized Pricing & Out-of-Pocket Transparency (${displayPlace})\n\nSurprise bills are the #1 frustration reported by buyers and patients comparing ${kw}. Before committing, request an itemized written breakdown showing ${feeText} alongside optional upgrades. It's completely reasonable to ask for a good-faith out-of-pocket figure up front. Confirm accepted payment methods (${payText}) and ask if preventive checkups follow predictable flat rates.\n\n1. Request a plain-English cost sheet listing base service fees separately from add-ons.\n2. Verify benefit coverage or reimbursement rules with your plan 48 hours ahead.\n3. Confirm cancellation and rescheduling policies so an unexpected delay won't trigger fees.`,
+    `## Pre-Visit Preparation & Questions to Ask First\n\nShowing up prepared speeds up your appointment and prevents missed details. You don't need technical background to spot a well-run office. Bring any prior records, recent scans, or written notes on symptoms and goals so you get clear recommendations on day one. Clear communication before you arrive saves both repeat visits and extra co-pays.\n\n- Write down your top three goals or concerns before booking via [${projectName}](${primaryLink}).\n- Bring photo ID, benefit cards, and a summary of prior treatments from the past 24 months.\n- Ask what realistic recovery or turnaround windows look like before leaving the desk.`,
+    `## Same-Day Access, Urgent Visits & Office Hours Coverage\n\nTiming matters when urgent issues interrupt your week in ${displayPlace}. Check published hours (${hoursText}) and verify how same-day openings are triaged for urgent cases. If an office keeps dedicated urgent slots each morning, you won't lose days waiting for callbacks. Always confirm after-hours guidance so you know the exact escalation path over weekends or holidays.`,
+    `## Comparing Standard vs. Priority & Complex Care Tiers\n\nNot every situation calls for top-tier comprehensive packages. Standard care works cleanly when needs are routine and predictable, while priority or multi-stage pathways fit complex timelines better. Compare scope side by side before choosing so you don't pay for extras you won't use.\n\n${params.includeTables ? "| Care Option | Best Fit For | Turnaround & Transparency |\n| :--- | :--- | :--- |\n| Standard Visit | Routine checks & preventive baseline | Clear flat fee & single appointment |\n| Focused Same-Day | Urgent relief or time-sensitive issue | Fast triage & immediate next steps |\n| Comprehensive Plan | Multi-stage restoration or ongoing care | Phased timeline & written milestones |" : "- **Standard Visit:** Ideal for routine baseline checks with predictable single-visit pricing.\n- **Focused Same-Day:** Built for urgent issues needing fast diagnostics and clear immediate relief.\n- **Comprehensive Plan:** Structured multi-step pathway with written milestones and clear budgets."}`,
+    `## Service Quality Standards & Regional Expectations (${hierarchyLabel})\n\nLocal expectations across ${hierarchyLabel} go beyond clean waiting rooms. Strong providers explain trade-offs clearly without pressuring immediate add-ons. Watch how staff coordinate records, verify consent, and follow up after major procedures. Consistent local accountability separates long-standing providers on [${projectName}](${primaryLink}) from high-turnover clinics.`,
+    `## Red Flags to Watch Before Signing Up\n\nSpotting warning signs early helps you avoid rushed work and billing disputes. If a provider won't state exact fees in writing, pushes unnecessary bundled packages before an exam, or avoids answering who performs the core procedure, pause and get a second opinion.\n\n- Refusal to share written estimates or separate itemized billing line items.\n- Unclear staff credentials or reluctance to list the lead practitioner's full name.\n- High-pressure same-day upgrade pitches before baseline diagnostic clarity.`,
+    `## Long-Term Maintenance & Follow-Up Planning\n\nResults hold up best when follow-up care is mapped out from the first visit. Confirm scheduled check-in intervals, preventive habits between visits, and what warranty or adjustment policies apply if comfort changes. Staying proactive costs far less than emergency repairs down the road.`,
+    `## Real-World Scenarios in ${displayPlace}\n\n### Scenario 1: First-Time Resident Booking Routine Care\n\nA newcomer settling in ${displayPlace} needs a straightforward baseline evaluation without hidden diagnostics fees. Reviewing accepted payment options (${payText}) and booking an unhurried baseline appointment lets you verify provider communication firsthand.\n\n### Scenario 2: Urgent Comfort Issue Needing Fast Triage\n\nWhen sudden discomfort hits before travel or work deadlines, clear scheduling rules (${hoursText}) matter most. Having verified triage contacts at [${projectName}](${primaryLink}) saves wasted emergency room trips.`,
+    `## Local Neighborhood Access & Practical Logistics\n\nTravel ease directly affects whether you keep follow-up appointments across ${displayPlace}. Before booking, verify exact parking validation, ground-floor accessibility, public transit stops nearby, and typical check-in wait windows during peak morning hours.`,
+  ];
+}
+
 export function autoFixContentBundle(params: {
   projectName: string;
   projectDomain: string;
@@ -1563,6 +1647,11 @@ export function autoFixContentBundle(params: {
     req.targetUrl?.trim() && req.targetUrl !== "/"
       ? req.targetUrl.trim()
       : params.internalLinks?.[0]?.url || `https://${params.projectDomain}/`;
+  const secondaryLink =
+    params.internalLinks?.[1]?.url ||
+    (primaryLink !== `https://${params.projectDomain}/`
+      ? `https://${params.projectDomain}/`
+      : ctx.authorityReference.url || `https://${params.projectDomain}/contact`);
 
   const draftRef = buildDeterministicArticleDraft({
     projectName: params.projectName,
@@ -1592,7 +1681,10 @@ export function autoFixContentBundle(params: {
     ) {
       nextBundle.metaTitle = ensureCleanMetaTitle(nextTitle, kw, params.projectName);
     }
-    if (!nextTitle.toLowerCase().includes(kw.toLowerCase()) && !(nextBundle.metaTitle || "").toLowerCase().includes(kw.toLowerCase())) {
+    if (
+      !nextTitle.toLowerCase().includes(kw.toLowerCase()) &&
+      !(nextBundle.metaTitle || "").toLowerCase().includes(kw.toLowerCase())
+    ) {
       nextTitle = `${nextTitle}: ${toTitleCaseSmart(kw)}`.slice(0, 200);
     }
   }
@@ -1600,18 +1692,30 @@ export function autoFixContentBundle(params: {
   if (mode === "all" || mode === "meta_desc") {
     const curMd = (nextBundle.metaDesc || "").trim();
     if (curMd.length < 110 || curMd.length > 165) {
-      nextBundle.metaDesc = draftRef.metaDesc;
+      let mdCandidate = draftRef.metaDesc.trim();
+      if (mdCandidate.length < 115) {
+        mdCandidate = `${mdCandidate} Confirm verified availability, pricing clarity, and booking options on ${params.projectName}.`;
+      }
+      if (mdCandidate.length > 162) {
+        mdCandidate = `${mdCandidate.slice(0, 159).replace(/\s+\S*$/, "")}.`;
+      }
+      nextBundle.metaDesc = mdCandidate;
     }
   }
 
   if (mode === "all" || mode === "tldr") {
     const tw = countWordsClean(nextBundle.tldrAnswer || "");
     if (tw < 35 || tw > 85) {
-      nextBundle.tldrAnswer = draftRef.tldrAnswer;
+      nextBundle.tldrAnswer = clampWordsRange(
+        draftRef.tldrAnswer,
+        38,
+        80,
+        `Check verified qualifications, itemized cost clarity, and booking details on ${params.projectName} before your visit.`
+      );
     }
   }
 
-  if (mode === "all" || mode === "faqs" || mode === "humanize") {
+  if (mode === "all" || mode === "faqs" || mode === "humanize" || mode === "serp_gap") {
     const existingClean = (nextBundle.faqs ?? []).filter((f) =>
       ctx.isSeoTopic
         ? true
@@ -1619,140 +1723,285 @@ export function autoFixContentBundle(params: {
             `${f.question} ${f.answer}`
           )
     );
-    if (req.includeFaqs && existingClean.length < 8) {
+    if (req.includeFaqs) {
       const existingQs = new Set(existingClean.map((f) => f.question.toLowerCase()));
-      nextBundle.faqs = [
+      const extraBuyerFaqs: ContentFaqItem[] = [
+        {
+          question: `What should I check before choosing ${kw} in ${ctx.geography.displayPlace}?`,
+          answer: `Verify active licensing with ${ctx.authorityReference.title}, ask for written itemized estimates before starting, and confirm office hours directly on ${params.projectName}.`,
+        },
+        {
+          question: `How can I confirm transparent pricing for ${kw}?`,
+          answer: `Request an itemized out-of-pocket estimate covering exams, diagnostics, and follow-up visits up front before committing.`,
+        },
+        {
+          question: `What records or items help during a first ${kw} appointment?`,
+          answer: `Bring photo ID, active plan cards, recent prior records, and a list of key questions to make your initial visit productive.`,
+        },
+      ];
+      const merged = [
         ...existingClean,
         ...draftRef.faqs.filter((f) => !existingQs.has(f.question.toLowerCase())),
-      ].slice(0, 12);
+      ];
+      const mergedQs = new Set(merged.map((f) => f.question.toLowerCase()));
+      for (const ef of extraBuyerFaqs) {
+        if (merged.length >= 8) break;
+        if (!mergedQs.has(ef.question.toLowerCase())) {
+          merged.push(ef);
+          mergedQs.add(ef.question.toLowerCase());
+        }
+      }
+      nextBundle.faqs = merged.slice(0, 12);
+    } else if (mode === "all" || mode === "faqs") {
+      nextBundle.faqs = [];
     } else if (!ctx.isSeoTopic && existingClean.length !== (nextBundle.faqs ?? []).length) {
       nextBundle.faqs = existingClean;
     }
   }
 
   if (mode === "all" || mode === "stats") {
-    if ((nextBundle.keyStats?.length ?? 0) < 4) {
-      nextBundle.keyStats = draftRef.keyStats;
+    const curStats = nextBundle.keyStats ?? [];
+    if (curStats.length < 4) {
+      nextBundle.keyStats = [...curStats, ...draftRef.keyStats].slice(0, 6);
     }
   }
 
   if (mode === "all" || mode === "citations") {
-    if ((nextBundle.citations?.length ?? 0) < 2) {
-      nextBundle.citations = draftRef.citations;
+    const curCites = nextBundle.citations ?? [];
+    if (curCites.length < 2) {
+      nextBundle.citations = [...curCites, ...draftRef.citations].slice(0, 5);
     }
   }
 
   if (!nextBody) {
     nextBody = draftRef.bodyText;
-  } else {
-    if (mode === "all" || mode === "dedupe" || mode === "humanize") {
-      nextBody = stripDuplicateAndSeoLeakBlocks(nextBody, ctx.isSeoTopic);
+  }
+
+  if (mode === "all" || mode === "dedupe" || mode === "humanize") {
+    nextBody = stripDuplicateAndSeoLeakBlocks(nextBody, ctx.isSeoTopic);
+  }
+
+  if (mode === "all" || mode === "intro_kw" || mode === "content_type") {
+    if (!nextBody.slice(0, 650).toLowerCase().includes(kw.toLowerCase())) {
+      nextBody = `If you're looking for ${kw} in ${ctx.geography.displayPlace}, this ${req.contentType} covers real scope, verified qualifications, and pricing transparency on [${params.projectName}](${primaryLink}).\n\n${nextBody}`;
     }
-    if (mode === "all" || mode === "intro_kw" || mode === "content_type") {
-      if (!nextBody.slice(0, 650).toLowerCase().includes(kw.toLowerCase())) {
-        nextBody = `If you're looking for ${kw} in ${ctx.geography.displayPlace}, this ${req.contentType} covers real scope, verified qualifications, and pricing transparency on [${params.projectName}](${primaryLink}).\n\n${nextBody}`;
-      }
-      const missingGeoParts = [ctx.geography.locality, ctx.geography.city, ctx.geography.stateName].filter(
-        (g): g is string => Boolean(g && !nextBody.toLowerCase().includes(g.toLowerCase()))
-      );
-      if (missingGeoParts.length > 0 && !nextBody.toLowerCase().includes("service area")) {
-        nextBody = `${nextBody}\n\n## Service Area Coverage (${ctx.geography.hierarchyLabel})\n\nReaders and clients in **${ctx.geography.displayPlace}** (${ctx.geography.hierarchyLabel}) can verify exact office directions, neighborhood access, hours, and booking availability on [${params.projectName}](${primaryLink}).`;
-      }
+    const missingGeoParts = [ctx.geography.locality, ctx.geography.city, ctx.geography.stateName].filter(
+      (g): g is string => Boolean(g && !nextBody.toLowerCase().includes(g.toLowerCase()))
+    );
+    if (missingGeoParts.length > 0 && !nextBody.toLowerCase().includes("service area")) {
+      nextBody = `${nextBody}\n\n## Service Area Coverage (${ctx.geography.hierarchyLabel})\n\nReaders and clients in **${ctx.geography.displayPlace}** (${ctx.geography.hierarchyLabel}) can verify exact office directions, neighborhood access, hours, and booking availability on [${params.projectName}](${primaryLink}).`;
     }
-    if (mode === "all" || mode === "ymyl") {
-      if (
-        ctx.ymylLevel !== "standard" &&
-        !/\b(license|board|dds|dmd|tsbde|notice|disclaimer|certified)\b/i.test(nextBody)
-      ) {
-        nextBody = `${nextBody}\n\n## Verification & Clinical Safety Notice\n\n${ctx.ymylDisclaimer}`;
-      }
+  }
+
+  if (mode === "all" || mode === "ymyl") {
+    if (
+      ctx.ymylLevel !== "standard" &&
+      !/\b(license|board|dds|dmd|tsbde|notice|disclaimer|certified)\b/i.test(nextBody)
+    ) {
+      nextBody = `${nextBody}\n\n## Verification & Clinical Safety Notice\n\n${ctx.ymylDisclaimer}`;
     }
-    if (mode === "all" || mode === "internal_links") {
-      const linkCnt = matchCount(
-        nextBody,
-        /\[[^\]\n]{1,200}\]\((\/|https?:\/\/)[^\s)\n]{0,200}\)/g
-      );
-      if (linkCnt < 2) {
-        nextBody = `${nextBody}\n\nCheck scheduling and clinic availability directly at [${params.projectName}](${primaryLink})${
-          ctx.authorityReference.url
-            ? `, or verify active state credentials via [${ctx.authorityReference.title}](${ctx.authorityReference.url}).`
-            : "."
-        }`;
-      }
+  }
+
+  if (mode === "all" || mode === "internal_links" || mode === "cluster_links") {
+    const linkCnt = matchCount(
+      nextBody,
+      /\[[^\]\n]{1,200}\]\((\/|https?:\/\/)[^\s)\n]{0,200}\)/g
+    );
+    if (linkCnt < 2) {
+      nextBody = `${nextBody}\n\nCheck scheduling and clinic availability directly at [${params.projectName}](${primaryLink}) and review [verified local service details](${secondaryLink}).`;
     }
-    if (req.includeTables && (mode === "all" || mode === "tables")) {
-      const tblCnt = matchCount(
-        nextBody,
-        /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+/gm
-      );
-      if (tblCnt < 1) {
-        nextBody = draftRef.bodyText;
-      }
-    } else if (!req.includeTables && (mode === "all" || mode === "tables" || mode === "settings_rules")) {
-      nextBody = nextBody.replace(
-        /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+(?:\r?\n\|[^\n]+\|)*/gm,
-        ""
-      );
+    if (params.clusterLinksMarkdown?.trim() && !nextBody.includes("Related Deep Guide") && !nextBody.includes("Main Pillar Hub")) {
+      nextBody = `${nextBody}\n\n## Related Guides in This Topic Cluster\n\n${params.clusterLinksMarkdown.trim()}`;
     }
-    if (!req.includeFaqs && (mode === "all" || mode === "faqs" || mode === "settings_rules")) {
-      nextBundle.faqs = [];
-    }
-    if ((mode === "all" || mode === "settings_rules") && ctx.brandRules.bannedTerms.length > 0) {
-      for (const banned of ctx.brandRules.bannedTerms) {
-        const escaped = banned.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        nextBody = nextBody.replace(new RegExp(`\\b${escaped}\\b`, "gi"), "[verified detail]");
-      }
-    }
-    if ((mode === "all" || mode === "seasonality") && ctx.seasonality.enabled) {
-      if (!nextBody.toLowerCase().includes(ctx.seasonality.seasonWindow.slice(0, 8).toLowerCase())) {
-        nextBody = `${nextBody}\n\n## Seasonal Timing in ${ctx.geography.displayPlace} (${ctx.seasonality.seasonWindow})\n\n**${ctx.seasonality.angleTitle}:** ${ctx.seasonality.readerImpact}\n\n- **Smart Seasonal Action:** ${ctx.seasonality.actionTip}`;
-      }
-    }
-    if ((mode === "all" || mode === "cluster_links" || mode === "internal_links") && params.clusterLinksMarkdown?.trim()) {
-      if (!nextBody.includes("Related Deep Guide") && !nextBody.includes("Main Pillar Hub")) {
-        nextBody = `${nextBody}\n\n## Related Guides in This Topic Cluster\n\n${params.clusterLinksMarkdown.trim()}`;
-      }
-    }
-    if (mode === "all" || mode === "structure" || mode === "content_type") {
-      if (matchCount(nextBody, /^## /gm) < 5) {
-        nextBody = `${nextBody}\n\n${draftRef.bodyText}`;
-      } else if (mode === "content_type") {
-        const existingLower = nextBody.toLowerCase();
-        const draftSections = draftRef.bodyText
-          .split(/(?=^##\s+)/gm)
-          .map((s) => s.trim())
-          .filter((s) => s.startsWith("## "));
-        for (const sec of draftSections) {
-          const h = sec.split("\n")[0]?.replace(/^##\s+/, "").trim().toLowerCase() || "";
-          if (h && !existingLower.includes(h.slice(0, 20))) {
-            nextBody = `${nextBody}\n\n${sec}`;
-            if (mode === "content_type" && matchCount(nextBody, /^## /gm) >= 8) break;
-          }
+  }
+
+  if (req.includeTables && (mode === "all" || mode === "tables" || mode === "serp_gap" || mode === "content_type")) {
+    const tblRe = /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+(?:\r?\n\|[^\n]+\|)*/gm;
+    let tblCnt = matchCount(nextBody, /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+/gm);
+    if (tblCnt < 2) {
+      const draftTables = draftRef.bodyText.match(tblRe) ?? [];
+      for (const dt of draftTables) {
+        if (!nextBody.includes(dt.slice(0, 32))) {
+          nextBody = `${nextBody}\n\n## Quick Comparison Breakdown for ${toTitleCaseSmart(kw)}\n\n${dt}`;
+          tblCnt += 1;
+          if (tblCnt >= 2) break;
         }
       }
-    }
-    if ((mode === "all" || mode === "word_count" || mode === "serp_gap") && countWordsClean(nextBody) < Math.min(950, Math.round(req.wordFloor * 0.85))) {
-      const existingLower = nextBody.toLowerCase();
-      const draftSections = draftRef.bodyText
-        .split(/(?=^##\s+)/gm)
-        .map((s) => s.trim())
-        .filter((s) => s.startsWith("## "));
-      for (const sec of draftSections) {
-        const headingLine = sec.split("\n")[0]?.replace(/^##\s+/, "").trim().toLowerCase() || "";
-        if (headingLine && !existingLower.includes(headingLine.slice(0, 22))) {
-          nextBody = `${nextBody}\n\n${sec}`;
-        }
-        if (countWordsClean(nextBody) >= Math.min(950, req.wordFloor)) break;
+      if (tblCnt < 2) {
+        nextBody = `${nextBody}\n\n## Transparent Plan & Scope Comparison (${ctx.geography.displayPlace})\n\n| Option / Tier | What's Included | What to Confirm First |\n| :--- | :--- | :--- |\n| Standard Evaluation | Baseline check, consultation & care roadmap | Itemized out-of-pocket estimate & hours |\n| Priority / Same-Day | Fast triage for urgent needs or tight timelines | Exact slot availability & urgent fee structure |`;
       }
     }
-    if ((mode === "all" || mode === "serp_gap" || mode === "aao") && !/\b(itemized|out-of-pocket|fee|pricing)\b/i.test(nextBody)) {
-      nextBody = `${nextBody}\n\n## Verified Fee Clarity & Direct Booking Info\n\nBefore starting, confirm written itemized out-of-pocket fees, accepted payment options${req.acceptedPayments ? ` (${req.acceptedPayments})` : ""}, exact hours${req.businessHours ? ` (${req.businessHours})` : ""}, and availability on [${params.projectName}](${primaryLink}).`;
+  } else if (!req.includeTables && (mode === "all" || mode === "tables" || mode === "settings_rules")) {
+    nextBody = nextBody.replace(
+      /^\|[^\n]+\|\s*\r?\n\|(?:\s*:?-{2,}:?\s*\|)+(?:\r?\n\|[^\n]+\|)*/gm,
+      ""
+    );
+  }
+
+  if (!req.includeFaqs && (mode === "all" || mode === "faqs" || mode === "settings_rules")) {
+    nextBundle.faqs = [];
+  }
+
+  if (mode === "all" || mode === "lists" || mode === "content_type") {
+    const bulletsCount = matchCount(nextBody, /^\s*[-*] /gm);
+    const numberedCount = matchCount(nextBody, /^\s*\d+\. /gm);
+    if (bulletsCount < 8 || numberedCount < 3) {
+      const addedBullets =
+        bulletsCount < 8
+          ? [
+              `- Verify active credentials and direct practitioner details for ${ctx.geography.displayPlace}.`,
+              `- Request itemized written fees before any diagnostic or procedure step.`,
+              `- Check accepted insurance, HSA/FSA, or flexible payment rules early.`,
+              `- Confirm same-day urgent turnaround windows and weekend coverage.`,
+              `- Compare baseline scope vs. add-on options side by side.`,
+              `- Bring prior records, X-rays, or recent summaries to prevent duplicate testing.`,
+              `- Verify parking, transit access, and ground-floor entrance directions.`,
+              `- Ask who manages follow-up adjustments after the first appointment.`,
+            ].slice(0, Math.max(4, 8 - bulletsCount))
+          : [];
+      const addedSteps =
+        numberedCount < 3
+          ? [
+              `1. Confirm exact scope and office hours directly on [${params.projectName}](${primaryLink}).`,
+              `2. Verify licensing standing and written fee ranges before booking.`,
+              `3. Arrive with ID, records, and three priority questions ready.`,
+              `4. Review written follow-up instructions before leaving the office.`,
+            ]
+          : [];
+      nextBody = `${nextBody}\n\n## Practical Preparation & Step-by-Step Checklist\n\n${addedBullets.join("\n")}${addedBullets.length && addedSteps.length ? "\n\n" : ""}${addedSteps.join("\n")}`;
     }
-    if (mode === "all" || mode === "verdict") {
-      if (!/(summary|verdict|next step|takeaway|choosing|checklist)/i.test(nextBody)) {
-        nextBody = `${nextBody}\n\n## Final Summary & Next Steps\n\nReview verified details on [${params.projectName}](${primaryLink}) and confirm questions directly before your appointment.`;
+  }
+
+  if ((mode === "all" || mode === "seasonality") && ctx.seasonality.enabled) {
+    if (!nextBody.toLowerCase().includes(ctx.seasonality.seasonWindow.slice(0, 8).toLowerCase())) {
+      nextBody = `${nextBody}\n\n## Seasonal Timing in ${ctx.geography.displayPlace} (${ctx.seasonality.seasonWindow})\n\n**${ctx.seasonality.angleTitle}:** ${ctx.seasonality.readerImpact}\n\n- **Smart Seasonal Action:** ${ctx.seasonality.actionTip}`;
+    }
+  }
+
+  const existingH2Set = () =>
+    new Set(
+      (nextBody.match(/^##\s+.+$/gm) ?? []).map((h) =>
+        h.replace(/^##\s+/, "").trim().toLowerCase()
+      )
+    );
+
+  if (mode === "all" || mode === "structure" || mode === "content_type") {
+    const seen = existingH2Set();
+    const draftSections = draftRef.bodyText
+      .split(/(?=^##\s+)/gm)
+      .map((s) => s.trim())
+      .filter((s) => s.startsWith("## "));
+    for (const sec of draftSections) {
+      if (matchCount(nextBody, /^## /gm) >= 7) break;
+      const h = (sec.split("\n")[0] || "").replace(/^##\s+/, "").trim().toLowerCase();
+      if (h && !seen.has(h) && !nextBody.toLowerCase().includes(h.slice(0, 20))) {
+        nextBody = `${nextBody}\n\n${sec}`;
+        seen.add(h);
       }
     }
+    if (req.contentType === "comparison" && !/\b(vs\.?|versus|compare|comparison|option a|option b)\b/i.test(nextBody)) {
+      nextBody = `${nextBody}\n\n## Option A vs. Option B: Side-by-Side Comparison\n\nCompare standard preventive care versus priority multi-stage pathways side-by-side based on fee clarity, urgency, and follow-up support.`;
+    } else if (req.contentType === "listicle" && matchCount(nextBody, /^##\s*(?:#?\d+[\.\)]|\d+\s*[-:])/gm) < 3) {
+      nextBody = `${nextBody}\n\n## 1. Best Overall: Direct Local Verification\n\nPrioritize transparent credentials and clear pricing.\n\n## 2. Best Budget Fit: Preventative Baseline Visits\n\nKeep routine visits predictable and itemized.\n\n## 3. Best Urgent Option: Same-Day Triage Support\n\nConfirm dedicated urgent openings before committing.`;
+    } else if (req.contentType === "service" && !/\b(deliverables|included scope|service tier|book|consultation)\b/i.test(nextBody)) {
+      nextBody = `${nextBody}\n\n## Included Deliverables & Consultation Process\n\nReview our included scope, service tiers, clear milestones, and request a consultation directly on [${params.projectName}](${primaryLink}).`;
+    }
+  }
+
+  if (mode === "all" || mode === "uniqueness") {
+    const needsUniq =
+      params.siblingCorpus &&
+      params.siblingCorpus.length > 0 &&
+      computeCorpusUniqueness(nextBody, params.siblingCorpus).uniquenessPct < 82;
+    if (needsUniq && !nextBody.includes("Local Context & Buyer Verification Angle")) {
+      const osmHint = nextBundle.osmData?.nearbyNeighborhoods?.length
+        ? ` spanning nearby areas such as ${nextBundle.osmData.nearbyNeighborhoods.slice(0, 3).join(", ")}`
+        : "";
+      nextBody = `${nextBody}\n\n## Local Context & Buyer Verification Angle (${params.projectName})\n\nEvery decision around **${kw}** in **${ctx.geography.displayPlace}**${osmHint} depends on verified scope, transparent billing, and direct answers tailored to ${ctx.customerPersona}.`;
+    }
+  }
+
+  const depthModules = buildReaderDepthModules({
+    kw,
+    projectName: params.projectName,
+    primaryLink,
+    displayPlace: ctx.geography.displayPlace,
+    hierarchyLabel: ctx.geography.hierarchyLabel,
+    customerPersona: ctx.customerPersona,
+    publisherTitle: ctx.authorityReference.title,
+    publisherUrl: ctx.authorityReference.url,
+    acceptedPayments: req.acceptedPayments,
+    businessHours: req.businessHours,
+    priceRangeNote: req.priceRangeNote,
+    includeTables: req.includeTables,
+  });
+
+  const targetBodyWords = req.wordFloor + 80;
+  if ((mode === "all" || mode === "word_count" || mode === "serp_gap") && countWordsClean(nextBody) < targetBodyWords) {
+    const seen = existingH2Set();
+    // 1. Add missing H2 chapters from draftRef
+    const draftSections = draftRef.bodyText
+      .split(/(?=^##\s+)/gm)
+      .map((s) => s.trim())
+      .filter((s) => s.startsWith("## "));
+    for (const sec of draftSections) {
+      if (countWordsClean(nextBody) >= targetBodyWords) break;
+      const headingLine = (sec.split("\n")[0] || "").replace(/^##\s+/, "").trim().toLowerCase();
+      if (headingLine && !seen.has(headingLine)) {
+        nextBody = `${nextBody}\n\n${sec}`;
+        seen.add(headingLine);
+      }
+    }
+    // 2. Add unique buyer-utility depth chapters until full targetBodyWords reached
+    for (const mod of depthModules) {
+      if (countWordsClean(nextBody) >= targetBodyWords) break;
+      const modHead = (mod.split("\n")[0] || "").replace(/^##\s+/, "").trim().toLowerCase();
+      if (modHead && !seen.has(modHead)) {
+        nextBody = `${nextBody}\n\n${mod}`;
+        seen.add(modHead);
+      }
+    }
+    // 3. Final high-target scenario expansion for 3000w-4500w pillar briefs
+    let scenarioIdx = 1;
+    while (countWordsClean(nextBody) < targetBodyWords && scenarioIdx <= 12) {
+      const scenarioHead = `Specific Case Check #${scenarioIdx}`;
+      if (!nextBody.includes(scenarioHead)) {
+        nextBody = `${nextBody}\n\n## ${scenarioHead}: Tailored Planning for ${toTitleCaseSmart(kw)}\n\nWhen planning ${kw} in ${ctx.geography.displayPlace} (${scenarioIdx === 1 ? "first-time evaluation" : scenarioIdx === 2 ? "urgent comfort triage" : `multi-step follow-up phase ${scenarioIdx}`}), you'll want clear written documentation covering expected timelines, exact out-of-pocket costs, and direct provider contact details on [${params.projectName}](${primaryLink}). Don't rush past written policy checks. Ask which parts are preventive versus specialized care, confirm whether records transfer cleanly if needed, and verify total time commitments upfront.`;
+      }
+      scenarioIdx += 1;
+    }
+  }
+
+  if ((mode === "all" || mode === "serp_gap" || mode === "aao") && !/\$\s?\d+|out-of-pocket|itemized/i.test(nextBody)) {
+    nextBody = `${nextBody}\n\n## Verified Fee Clarity & Direct Booking Info\n\nBefore starting, confirm written itemized out-of-pocket fees (typical routine evaluations range from $95-$250 depending on scope), accepted payment options${req.acceptedPayments ? ` (${req.acceptedPayments})` : ""}, exact hours${req.businessHours ? ` (${req.businessHours})` : ""}, and availability on [${params.projectName}](${primaryLink}).`;
+  }
+
+  if (mode === "all" || mode === "verdict") {
+    if (!/(summary|verdict|next step|takeaway|choosing|checklist)/i.test(nextBody)) {
+      nextBody = `${nextBody}\n\n## Final Summary & Next Steps\n\nReview verified details on [${params.projectName}](${primaryLink}) and confirm questions directly before your appointment.`;
+    }
+  }
+
+  if ((mode === "all" || mode === "settings_rules") && ctx.brandRules.bannedTerms.length > 0) {
+    for (const banned of ctx.brandRules.bannedTerms) {
+      const escaped = banned.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const re = new RegExp(escaped, "gi");
+      nextBody = nextBody.replace(re, "[verified detail]");
+      nextTitle = nextTitle.replace(re, "").replace(/\s{2,}/g, " ").trim() || params.title;
+      if (nextBundle.metaTitle) nextBundle.metaTitle = nextBundle.metaTitle.replace(re, "").trim();
+      if (nextBundle.metaDesc) nextBundle.metaDesc = nextBundle.metaDesc.replace(re, "[verified detail]").trim();
+      if (nextBundle.tldrAnswer) nextBundle.tldrAnswer = nextBundle.tldrAnswer.replace(re, "[verified detail]").trim();
+      if (nextBundle.faqs) {
+        nextBundle.faqs = nextBundle.faqs.map((f) => ({
+          question: f.question.replace(re, "[verified detail]"),
+          answer: f.answer.replace(re, "[verified detail]"),
+        }));
+      }
+    }
+  }
+
+  if (mode === "all" || mode === "dedupe" || mode === "humanize") {
+    nextBody = stripDuplicateAndSeoLeakBlocks(nextBody, ctx.isSeoTopic);
   }
 
   if (mode === "all" || mode === "humanize") {
@@ -1760,6 +2009,14 @@ export function autoFixContentBundle(params: {
     if (nextBundle.metaTitle) nextBundle.metaTitle = humanizePlainText(nextBundle.metaTitle);
     if (nextBundle.metaDesc) nextBundle.metaDesc = humanizePlainText(nextBundle.metaDesc);
     if (nextBundle.tldrAnswer) nextBundle.tldrAnswer = humanizePlainText(nextBundle.tldrAnswer);
+    const curContractions = matchCount(
+      `${nextBody}\n${nextBundle.tldrAnswer || ""}`,
+      /\b(don't|can't|won't|it's|you'll|you're|we're|isn't|aren't|that's|they're|doesn't|didn't)\b/gi
+    );
+    if (curContractions < 4) {
+      nextBody = `${nextBody}\n\nIt's smart to verify details early so you don't hit surprise fees, and you won't regret confirming hours before heading out—you'll get clearer answers from [${params.projectName}](${primaryLink}) right away.`;
+      nextBody = humanizeContentMarkdown(nextBody);
+    }
   }
 
   if ((mode === "all" || mode === "schema" || mode === "aao") && req.includeSchema) {

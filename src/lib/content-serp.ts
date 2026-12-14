@@ -93,15 +93,25 @@ interface CachedSerpEntry {
 const SERP_CACHE = new Map<string, CachedSerpEntry>();
 const MAX_SERP_CACHE = 120;
 
+function stripDangerousHtmlBlocks(raw: string): string {
+  let out = String(raw || "");
+  let prev: string;
+  do {
+    prev = out;
+    out = out
+      .replace(/<script\b[^>]*>[\s\S]*?<\/\s*script[^>]*>/gi, " ")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/\s*style[^>]*>/gi, " ")
+      .replace(/<noscript\b[^>]*>[\s\S]*?<\/\s*noscript[^>]*>/gi, " ")
+      .replace(/<svg\b[^>]*>[\s\S]*?<\/\s*svg[^>]*>/gi, " ");
+  } while (out !== prev);
+  return out;
+}
+
 function stripTagsClean(html: string): string {
-  return decodeHtmlEntities(
-    String(html || "")
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-      .replace(/<svg[\s\S]*?<\/svg>/gi, " ")
-      .replace(/<[^>]+>/g, " ")
-  )
+  const stripped = stripDangerousHtmlBlocks(html)
+    .replace(/<[^>]{0,1000}>/g, " ")
+    .replace(/[<>]/g, " ");
+  return decodeHtmlEntities(stripped)
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -739,10 +749,9 @@ export async function fetchAndAuditOldContentUrl(params: {
 
   // Build readable Markdown from old page headings + paragraphs for safe section patching
   const mdChunks: string[] = [];
-  const cleanBlocks = bodyBlock
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .matchAll(/<(h1|h2|h3|p|li)[^>]*>([\s\S]*?)<\/\1>/gi);
+  const cleanBlocks = stripDangerousHtmlBlocks(bodyBlock).matchAll(
+    /<(h1|h2|h3|p|li)[^>]*>([\s\S]*?)<\/\1>/gi
+  );
   for (const b of cleanBlocks) {
     const tag = b[1].toLowerCase();
     const txt = stripTagsClean(b[2]);

@@ -18,6 +18,13 @@ export function getIntegrationStateSecret(): string {
   );
 }
 
+function computeOAuthStateMac(encodedPayload: string): string {
+  return crypto
+    .createHmac("sha256", getIntegrationStateSecret())
+    .update(encodedPayload)
+    .digest("base64url");
+}
+
 export function signOAuthStateToken(payload: {
   nonce: string;
   userId: number;
@@ -26,10 +33,7 @@ export function signOAuthStateToken(payload: {
   exp: number;
 }): string {
   const b64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", getIntegrationStateSecret())
-    .update(b64)
-    .digest("base64url");
+  const sig = computeOAuthStateMac(b64);
   return `${b64}.${sig}`;
 }
 
@@ -43,12 +47,9 @@ export function verifyOAuthStateToken(raw: string): {
   const parts = String(raw || "").split(".");
   if (parts.length !== 2) return null;
   const [b64, sig] = parts;
-  const expected = crypto
-    .createHmac("sha256", getIntegrationStateSecret())
-    .update(b64)
-    .digest("base64url");
+  const expectedMac = computeOAuthStateMac(b64);
   const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
+  const b = Buffer.from(expectedMac);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const data = JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as {

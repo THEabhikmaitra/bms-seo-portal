@@ -66,7 +66,11 @@ export function detectCmsSignature(html: string, url = ""): string {
   if (/wp-content|wp-includes|wordpress|comment_post_id|wpcf7|wpforms/.test(lower)) {
     return "wordpress";
   }
-  if (/discourse-cdn|meta name="generator" content="discourse|ember-application.*discourse/.test(lower)) {
+  if (
+    lower.includes("discourse-cdn") ||
+    lower.includes('meta name="generator" content="discourse') ||
+    (lower.includes("ember-application") && lower.includes("discourse"))
+  ) {
     return "discourse";
   }
   if (/flarum\.core|id="flarum-loading"/.test(lower)) {
@@ -101,10 +105,10 @@ export function normalizeErrorSignature(rawErr: string): string {
   if (/403|cloudflare|waf|access denied|429|rate limit/.test(txt)) {
     return "http_waf_or_ratelimit";
   }
-  if (/verify.*email|activation link|confirm your email|otp/.test(txt)) {
+  if (/verify.{0,40}email|activation link|confirm your email|\botp\b/.test(txt)) {
     return "email_verify_required";
   }
-  if (/selector|locator|not found|timeout waiting|element.*missing/.test(txt)) {
+  if (/selector|locator|not found|timeout waiting|element.{0,30}missing/.test(txt)) {
     const token =
       /(?:input|button|textarea|form|[#.\w-]{3,28})/.exec(txt)?.[0] || "element";
     return `selector_missing:${token.slice(0, 28)}`;
@@ -160,7 +164,7 @@ export function classifyBacklinkBlocker(input: {
     };
   }
 
-  if (/selector|locator|element.*missing|timeout waiting/.test(errLow)) {
+  if (/selector|locator|element.{0,30}missing|timeout waiting/.test(errLow)) {
     return {
       kind: "selector_broken",
       requiresHitl: false,
@@ -271,10 +275,15 @@ export function extractContactAndFormsFromHtml(html: string, baseUrl: string): {
     if (isUsefulContactEmail(e)) emailSet.add(e);
   }
 
-  const textOnly = rawHtml
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ");
+  let strippedHtml = rawHtml;
+  let prevHtml: string;
+  do {
+    prevHtml = strippedHtml;
+    strippedHtml = strippedHtml
+      .replace(/<script\b[^>]*>[\s\S]*?<\/\s*script[^>]*>/gi, " ")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/\s*style[^>]*>/gi, " ");
+  } while (strippedHtml !== prevHtml);
+  const textOnly = strippedHtml.replace(/<[^>]{0,1000}>/g, " ").replace(/[<>]/g, " ");
   for (const m of textOnly.matchAll(/\b([a-zA-Z0-9._%+-]{2,64}@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12})\b/g)) {
     const e = m[1].toLowerCase();
     if (isUsefulContactEmail(e)) {

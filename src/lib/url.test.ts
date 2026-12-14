@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   decodeHtmlEntities,
   extractDomain,
+  isSitemapOrFeedUrl,
   normalizeAndHashUrl,
   normalizeProjectDomain,
   normalizeUrl,
@@ -47,4 +48,14 @@ test("resolveTargetUrlForProject expands relative paths and enforces project dom
 test("decodeHtmlEntities performs single-pass decode without double-unescaping", () => {
   assert.equal(decodeHtmlEntities("&amp;lt;script&amp;gt;"), "&lt;script&gt;");
   assert.equal(decodeHtmlEntities("A &amp; B &quot;C&quot;"), 'A & B "C"');
+});
+
+test("isSitemapOrFeedUrl blocks sitemap XML/GZ/feed files while allowing real web pages", () => {
+  assert.equal(isSitemapOrFeedUrl("https://zelmu.com/sitemap.xml"), true);
+  assert.equal(isSitemapOrFeedUrl("https://zelmu.com/sitemaps/products-1.xml.gz"), true);
+  assert.equal(isSitemapOrFeedUrl("https://zelmu.com/wp-sitemap-posts-post-1.xml"), true);
+  assert.equal(isSitemapOrFeedUrl("https://zelmu.com/feed/"), true);
+  assert.equal(isSitemapOrFeedUrl("https://zelmu.com/"), false);
+  assert.equal(isSitemapOrFeedUrl("https://zelmu.com/docs"), false);
+  assert.equal(isSitemapOrFeedUrl("https://zelmu.com/blogs"), false);
 });

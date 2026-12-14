@@ -40,18 +40,20 @@ test("AsyncConcurrencySemaphore rejects cleanly when queue overflows or wait exp
       })
   );
 
-  const q1 = sem.run(async () => "ok1").catch((e) => e.message);
-  const q2 = sem.run(async () => "ok2").catch((e) => e.message);
-  const overflow = sem.run(async () => "overflow").catch((e) => e.message);
+  try {
+    const q1 = sem.run(async () => "ok1").catch((e) => e.message);
+    const q2 = sem.run(async () => "ok2").catch((e) => e.message);
+    const overflow = sem.run(async () => "overflow").catch((e) => e.message);
 
-  assert.equal(await overflow, "Queue full under high concurrency");
-  const r1 = await q1;
-  const r2 = await q2;
-  assert.equal(r1, "Queue wait timeout");
-  assert.equal(r2, "Queue wait timeout");
+    assert.equal(await overflow, "Queue full under high concurrency");
+    const [r1, r2] = await Promise.all([q1, q2]);
+    assert.equal(r1, "Queue wait timeout");
+    assert.equal(r2, "Queue wait timeout");
+  } finally {
+    releaseLock.fn?.();
+    await blocker;
+  }
 
-  releaseLock.fn?.();
-  await blocker;
   assert.equal(sem.inFlight, 0);
   assert.equal(sem.waiting, 0);
 });

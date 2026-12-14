@@ -1,3 +1,4 @@
+import zlib from "node:zlib";
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -10,7 +11,8 @@ import {
 import { getTodayDateString } from "@/lib/dates";
 import { checkAndPersistSingleBacklink } from "@/lib/http-checker";
 import { enrichDomainMetadata } from "@/lib/site-meta";
-import { normalizeAndHashUrl, safeFetchPublicUrl } from "@/lib/url";
+import { isSitemapOrFeedUrl, normalizeAndHashUrl, safeFetchPublicUrl } from "@/lib/url";
+export { isSitemapOrFeedUrl };
 
 export async function logBacklinkFromModule(params: {
   employeeId: number;
@@ -187,6 +189,40 @@ export async function logBacklinkFromModule(params: {
   };
 }
 
+function decodeXmlOrTextBuffer(buf: Buffer): string {
+  if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    try {
+      return zlib.gunzipSync(buf).toString("utf8");
+    } catch {
+      // fallback to utf8 if corrupt/truncated gzip
+    }
+  }
+  return buf.toString("utf8");
+}
+
+function addCleanDiscoveredPage(
+  discovered: Map<string, string>,
+  rawUrl: string,
+  cleanDomain: string,
+  limit: number
+) {
+  if (discovered.size >= limit) return;
+  try {
+    const u = new URL(rawUrl, `https://${cleanDomain}/`);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return;
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== cleanDomain && !host.endsWith(`.${cleanDomain}`)) return;
+    if (isSitemapOrFeedUrl(u.pathname)) return;
+    const label =
+      u.pathname === "/"
+        ? "Homepage"
+        : u.pathname.replace(/^\/|\/$/g, "").slice(0, 60);
+    discovered.set(u.origin + u.pathname, label || "Page");
+  } catch {
+    // ignore malformed URL
+  }
+}
+
 export async function discoverProjectTargetUrls(
   domain: string,
   limit = 20
@@ -195,63 +231,86 @@ export async function discoverProjectTargetUrls(
   const discovered = new Map<string, string>();
   discovered.set(`https://${clean}/`, "Homepage");
 
-  // Try sitemap.xml first, then fallback to homepage links
-  const candidates = [`https://${clean}/sitemap.xml`, `https://${clean}/`];
-  for (const endpoint of candidates) {
-    try {
-      const res = await safeFetchPublicUrl(endpoint, { timeoutMs: 4000, maxRedirects: 2 });
-      if (!res.ok) {
-        await res.body?.cancel().catch(() => {});
+  // 1. Try /sitemap.xml (expanding one level of <sitemapindex> child XML/.xml.gz files, skipping images-*)
+  const seenSitemaps = new Set<string>();
+  const childSitemaps: string[] = [];
+  const parseSitemapText = (xmlText: string) => {
+    const isIndex = /<sitemapindex\b/i.test(xmlText);
+    const locRe = /<loc>\s*(https?:\/\/[^<\s]{1,1000})\s*<\/loc>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = locRe.exec(xmlText)) !== null) {
+      const candidate = m[1].trim();
+      if (isIndex || isSitemapOrFeedUrl(candidate)) {
+        if (
+          /\.(?:xml|xml\.gz)$/i.test(candidate.split("?")[0]) &&
+          !seenSitemaps.has(candidate)
+        ) {
+          seenSitemaps.add(candidate);
+          childSitemaps.push(candidate);
+        }
         continue;
       }
-      const text = await res.text();
-      if (endpoint.endsWith("sitemap.xml")) {
-        const locRe = /<loc>\s*(https?:\/\/[^<\s]+)\s*<\/loc>/gi;
-        let m: RegExpExecArray | null;
-        while ((m = locRe.exec(text)) !== null && discovered.size < limit) {
-          try {
-            const u = new URL(m[1]);
-            const host = u.hostname.toLowerCase().replace(/^www\./, "");
-            if (host === clean || host.endsWith(`.${clean}`)) {
-              const label =
-                u.pathname === "/"
-                  ? "Homepage"
-                  : u.pathname.replace(/^\/|\/$/g, "").slice(0, 60);
-              discovered.set(u.origin + u.pathname, label || "Page");
-            }
-          } catch {
-            // ignore bad URL
-          }
-        }
-        if (discovered.size > 1) break;
-      } else {
-        const hrefRe = /href=["']([^"']+)["']/gi;
-        let m: RegExpExecArray | null;
-        while ((m = hrefRe.exec(text)) !== null && discovered.size < limit) {
-          const raw = m[1].trim();
-          if (raw.startsWith("#") || raw.startsWith("mailto:") || raw.startsWith("tel:")) {
+      addCleanDiscoveredPage(discovered, candidate, clean, limit);
+      if (discovered.size >= limit) break;
+    }
+  };
+
+  try {
+    const rootSitemap = `https://${clean}/sitemap.xml`;
+    seenSitemaps.add(rootSitemap);
+    const res = await safeFetchPublicUrl(rootSitemap, { timeoutMs: 4500, maxRedirects: 2 });
+    if (res.ok) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      parseSitemapText(decodeXmlOrTextBuffer(buf));
+
+      const prioritizedChildren = [...childSitemaps]
+        .sort((a, b) => (/image/i.test(a) ? 1 : 0) - (/image/i.test(b) ? 1 : 0))
+        .slice(0, 5);
+
+      for (const childUrl of prioritizedChildren) {
+        if (discovered.size >= limit) break;
+        try {
+          const cRes = await safeFetchPublicUrl(childUrl, { timeoutMs: 4500, maxRedirects: 2 });
+          if (!cRes.ok) {
+            await cRes.body?.cancel().catch(() => {});
             continue;
           }
-          try {
-            const u = new URL(raw, `https://${clean}/`);
-            const host = u.hostname.toLowerCase().replace(/^www\./, "");
-            if (
-              (host === clean || host.endsWith(`.${clean}`)) &&
-              !/\.(css|js|png|jpg|jpeg|svg|webp|ico|woff2?|pdf)$/i.test(u.pathname)
-            ) {
-              const label =
-                u.pathname === "/"
-                  ? "Homepage"
-                  : u.pathname.replace(/^\/|\/$/g, "").slice(0, 60);
-              discovered.set(u.origin + u.pathname, label || "Page");
-            }
-          } catch {
-            // ignore
-          }
+          const cBuf = Buffer.from(await cRes.arrayBuffer());
+          parseSitemapText(decodeXmlOrTextBuffer(cBuf));
+        } catch {
+          // continue next child sitemap
         }
       }
+    } else {
+      await res.body?.cancel().catch(() => {});
+    }
+  } catch {
+    // fallback to homepage links
+  }
+
+  // 2. Fallback or supplement from homepage <a href> if sitemap yielded few real HTML pages
+  if (discovered.size < Math.min(limit, 5)) {
+    try {
+      const res = await safeFetchPublicUrl(`https://${clean}/`, {
+        timeoutMs: 4500,
+        maxRedirects: 2,
+      });
+      if (res.ok) {
+        const html = await res.text();
+        const hrefRe = /href=["']([^"'#]{1,500})["']/gi;
+        let m: RegExpExecArray | null;
+        while ((m = hrefRe.exec(html)) !== null && discovered.size < limit) {
+          const raw = m[1].trim();
+          if (raw.startsWith("mailto:") || raw.startsWith("tel:") || raw.startsWith("javascript:")) {
+            continue;
+          }
+          addCleanDiscoveredPage(discovered, raw, clean, limit);
+        }
+      } else {
+        await res.body?.cancel().catch(() => {});
+      }
     } catch {
-      // continue to fallback
+      // return whatever discovered cleanly
     }
   }
 
