@@ -521,7 +521,9 @@ test("OpenStreetMap parsers, Google OAuth state signing, and OSM-enriched JSON-L
   assert.ok(ld.includes('"GeoCoordinates"'));
   assert.ok(ld.includes("29.3838"));
   assert.ok(ld.includes("La Marque"));
-  assert.ok(ld.includes("https://www.wikidata.org/wiki/Q189166"));
+  const parsedLd = JSON.parse(ld) as { "@graph"?: Array<{ sameAs?: string[] }> };
+  const graphSameAs = parsedLd["@graph"]?.flatMap((node) => node.sameAs ?? []) ?? [];
+  assert.ok(graphSameAs.includes("https://www.wikidata.org/wiki/Q189166"));
 
   const stateToken = signOAuthStateToken({
     nonce: "abc123",

@@ -20,8 +20,8 @@ export function getIntegrationStateSecret(): string {
 
 function computeOAuthStateMac(encodedPayload: string): string {
   return crypto
-    .createHmac("sha256", getIntegrationStateSecret())
-    .update(encodedPayload)
+    .createHmac("sha256", Buffer.from(getIntegrationStateSecret(), "utf8"))
+    .update(Buffer.from(encodedPayload, "utf8"))
     .digest("base64url");
 }
 

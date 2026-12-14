@@ -1880,8 +1880,8 @@ export function autoFixContentBundle(params: {
 
   const existingH2Set = () =>
     new Set(
-      (nextBody.match(/^##\s+.+$/gm) ?? []).map((h) =>
-        h.replace(/^##\s+/, "").trim().toLowerCase()
+      (nextBody.match(/^## [^\n\r]{1,300}$/gm) ?? []).map((h) =>
+        h.slice(3).trim().toLowerCase()
       )
     );
 

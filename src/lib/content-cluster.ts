@@ -326,8 +326,11 @@ export function generateHubAndSpokePlan(params: {
   placeLabel?: string;
 }): ClusterBlueprintSeed[] {
   const cleanKw = params.seedKeyword.trim();
-  const prepIdx = cleanKw.search(/\s+(?:in|near)\s+/i);
-  const baseWords = (prepIdx > 0 ? cleanKw.slice(0, prepIdx) : cleanKw).trim() || cleanKw;
+  const kwTokens = cleanKw.split(/\s+/);
+  const prepPos = kwTokens.findIndex(
+    (tok, i) => i > 0 && (tok.toLowerCase() === "in" || tok.toLowerCase() === "near")
+  );
+  const baseWords = (prepPos > 0 ? kwTokens.slice(0, prepPos).join(" ") : cleanKw).trim() || cleanKw;
   const place = (params.placeLabel || "").trim();
   const locSuffix = place ? ` in ${place}` : "";
   const cap = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());

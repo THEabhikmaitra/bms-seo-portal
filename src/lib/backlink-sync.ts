@@ -301,7 +301,7 @@ export async function discoverProjectTargetUrls(
         let m: RegExpExecArray | null;
         while ((m = hrefRe.exec(html)) !== null && discovered.size < limit) {
           const raw = m[1].trim();
-          if (raw.startsWith("mailto:") || raw.startsWith("tel:") || raw.startsWith("javascript:")) {
+          if (!/^https?:\/\//i.test(raw) && !raw.startsWith("/")) {
             continue;
           }
           addCleanDiscoveredPage(discovered, raw, clean, limit);

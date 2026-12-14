@@ -50,7 +50,7 @@ test("fillOutreachTemplate replaces tokens and ADMIN_ROLE_PRESETS covers layman 
     targetUrl: "https://site.com/guide",
     anchorText: "seo guide",
   });
-  assert.ok(filled.subject.endsWith("example.com"));
+  assert.equal(filled.subject, "Quick broken link fix on example.com");
   assert.ok(filled.body.includes("Hi Sam"));
   const matchedUrl = /https?:\/\/[^\s)]+/.exec(filled.body)?.[0] || "";
   assert.equal(new URL(matchedUrl).hostname, "site.com");
