@@ -48,7 +48,7 @@
     "jspdf-autotable": "^5.0.2",
     "lucide-react": "^1.87.0",
     "msgpackr": "^2.1.4",
-    "next": "^16.5.0",
+    "next": "^16.5.3",
     "nodemailer": "^10.6.3",
     "pg": "^8.16.0",
     "postal-mime": "^4.2.1",
